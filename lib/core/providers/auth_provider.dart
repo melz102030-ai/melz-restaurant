@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/user_model.dart';
 import '../services/auth_service.dart';
@@ -7,9 +8,19 @@ class AuthNotifier extends StateNotifier<UserModel?> {
   // المستخدم المبدئي يُمرَّر من main() بعد تحميل الجلسة قبل runApp
   AuthNotifier([UserModel? initialUser]) : super(initialUser) {
     if (initialUser != null) _startUserStream(initialUser.id);
+    // انتهاء جلسة Firebase أثناء فتح الموقع (إبطال بعد تغيير كلمة المرور مثلاً)
+    // يُخرج المستخدم فوراً، بدل واجهة مسجّلة ترفض قاعدة البيانات كل حفظ فيها
+    _authSub = FirebaseAuth.instance.authStateChanges().listen((firebaseUser) {
+      if (firebaseUser == null && state != null) {
+        _stopUserStream();
+        state = null;
+        AuthService.clearSessionCache();
+      }
+    });
   }
 
   StreamSubscription<UserModel?>? _userSub;
+  StreamSubscription<User?>? _authSub;
 
   // يبدأ الاستماع لوثيقة المستخدم في Firestore —
   // أي تغيير في الصلاحيات أو الدور يُحدِّث الـ state فوراً دون إعادة تسجيل دخول
@@ -51,6 +62,7 @@ class AuthNotifier extends StateNotifier<UserModel?> {
   @override
   void dispose() {
     _stopUserStream();
+    _authSub?.cancel();
     super.dispose();
   }
 }

@@ -56,33 +56,27 @@ class AuthService {
     // فـcurrentUser قد يعود null مباشرةً حتى لو كانت هناك جلسة محفوظة.
     // authStateChanges().first ينتظر اكتمال هذا الاستعادة قبل المتابعة.
     final firebaseUser = await _auth.authStateChanges().first;
-    if (firebaseUser != null) {
-      try {
-        final doc = await _db.collection(_colUsers).doc(firebaseUser.uid).get();
-        if (doc.exists) {
-          final user = UserModel.fromMap(doc.data()!, doc.id);
-          await saveSession(user); // حدّث الكاش المحلي بأحدث بيانات
-          return user;
-        }
-      } catch (_) {}
+    final prefs = await SharedPreferences.getInstance();
+
+    // بلا جلسة Firebase حقيقية لا نستعيد المستخدم من الكاش: كانت الواجهة تظهر
+    // كمدير مسجّل بينما ترفض قاعدة البيانات كل حفظ (جلسة انتهت أو أُبطلت)
+    if (firebaseUser == null) {
+      await clearSessionCache();
+      return null;
     }
 
-    // ثانياً: من SharedPreferences مع التحقق من Firestore
-    final prefs = await SharedPreferences.getInstance();
-    final id = prefs.getString('user_id');
-    if (id == null) return null;
-
-    // حاول جلب أحدث بيانات من Firestore (يلتقط تغييرات الأدمن على الدور)
     try {
-      final doc = await _db.collection(_colUsers).doc(id).get();
+      final doc = await _db.collection(_colUsers).doc(firebaseUser.uid).get();
       if (doc.exists) {
         final user = UserModel.fromMap(doc.data()!, doc.id);
-        await saveSession(user);
+        await saveSession(user); // حدّث الكاش المحلي بأحدث بيانات
         return user;
       }
     } catch (_) {}
 
-    // الاحتياطي الأخير: الكاش المحلي فقط (لا اتصال)
+    // تعذّر الاتصال: الكاش المحلي فقط، وبشرط أنه لنفس الجلسة الحالية
+    final id = firebaseUser.uid;
+    if (prefs.getString('user_id') != id) return null;
     return UserModel(
       id: id,
       phone: prefs.getString('user_phone') ?? '',
@@ -93,6 +87,13 @@ class AuthService {
       ),
       createdAt: DateTime.now(),
     );
+  }
+
+  static Future<void> clearSessionCache() async {
+    final prefs = await SharedPreferences.getInstance();
+    for (final key in ['user_id', 'user_phone', 'user_name', 'user_role']) {
+      await prefs.remove(key);
+    }
   }
 
   static Future<void> logout() async {
