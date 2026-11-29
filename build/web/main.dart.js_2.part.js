@@ -1,15 +1,15 @@
 ((a,b)=>{a[b]=a[b]||{}})(self,"$__dart_deferred_initializers__")
 $__dart_deferred_initializers__.current=function(a,b,c,$){var J,A,C,D={
-bPj(d,e,f,g){return new D.CZ(f,d,g,e)},
-bXD(d){return new D.acq(d,null)},
+bPk(d,e,f,g){return new D.CZ(f,d,g,e)},
+bXE(d){return new D.acs(d,null)},
 CZ:function CZ(d,e,f,g){var _=this
 _.b=d
 _.c=e
 _.d=f
 _.e=g},
-acq:function acq(d,e){this.c=d
+acs:function acs(d,e){this.c=d
 this.a=e},
-aRJ:function aRJ(d,e){this.a=d
+aRL:function aRL(d,e){this.a=d
 this.b=e}},B,E,F
 J=c[1]
 A=c[0]
@@ -19,13 +19,13 @@ B=c[36]
 E=c[17]
 F=c[27]
 D.CZ.prototype={}
-D.acq.prototype={
-E(d){var x=null,w=E.y_(d,F.jd),v=w==null?x:w.a
-return new E.IM(new A.dZ(C.bt,x,C.bj,C.z,J.rk(new D.aRJ(this,v==null?A.a3(A.Z("`MapCamera.of()` should not be called outside a `FlutterMap` and its descendants")):v).$1(this.c)),x),x)}}
+D.acs.prototype={
+E(d){var x=null,w=E.xZ(d,F.jd),v=w==null?x:w.a
+return new E.IM(new A.e_(C.bt,x,C.bj,C.z,J.rn(new D.aRL(this,v==null?A.a3(A.Z("`MapCamera.of()` should not be called outside a `FlutterMap` and its descendants")):v).$1(this.c)),x),x)}}
 var z=a.updateTypes(["x<ln>(n<CZ>)"])
-D.aRJ.prototype={
-$1(d){return new A.hD(this.al9(d),y.l)},
-al9(d){var x=this
+D.aRL.prototype={
+$1(d){return new A.hD(this.ala(d),y.l)},
+ala(d){var x=this
 return function(){var w=d
 var v=0,u=1,t=[],s,r,q,p,o,n,m,l,k,j,i,h,g,f,e,a0,a1,a2,a3,a4,a5
 return function $async$$1(a6,a7,a8){if(a7===1){t.push(a8)
@@ -40,10 +40,10 @@ g=k-j
 f=i-h
 e=o.u6(l.b,n)
 a0=r.x
-if(a0==null)a0=r.x=r.b3f(n)
+if(a0==null)a0=r.x=r.b3g(n)
 a1=e.a
 a2=e.b
-a3=E.rv(new A.cb(a1+j,a2-f,q),new A.cb(a1-g,a2+h,q),p)
+a3=E.ry(new A.cc(a1+j,a2-f,q),new A.cc(a1-g,a2+h,q),p)
 a4=a3.a
 a5=a0.b
 if(a4.a<=a5.a){a3=a3.b
@@ -60,10 +60,10 @@ case 4:return 0
 case 1:return a6.c=t.at(-1),3}}}},
 $S:z+0};(function inheritance(){var x=a.inherit
 x(D.CZ,A.A)
-x(D.acq,A.a_)
-x(D.aRJ,A.hF)})()
-A.ni(b.typeUniverse,JSON.parse('{"acq":{"a_":[],"d":[]}}'))
-var y={n:A.a9("cb<D>"),l:A.a9("hD<ln>"),b:A.a9("D")};(function constants(){B.yU=new A.ah(61870,"MaterialIcons",null,!1)
+x(D.acs,A.a_)
+x(D.aRL,A.hF)})()
+A.ni(b.typeUniverse,JSON.parse('{"acs":{"a_":[],"d":[]}}'))
+var y={n:A.a9("cc<D>"),l:A.a9("hD<ln>"),b:A.a9("D")};(function constants(){B.yU=new A.ah(61870,"MaterialIcons",null,!1)
 B.a5_=new A.J(1,1,0.9529411764705882,0.8784313725490196,C.m)
 B.a5M=new A.J(1,1,0.8784313725490196,0.6980392156862745,C.m)
 B.a6i=new A.J(1,1,0.8,0.5019607843137255,C.m)
@@ -74,5 +74,5 @@ B.a57=new A.J(1,0.9607843137254902,0.48627450980392156,0,C.m)
 B.a5X=new A.J(1,0.9372549019607843,0.4235294117647059,0,C.m)
 B.a4M=new A.J(1,0.9019607843137255,0.3176470588235294,0,C.m)
 B.art=new A.cM([50,B.a5_,100,B.a5M,200,B.a6i,300,B.a4y,400,B.a5f,500,C.b0,600,B.a5Y,700,B.a57,800,B.a5X,900,B.a4M],A.a9("cM<l,J>"))
-B.A5=new A.ta(B.art,1,1,0.596078431372549,0,C.m)})()};
-(a=>{a["YljIi3T/zLWpzyjYbrQqeWIzqWE="]=a.current})($__dart_deferred_initializers__);
+B.A5=new A.tc(B.art,1,1,0.596078431372549,0,C.m)})()};
+(a=>{a["3pZ9pSS0iez/A8zH7yUi6kVz0Nc="]=a.current})($__dart_deferred_initializers__);
