@@ -1272,6 +1272,7 @@ class _MenuItemDialogState extends ConsumerState<_MenuItemDialog>
               required: g.required,
               allowQuantity: g.allowQuantity,
               kitchenControl: g.kitchenControl,
+              showFree: g.showFree,
               options: g.options
                   .map((o) => ItemOption(
                         id: _uuid.v4(),
@@ -1422,7 +1423,9 @@ class _OptionGroupTile extends StatelessWidget {
                     '${opt.priceAdjustment > 0 ? '+' : ''}${opt.priceAdjustment.toStringAsFixed(0)} ر',
                     style: TextStyle(color: AppColors.success, fontSize: 12),
                   )
-                : null,
+                : group.showFree
+                    ? Text('مجاناً', style: TextStyle(color: AppColors.success, fontSize: 12))
+                    : null,
           );
         }).toList(),
       ),
@@ -1456,6 +1459,7 @@ class _OptionGroupDialogState extends State<_OptionGroupDialog> {
   bool _required = false;
   bool _allowQuantity = false;
   bool _kitchenControl = false;
+  bool _showFree = false;
   List<ItemOption> _options = [];
   String? _error;
 
@@ -1468,6 +1472,7 @@ class _OptionGroupDialogState extends State<_OptionGroupDialog> {
       _required = widget.group!.required;
       _allowQuantity = widget.group!.allowQuantity;
       _kitchenControl = widget.group!.kitchenControl;
+      _showFree = widget.group!.showFree;
       _options = List.from(widget.group!.options);
     }
   }
@@ -1493,6 +1498,7 @@ class _OptionGroupDialogState extends State<_OptionGroupDialog> {
         options: _options,
         allowQuantity: _allowQuantity,
         kitchenControl: _kitchenControl,
+        showFree: _showFree,
       ),
     );
   }
@@ -1629,6 +1635,17 @@ class _OptionGroupDialogState extends State<_OptionGroupDialog> {
                         Switch(
                           value: _kitchenControl,
                           onChanged: (v) => setState(() => _kitchenControl = v),
+                        ),
+                      ],
+                    ),
+                    Row(
+                      children: [
+                        Text('إظهار «مجاناً» للخيار المجاني:',
+                            style: TextStyle(color: AppColors.textSecondary)),
+                        const Spacer(),
+                        Switch(
+                          value: _showFree,
+                          onChanged: (v) => setState(() => _showFree = v),
                         ),
                       ],
                     ),

@@ -1225,11 +1225,13 @@ class _ItemOptionsViewState extends ConsumerState<ItemOptionsView> {
                           ),
                         ),
                       ),
-                      if (opt.priceAdjustment != 0)
+                      if (opt.priceAdjustment != 0 || group.showFree)
                         Text(
-                          '${opt.priceAdjustment > 0 ? '+' : ''}${opt.priceAdjustment.toStringAsFixed(0)} ${AppStrings.sar}',
+                          opt.priceAdjustment == 0
+                              ? 'مجاناً'
+                              : '${opt.priceAdjustment > 0 ? '+' : ''}${opt.priceAdjustment.toStringAsFixed(0)} ${AppStrings.sar}',
                           style: TextStyle(
-                            color: opt.priceAdjustment > 0
+                            color: opt.priceAdjustment >= 0
                                 ? AppColors.success
                                 : AppColors.textHint,
                             fontSize: 13,
