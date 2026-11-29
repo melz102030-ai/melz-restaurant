@@ -478,7 +478,10 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
                   ...steps.asMap().entries.map((e) {
                     final stepIndex = e.key;
                     final stepStatus = e.value;
-                    final isDone = isDelivered || currentStep > stepStatus.step;
+                    // جاهز وتم التسليم حالتان مكتملتان لا عمل جارٍ فيهما، فتظهران بعلامة صح لا بمؤشر دوّار
+                    final reachedFinal = currentStep == stepStatus.step &&
+                        (stepStatus == OrderStatus.ready || stepStatus == OrderStatus.delivered);
+                    final isDone = isDelivered || currentStep > stepStatus.step || reachedFinal;
                     final isCurrent = !isDone && currentStep == stepStatus.step;
                     final color = isDone || isCurrent ? AppColors.purple : AppColors.textHint;
 
