@@ -7,21 +7,21 @@ _.d=null
 _.e=$
 _.c=_.a=null
 _.$ti=d},
-bCU:function bCU(d){this.a=d},
-bCT:function bCT(d,e){this.a=d
-this.b=e},
 bCW:function bCW(d){this.a=d},
-bCR:function bCR(d,e,f){this.a=d
+bCV:function bCV(d,e){this.a=d
+this.b=e},
+bCY:function bCY(d){this.a=d},
+bCT:function bCT(d,e,f){this.a=d
 this.b=e
 this.c=f},
-bCV:function bCV(d){this.a=d},
-bCS:function bCS(d){this.a=d},
+bCX:function bCX(d){this.a=d},
+bCU:function bCU(d){this.a=d},
 W1:function W1(d,e,f,g){var _=this
 _.e=d
 _.c=e
 _.a=f
 _.$ti=g},
-bQf(d,e){var x,w,v,u,t,s,r="createdAt",q="updatedAt",p=J.a6(d),o=p.i(d,"customerId")
+bQh(d,e){var x,w,v,u,t,s,r="createdAt",q="updatedAt",p=J.a6(d),o=p.i(d,"customerId")
 if(o==null)o=""
 x=p.i(d,"customerName")
 if(x==null)x=""
@@ -68,7 +68,7 @@ au(){var x,w=this
 w.aH()
 x=w.a
 x.toString
-x=B.bUB(x.$ti.c)
+x=B.bUD(x.$ti.c)
 w.e=x
 w.BM()},
 aQ(d){var x,w=this
@@ -86,7 +86,7 @@ return w.z2(d,x)},
 m(){this.a2T()
 this.ar()},
 BM(){var x,w=this
-w.d=w.a.c.lL(new A.bCU(w),new A.bCV(w),new A.bCW(w))
+w.d=w.a.c.lL(new A.bCW(w),new A.bCX(w),new A.bCY(w))
 w.a.toString
 x=w.e
 x===$&&B.a()
@@ -113,31 +113,31 @@ v=B.T(w).h("H<1,a5<c,@>>")
 w=B.P(new B.H(w,new A.b7m(),v),v.h("ax.E"))
 return B.ag(["customerId",u.b,"customerName",u.c,"customerPhone",u.d,"category",u.e,"status",u.f.b,"createdAt",t,"updatedAt",x,"messages",w],y.w,y.b)}}
 var z=a.updateTypes(["pc(@)","a5<c,@>(pc)"])
-A.bCU.prototype={
+A.bCW.prototype={
 $1(d){var x=this.a
-x.u(new A.bCT(x,d))},
+x.u(new A.bCV(x,d))},
 $S(){return this.a.$ti.h("~(1)")}}
-A.bCT.prototype={
+A.bCV.prototype={
 $0(){var x=this.a,w=x.a
 w.toString
 x.e===$&&B.a()
 x.e=new B.fs(C.E8,this.b,null,null,w.$ti.h("fs<1>"))},
 $S:0}
-A.bCW.prototype={
+A.bCY.prototype={
 $2(d,e){var x=this.a
-x.u(new A.bCR(x,d,e))},
+x.u(new A.bCT(x,d,e))},
 $S:14}
-A.bCR.prototype={
+A.bCT.prototype={
 $0(){var x=this.a,w=x.a
 w.toString
 x.e===$&&B.a()
 x.e=new B.fs(C.E8,null,this.b,this.c,w.$ti.h("fs<1>"))},
 $S:0}
-A.bCV.prototype={
+A.bCX.prototype={
 $0(){var x=this.a
-x.u(new A.bCS(x))},
+x.u(new A.bCU(x))},
 $S:0}
-A.bCS.prototype={
+A.bCU.prototype={
 $0(){var x,w=this.a
 w.a.toString
 x=w.e
@@ -156,9 +156,9 @@ $1(d){return d.f_()},
 $S:z+1};(function inheritance(){var x=a.inherit,w=a.inheritMany
 x(A.ty,B.R)
 x(A.a1J,B.X)
-w(B.hF,[A.bCU,A.b7l,A.b7m])
-w(B.ky,[A.bCT,A.bCR,A.bCV,A.bCS])
-x(A.bCW,B.kc)
+w(B.hF,[A.bCW,A.b7l,A.b7m])
+w(B.ky,[A.bCV,A.bCT,A.bCX,A.bCU])
+x(A.bCY,B.kc)
 x(A.W1,A.ty)
 w(B.r6,[A.aiZ,A.aiX])
 w(B.A,[A.pc,A.dD])})()
@@ -169,5 +169,5 @@ C.vO=new A.aiX(0,"customer")
 C.kR=new A.aiX(1,"admin")
 C.hG=new A.aiZ(0,"open")
 C.mP=new A.aiZ(1,"closed")})();(function lazyInitializers(){var x=a.lazyFinal
-x($,"cwg","NZ",()=>B.qe())})()};
-(a=>{a["gocgdrdZE+AT5gW4Hr8m9lk7QG0="]=a.current})($__dart_deferred_initializers__);
+x($,"cwi","NZ",()=>B.qe())})()};
+(a=>{a["xUF7Yz+2s7/JCyUdQYWs/lXmE8M="]=a.current})($__dart_deferred_initializers__);
