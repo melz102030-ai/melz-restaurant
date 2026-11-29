@@ -70,7 +70,7 @@ beforeEach(async () => {
     await setDoc(doc(db, "users/guest2"), { role: "customer", name: "آخر", phone: "0511111111" });
     await setDoc(doc(db, "users/oldAnonAdmin"), { role: "admin", name: "حساب استغل الثغرة" });
     await setDoc(doc(db, "menu_items/m1"), { name: "صنف", price: 5, isAvailable: true, optionGroups: [] });
-    await setDoc(doc(db, "counters/orderNumberPool"), { index: 1, sequence: [1000, 1001] });
+    await setDoc(doc(db, "counters/orderSequence"), { next: 1448 });
     await setDoc(doc(db, "orders/o1"), order());
     await setDoc(doc(db, "support_tickets/t1"), ticket());
   });
@@ -116,8 +116,8 @@ test("الخصوصية: كل مستخدم يقرأ ملفه فقط، والمد�
 test("الطلبات: المتصفح لا ينشئ طلباً ولا يعدّل عدّاد الأرقام", async () => {
   await assertFails(addDoc(collection(guest("guest1"), "orders"), order()));
   await assertFails(addDoc(collection(staff("admin1"), "orders"), order()));
-  await assertFails(updateDoc(doc(guest("guest1"), "counters/orderNumberPool"), { index: 0 }));
-  await assertFails(deleteDoc(doc(staff("admin1"), "counters/orderNumberPool")));
+  await assertFails(updateDoc(doc(guest("guest1"), "counters/orderSequence"), { next: 1 }));
+  await assertFails(deleteDoc(doc(staff("admin1"), "counters/orderSequence")));
 });
 
 test("الطلبات: لا أحد يعدّل المبالغ، والعميل يقرأ طلبه فقط", async () => {

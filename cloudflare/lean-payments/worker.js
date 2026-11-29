@@ -453,21 +453,14 @@ function newDocId() {
   return [...crypto.getRandomValues(new Uint8Array(20))].map((b) => chars[b % chars.length]).join("");
 }
 
-function shuffledOrderNumbers() {
-  const list = Array.from({ length: 9000 }, (_, i) => 1000 + i);
-  const random = crypto.getRandomValues(new Uint32Array(list.length));
-  for (let i = list.length - 1; i > 0; i--) {
-    const j = random[i] % (i + 1);
-    [list[i], list[j]] = [list[j], list[i]];
-  }
-  return list;
-}
+// أرقام الطلبات تصاعدية تبدأ من هنا عند أول طلب بعد التحويل من الأرقام العشوائية
+const FIRST_ORDER_NUMBER = 1448;
 
-// يسحب رقم الطلب من مجموعة الأرقام ويكتب الطلب في معاملة واحدة، فلا يضيع رقم
+// يأخذ رقم الطلب التالي من العدّاد ويكتب الطلب في معاملة واحدة، فلا يضيع رقم
 // ولا يتكرر. Firestore يعيد ABORTED عند تزاحم طلبات متزامنة فتُعاد المحاولة.
 async function commitOrder(env, token, fields) {
   const docRoot = `projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents`;
-  const poolName = `${docRoot}/counters/orderNumberPool`;
+  const counterName = `${docRoot}/counters/orderSequence`;
 
   for (let attempt = 0; attempt < 6; attempt++) {
     if (attempt > 0) {
@@ -479,21 +472,13 @@ async function commitOrder(env, token, fields) {
 
     const getRes = await fsFetch(env, token, ":batchGet", {
       method: "POST",
-      body: JSON.stringify({ documents: [poolName], transaction }),
+      body: JSON.stringify({ documents: [counterName], transaction }),
     });
-    if (!getRes.ok) throw new Error(`pool-read-failed: ${await getRes.text()}`);
+    if (!getRes.ok) throw new Error(`counter-read-failed: ${await getRes.text()}`);
     const rows = await getRes.json();
     const found = rows.find((r) => r.found)?.found;
-    const pool = found ? docFields(found.fields) : {};
-
-    let sequence = Array.isArray(pool.sequence) ? pool.sequence : [];
-    let index = Number.isInteger(pool.index) ? pool.index : 0;
-    const reshuffled = index >= sequence.length;
-    if (reshuffled) {
-      sequence = shuffledOrderNumbers();
-      index = 0;
-    }
-    const orderNumber = sequence[index];
+    const counter = found ? docFields(found.fields) : {};
+    const orderNumber = Number.isInteger(counter.next) ? counter.next : FIRST_ORDER_NUMBER;
 
     const orderId = newDocId();
     const orderFields = { ...fields, orderNumber };
@@ -504,15 +489,9 @@ async function commitOrder(env, token, fields) {
         writes: [
           {
             update: {
-              name: poolName,
-              fields: reshuffled
-                ? {
-                    sequence: { arrayValue: { values: sequence.map((n) => ({ integerValue: String(n) })) } },
-                    index: { integerValue: String(index + 1) },
-                  }
-                : { index: { integerValue: String(index + 1) } },
+              name: counterName,
+              fields: { next: { integerValue: String(orderNumber + 1) } },
             },
-            updateMask: { fieldPaths: reshuffled ? ["sequence", "index"] : ["index"] },
           },
           {
             update: { name: `${docRoot}/orders/${orderId}`, fields: toFsFields(orderFields) },
