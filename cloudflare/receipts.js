@@ -4,7 +4,10 @@ const RECEIPT_MARKER = /^receipt\.(jpg|jpeg|png|pdf)$/;
 const RECEIPT_LINK_SECONDS = 600;
 
 // نفس رقم المدير الأعلى في firestore.rules
-const SUPER_PHONES = ["0531131125", "966531131125", "+966531131125", "00966531131125"];
+const SUPER_PHONES = [
+  "0531131125", "966531131125", "+966531131125", "00966531131125",
+  "0544174551", "966544174551", "+966544174551", "00966544174551",
+];
 
 // مجلد صور كل مطعم في حساب Cloudinary المشترك (متغير CLOUDINARY_FOLDER في الخادم)
 export const imagesFolder = (env = {}) => env.CLOUDINARY_FOLDER || "melz_restaurant";

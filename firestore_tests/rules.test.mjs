@@ -355,6 +355,16 @@ test("مسح السجل: للمدير الأعلى ولمن منحه إياها 
   await assertFails(deleteDoc(doc(cleaner, "menu_items/m1")));
 });
 
+test("مدير النظام الثاني (0544174551) له صلاحيات المدير الأعلى نفسها", async () => {
+  await seed((d) => setDoc(doc(d, "users/super2"), { role: "admin", name: "مدير ثانٍ", phone: "0544174551", permissions: { orders: true } }));
+  const second = staff("super2");
+  await assertSucceeds(updateDoc(doc(second, "users/ordersAdmin"), { permissions: { orders: true, clearHistory: true } }));
+  await assertSucceeds(updateDoc(doc(second, "menu_items/m1"), { price: 9 }));
+  await assertSucceeds(deleteDoc(doc(second, "orders/o1")));
+  // ولا يأخذ أحد رقمه
+  await assertFails(updateDoc(doc(guest("guest1"), "users/guest1"), { phone: "0544174551" }));
+});
+
 test("مسح السجل: لا يمنحها إلا المدير الأعلى", async () => {
   const users = staff("usersAdmin");
   await assertFails(updateDoc(doc(users, "users/ordersAdmin"), { permissions: { orders: true, clearHistory: true } }));

@@ -7,7 +7,8 @@
 import { createSign, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-const SUPER_ADMIN_PHONE = "0531131125";
+// نفس أرقام مدراء النظام في lib/core/constants/system_admins.dart
+const SUPER_ADMIN_PHONES = ["0531131125", "0544174551"];
 
 const fail = (msg) => {
   console.log(`::error::${String(msg).replace(/\r?\n/g, " ").slice(0, 1500)}`);
@@ -64,28 +65,30 @@ async function createIfMissing(path, fields) {
   fail(`${path}: ${res.status} ${await res.text()}`);
 }
 
-// ─── المدير الأعلى ─────────────────────────────────────────────────────────────
-const email = `${SUPER_ADMIN_PHONE}@meals.local`;
-const lookup = await call(`${auth}/accounts:lookup`, { method: "POST", body: JSON.stringify({ email: [email] }) });
-if (!lookup.ok) fail(`lookup admin: ${lookup.status} ${await lookup.text()}`);
-let uid = (await lookup.json()).users?.[0]?.localId;
-if (!uid) {
-  const created = await call(`${auth}/accounts`, {
-    method: "POST",
-    body: JSON.stringify({ email, password: randomBytes(24).toString("base64url") }),
+// ─── مدراء النظام ─────────────────────────────────────────────────────────────
+for (const phone of SUPER_ADMIN_PHONES) {
+  const email = `${phone}@meals.local`;
+  const lookup = await call(`${auth}/accounts:lookup`, { method: "POST", body: JSON.stringify({ email: [email] }) });
+  if (!lookup.ok) fail(`lookup admin ${phone}: ${lookup.status} ${await lookup.text()}`);
+  let uid = (await lookup.json()).users?.[0]?.localId;
+  if (!uid) {
+    const created = await call(`${auth}/accounts`, {
+      method: "POST",
+      body: JSON.stringify({ email, password: randomBytes(24).toString("base64url") }),
+    });
+    if (!created.ok) fail(`create admin ${phone}: ${created.status} ${await created.text()}`);
+    uid = (await created.json()).localId;
+    console.log(`::notice::admin login ${phone} created (set its password via نسيت كلمة المرور)`);
+  } else {
+    console.log(`::notice::admin login ${phone} already exists`);
+  }
+  await createIfMissing(`users/${uid}`, {
+    phone: { stringValue: phone },
+    name: { stringValue: "المدير" },
+    role: { stringValue: "admin" },
+    createdAt: { timestampValue: new Date().toISOString() },
   });
-  if (!created.ok) fail(`create admin: ${created.status} ${await created.text()}`);
-  uid = (await created.json()).localId;
-  console.log("::notice::super admin login created (set its password via نسيت كلمة المرور)");
-} else {
-  console.log("::notice::super admin login already exists");
 }
-await createIfMissing(`users/${uid}`, {
-  phone: { stringValue: SUPER_ADMIN_PHONE },
-  name: { stringValue: "المدير" },
-  role: { stringValue: "admin" },
-  createdAt: { timestampValue: new Date().toISOString() },
-});
 
 // ─── المظهر من ميلز ──────────────────────────────────────────────────────────
 if (process.env.SOURCE_FIREBASE_SERVICE_ACCOUNT_JSON) {

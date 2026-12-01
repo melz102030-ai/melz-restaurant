@@ -41,9 +41,10 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
     }
 
-    // نفس رقم المدير الأعلى في lib/core/constants/system_admins.dart
+    // نفس أرقام مدراء النظام في lib/core/constants/system_admins.dart
     function isSuperPhone(phone) {
-      return phone in ['0531131125', '966531131125', '+966531131125', '00966531131125'];
+      return phone in ['0531131125', '966531131125', '+966531131125', '00966531131125',
+                       '0544174551', '966544174551', '+966544174551', '00966544174551'];
     }
 
     function isSuperAdmin() { return isAdmin() && isSuperPhone(me().get('phone', '')); }
