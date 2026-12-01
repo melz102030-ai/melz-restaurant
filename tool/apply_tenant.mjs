@@ -65,6 +65,14 @@ walk(outDir, { skipFlutter: true }, (path) => {
 });
 console.log(`rebranded ${changed} files for ${tenant}`);
 
+// لغة تصميم المطعم في شاشة التحميل (راجع data-design في web/index.html)
+if (target.DESIGN && target.DESIGN !== "soft") {
+  const indexPath = join(outDir, "index.html");
+  const html = readFileSync(indexPath, "utf8");
+  writeFileSync(indexPath, html.replace(/<html(\s|>)/, `<html data-design="${target.DESIGN}"$1`));
+  console.log(`design ${target.DESIGN} applied to index.html`);
+}
+
 const overrides = `tenants/${tenant}/web`;
 if (existsSync(overrides)) {
   cpSync(overrides, outDir, { recursive: true });

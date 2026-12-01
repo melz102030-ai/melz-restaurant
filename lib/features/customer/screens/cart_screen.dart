@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:js' as js;
 
 import 'package:file_picker/file_picker.dart';
+import '../../../core/theme/k_design.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -929,11 +930,16 @@ class _CartItemTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final cart = ref.read(cartProvider.notifier);
+    final d = KDesign.of(context);
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
+      margin: d.bold
+          ? const EdgeInsets.only(bottom: 12 + KDesign.shadowOffset, right: KDesign.shadowOffset)
+          : const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
+      decoration: d.bold
+          ? d.box()
+          : BoxDecoration(
         color: AppColors.cardBackground,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: Colors.black.withOpacity(0.06)),

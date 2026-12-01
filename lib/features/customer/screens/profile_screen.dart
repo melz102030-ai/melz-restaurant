@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/providers/auth_provider.dart';
+import '../../../core/theme/k_design.dart';
 import '../../../shared/widgets/app_button.dart';
 import '../../../shared/widgets/gradient_container.dart';
 import '../../auth/widgets/guest_checkout_sheet.dart';
@@ -100,9 +101,12 @@ class _AccountCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final d = KDesign.of(context);
     return Container(
       padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
+      decoration: d.bold
+          ? d.box()
+          : BoxDecoration(
         color: AppColors.cardBackground,
         borderRadius: BorderRadius.circular(18),
       ),
@@ -146,16 +150,25 @@ class _MenuGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final d = KDesign.of(context);
     return Container(
       clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
+      decoration: d.bold
+          ? d.box()
+          : BoxDecoration(
         color: AppColors.cardBackground,
         borderRadius: BorderRadius.circular(14),
       ),
       child: Column(
         children: [
           for (int i = 0; i < children.length; i++) ...[
-            if (i > 0) Divider(height: 1, indent: 52, color: AppColors.surfaceLight),
+            if (i > 0)
+              Divider(
+                height: 1,
+                indent: d.bold ? 0 : 52,
+                thickness: d.bold ? 1.5 : null,
+                color: d.bold ? d.ink.withValues(alpha: 0.15) : AppColors.surfaceLight,
+              ),
             children[i],
           ],
         ],

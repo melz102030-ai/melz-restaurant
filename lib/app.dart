@@ -12,6 +12,7 @@ import 'features/customer/providers/orders_provider.dart';
 import 'core/providers/auth_provider.dart';
 import 'core/providers/app_theme_provider.dart';
 import 'core/theme/app_theme.dart';
+import 'core/theme/k_design.dart';
 import 'features/auth/screens/staff_login_screen.dart';
 import 'features/customer/screens/customer_home_screen.dart';
 import 'features/customer/screens/order_type_screen.dart';
@@ -123,53 +124,60 @@ final _routerProvider = Provider<GoRouter>((ref) {
       ),
 
       // Customer
+      // صفحات العميل داخل CustomerDesignScope: لغة تصميم المطعم (راجع k_design.dart)
       GoRoute(
         path: '/order-type',
-        builder: (_, __) => const OrderTypeScreen(),
+        builder: (_, __) => const CustomerDesignScope(child: OrderTypeScreen()),
       ),
       GoRoute(
         path: '/home',
-        builder: (_, __) => const CustomerHomeScreen(),
+        builder: (_, __) => const CustomerDesignScope(child: CustomerHomeScreen()),
       ),
       GoRoute(
         path: '/cart',
-        builder: (_, __) => const CartScreen(),
+        builder: (_, __) => const CustomerDesignScope(child: CartScreen()),
       ),
       GoRoute(
         path: '/item/:itemId',
-        builder: (_, state) =>
-            ItemDetailScreen(itemId: state.pathParameters['itemId']!),
+        builder: (_, state) => CustomerDesignScope(
+            child: ItemDetailScreen(itemId: state.pathParameters['itemId']!)),
       ),
       GoRoute(
         path: '/track/:orderId',
-        builder: (_, state) => _DeferredPage(
-          id: 'tracking',
-          load: tracking.loadLibrary,
-          builder: () => tracking.OrderTrackingScreen(orderId: state.pathParameters['orderId']!),
+        builder: (_, state) => CustomerDesignScope(
+          child: _DeferredPage(
+            id: 'tracking',
+            load: tracking.loadLibrary,
+            builder: () => tracking.OrderTrackingScreen(orderId: state.pathParameters['orderId']!),
+          ),
         ),
       ),
       GoRoute(
         path: '/orders',
-        builder: (_, __) => const OrderHistoryScreen(),
+        builder: (_, __) => const CustomerDesignScope(child: OrderHistoryScreen()),
       ),
       GoRoute(
         path: '/profile',
-        builder: (_, __) => const ProfileScreen(),
+        builder: (_, __) => const CustomerDesignScope(child: ProfileScreen()),
       ),
       GoRoute(
         path: '/support',
-        builder: (_, __) => _DeferredPage(
-          id: 'support',
-          load: support.loadLibrary,
-          builder: () => support.SupportScreen(),
+        builder: (_, __) => CustomerDesignScope(
+          child: _DeferredPage(
+            id: 'support',
+            load: support.loadLibrary,
+            builder: () => support.SupportScreen(),
+          ),
         ),
       ),
       GoRoute(
         path: '/support/:ticketId',
-        builder: (_, state) => _DeferredPage(
-          id: 'support_ticket',
-          load: support_ticket.loadLibrary,
-          builder: () => support_ticket.SupportTicketScreen(ticketId: state.pathParameters['ticketId']!),
+        builder: (_, state) => CustomerDesignScope(
+          child: _DeferredPage(
+            id: 'support_ticket',
+            load: support_ticket.loadLibrary,
+            builder: () => support_ticket.SupportTicketScreen(ticketId: state.pathParameters['ticketId']!),
+          ),
         ),
       ),
       GoRoute(
@@ -182,7 +190,7 @@ final _routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/legal/:docId',
-        builder: (_, state) => LegalScreen(docId: state.pathParameters['docId']!),
+        builder: (_, state) => CustomerDesignScope(child: LegalScreen(docId: state.pathParameters['docId']!)),
       ),
 
       // Admin - Shell route with sidebar

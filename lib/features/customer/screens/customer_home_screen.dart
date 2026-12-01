@@ -32,6 +32,7 @@ import '../providers/orders_provider.dart';
 import '../widgets/menu_item_card.dart';
 import '../widgets/popup_ad_dialog.dart';
 import 'combo_detail_sheet.dart';
+import '../../../core/theme/k_design.dart';
 
 class CustomerHomeScreen extends ConsumerStatefulWidget {
   const CustomerHomeScreen({super.key});
@@ -62,11 +63,13 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
     if (prefs.getBool('seen_pickup_only_notice') == true) return;
     await prefs.setBool('seen_pickup_only_notice', true);
     if (!mounted) return;
+    final d = KDesign.of(context);
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        // في نمط الملصق تأخذ النافذة إطارها من السمة
+        shape: d.bold ? null : RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         contentPadding: const EdgeInsets.fromLTRB(24, 28, 24, 20),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -74,11 +77,17 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
             Container(
               width: 60,
               height: 60,
-              decoration: BoxDecoration(
+              decoration: d.bold
+                  ? BoxDecoration(
+                      color: d.accent,
+                      borderRadius: BorderRadius.circular(KDesign.radius),
+                      border: Border.all(color: d.ink, width: KDesign.stroke),
+                    )
+                  : BoxDecoration(
                 color: AppColors.purple.withValues(alpha: 0.1),
                 shape: BoxShape.circle,
               ),
-              child: Icon(Icons.storefront_outlined, color: AppColors.purple, size: 30),
+              child: Icon(Icons.storefront_outlined, color: d.bold ? d.ink : AppColors.purple, size: 30),
             ),
             const SizedBox(height: 16),
             Text(
@@ -100,7 +109,9 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
             SizedBox(
               width: double.infinity,
               child: ElevatedButton(
-                style: ElevatedButton.styleFrom(
+                style: d.bold
+                    ? ElevatedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 13))
+                    : ElevatedButton.styleFrom(
                   backgroundColor: AppColors.purple,
                   foregroundColor: Colors.white,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -424,12 +435,14 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        backgroundColor: AppColors.surface,
+        backgroundColor: KDesign.of(context).bold ? AppColors.background : AppColors.surface,
         elevation: 0,
         centerTitle: false,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(bottom: Radius.circular(22)),
-        ),
+        shape: KDesign.of(context).bold
+            ? Border(bottom: KDesign.of(context).side)
+            : const RoundedRectangleBorder(
+                borderRadius: BorderRadius.vertical(bottom: Radius.circular(22)),
+              ),
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(54),
           child: _OrderTypeSelector(
@@ -593,7 +606,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
           SliverPersistentHeader(
             pinned: true,
             delegate: _StickyBarDelegate(
-              height: 152,
+              height: KDesign.of(context).bold ? 114 : 152,
               child: _SearchCategoryBar(
                 searchController: _searchController,
                 searchFocusNode: _searchFocusNode,
@@ -738,19 +751,41 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
     // Create the GlobalKey once and reuse across rebuilds
     _sectionKeys[cat.id] ??= GlobalKey();
 
+    final d = KDesign.of(context);
     return [
       SliverToBoxAdapter(
         child: Container(
           key: _sectionKeys[cat.id],
           padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
-          child: Text(
-            cat.name,
-            style: TextStyle(
-              color: AppColors.textPrimary,
-              fontSize: 17,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
+          child: d.bold
+              // عنوان القسم بشريط برتقالي سميك تحته
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      cat.name,
+                      style: TextStyle(color: d.ink, fontSize: 20, fontWeight: FontWeight.w900),
+                    ),
+                    const SizedBox(height: 4),
+                    Container(
+                      width: 36,
+                      height: 5,
+                      decoration: BoxDecoration(
+                        color: d.accent,
+                        borderRadius: BorderRadius.circular(3),
+                        border: Border.all(color: d.ink, width: 1.5),
+                      ),
+                    ),
+                  ],
+                )
+              : Text(
+                  cat.name,
+                  style: TextStyle(
+                    color: AppColors.textPrimary,
+                    fontSize: 17,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
         ),
       ),
       SliverPadding(
@@ -793,6 +828,17 @@ class _FloatingDockNav extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (KDesign.of(context).bold) {
+      return _BoldDockNav(
+        cartCount: cartCount,
+        hasActiveOrder: hasActiveOrder,
+        onMenuTap: onMenuTap,
+        onSearchTap: onSearchTap,
+        onOrdersTap: onOrdersTap,
+        onProfileTap: onProfileTap,
+        onCartTap: onCartTap,
+      );
+    }
     return SafeArea(
       top: false,
       minimum: const EdgeInsets.only(bottom: 4),
@@ -845,6 +891,137 @@ class _FloatingDockNav extends StatelessWidget {
               bottom: _pillBottomMargin + _pillHeight - _cartOverlap,
               child: Center(child: _CartFab(count: cartCount, onTap: onCartTap)),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ── شريط سفلي ثابت (نمط الملصق الجريء) ───────────────────────────────────────
+// بعرض الشاشة بخط علوي سميك، والسلة مربع برتقالي بإطار وظل صلب وعددها داخله
+class _BoldDockNav extends StatelessWidget {
+  final int cartCount;
+  final bool hasActiveOrder;
+  final VoidCallback onMenuTap;
+  final VoidCallback onSearchTap;
+  final VoidCallback? onOrdersTap;
+  final VoidCallback onProfileTap;
+  final VoidCallback onCartTap;
+
+  const _BoldDockNav({
+    required this.cartCount,
+    required this.hasActiveOrder,
+    required this.onMenuTap,
+    required this.onSearchTap,
+    required this.onOrdersTap,
+    required this.onProfileTap,
+    required this.onCartTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final d = KDesign.of(context);
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.cardBackground,
+        border: Border(top: d.side),
+      ),
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: 66,
+          child: Row(
+            children: [
+              _BoldNavItem(icon: Icons.restaurant_menu_outlined, label: 'القائمة', active: true, onTap: onMenuTap),
+              _BoldNavItem(icon: Icons.search, label: 'بحث', onTap: onSearchTap),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: _BoldCartButton(count: cartCount, onTap: onCartTap),
+              ),
+              _BoldNavItem(
+                icon: Icons.receipt_long_outlined,
+                label: 'طلبي',
+                active: hasActiveOrder,
+                onTap: onOrdersTap,
+              ),
+              _BoldNavItem(icon: Icons.person_outline, label: 'حسابي', onTap: onProfileTap),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BoldNavItem extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool active;
+  final VoidCallback? onTap;
+
+  const _BoldNavItem({required this.icon, required this.label, this.active = false, this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final d = KDesign.of(context);
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, color: d.ink, size: 22),
+            const SizedBox(height: 3),
+            Text(
+              label,
+              style: TextStyle(
+                color: d.ink,
+                fontSize: 11,
+                fontWeight: active ? FontWeight.w800 : FontWeight.w500,
+              ),
+            ),
+            const SizedBox(height: 3),
+            Container(
+              width: 18,
+              height: 3,
+              decoration: BoxDecoration(
+                color: active ? d.accent : Colors.transparent,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _BoldCartButton extends StatelessWidget {
+  final int count;
+  final VoidCallback onTap;
+  const _BoldCartButton({required this.count, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final d = KDesign.of(context);
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        height: 46,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        decoration: d.box(color: d.accent, radius: KDesign.smallRadius),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.shopping_bag_outlined, color: d.ink, size: 22),
+            if (count > 0) ...[
+              const SizedBox(width: 6),
+              Text(
+                '$count',
+                style: TextStyle(color: d.ink, fontSize: 16, fontWeight: FontWeight.w900),
+              ),
+            ],
           ],
         ),
       ),
@@ -963,6 +1140,8 @@ class _OrderTypeSelector extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final d = KDesign.of(context);
+    if (d.bold) return _boldSelector(d);
     if (!deliveryEnabled) {
       return Padding(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
@@ -1027,6 +1206,53 @@ class _OrderTypeSelector extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  // مربعان منفصلان بإطار، والمختار برتقالي مسطح بظل صلب
+  Widget _boldSelector(KDesign d) {
+    Widget box(IconData icon, String label, bool active, VoidCallback? onTap) => Expanded(
+          child: GestureDetector(
+            onTap: onTap,
+            child: Container(
+              padding: const EdgeInsets.symmetric(vertical: 9),
+              decoration: d.box(
+                color: active ? d.accent : AppColors.cardBackground,
+                radius: KDesign.smallRadius,
+                shadow: active,
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(icon, size: 17, color: d.ink),
+                  const SizedBox(width: 6),
+                  Text(
+                    label,
+                    style: TextStyle(
+                      color: d.ink,
+                      fontSize: 13,
+                      fontWeight: active ? FontWeight.w900 : FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+      child: Row(
+        children: deliveryEnabled
+            ? [
+                box(Icons.storefront_outlined, 'استلام', selected == OrderType.pickup,
+                    () => onChanged(OrderType.pickup)),
+                const SizedBox(width: 10),
+                box(Icons.delivery_dining_outlined, 'توصيل', selected == OrderType.delivery,
+                    () => onChanged(OrderType.delivery)),
+              ]
+            : [box(Icons.storefront_outlined, 'استلام من المطعم', true, null)],
       ),
     );
   }
@@ -1141,6 +1367,9 @@ class _SearchCategoryBar extends StatelessWidget {
           ),
         ),
 
+        if (KDesign.of(context).bold)
+          _boldCategories(KDesign.of(context))
+        else
         // فئات كأيقونات دائرية بصور (مع fallback متدرّج عند غياب الصورة) — تلاشٍ خفيف عند الحواف
         SizedBox(
           height: 96,
@@ -1232,6 +1461,48 @@ class _SearchCategoryBar extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+// أقسام نمط الملصق: أزرار نصية بإطار، والمختار برتقالي بظل صلب
+extension on _SearchCategoryBar {
+  Widget _boldCategories(KDesign d) {
+    return SizedBox(
+      height: 54,
+      child: ListView.builder(
+        controller: catBarScroll,
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
+        itemCount: categories.length,
+        itemBuilder: (_, i) {
+          final cat = categories[i];
+          final selected = highlightedCatId == cat.id;
+          return Padding(
+            padding: const EdgeInsets.only(left: 8),
+            child: GestureDetector(
+              onTap: () => onCategoryTap(cat.id),
+              child: Container(
+                alignment: Alignment.center,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                decoration: d.box(
+                  color: selected ? d.accent : AppColors.cardBackground,
+                  radius: KDesign.smallRadius,
+                  shadow: selected,
+                ),
+                child: Text(
+                  cat.name,
+                  style: TextStyle(
+                    color: d.ink,
+                    fontSize: 13.5,
+                    fontWeight: selected ? FontWeight.w900 : FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
     );
   }
 }
@@ -1348,9 +1619,27 @@ class _PromoCarouselState extends State<_PromoCarousel> {
 
   @override
   Widget build(BuildContext context) {
-    final height = widget.screenWidth * 0.55;
+    final d = KDesign.of(context);
+    if (!d.bold) return _content(widget.screenWidth, false, d);
+    // نمط الملصق: البانر داخل إطار بظل صلب بهوامش جانبية، بدل الامتداد لعرض الشاشة
+    final inner = widget.screenWidth - 32 - KDesign.shadowOffset;
+    if (widget.banners.isEmpty && widget.fallbackImageUrl == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+      child: Container(
+        decoration: d.box(),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(KDesign.radius - KDesign.stroke),
+          child: _content(inner, true, d),
+        ),
+      ),
+    );
+  }
+
+  Widget _content(double width, bool bold, KDesign d) {
+    final height = width * 0.55;
     final imageSize = CloudinaryService.fullWidthImageSize(
-      widget.screenWidth,
+      width,
       MediaQuery.devicePixelRatioOf(context),
     );
 
@@ -1359,7 +1648,7 @@ class _PromoCarouselState extends State<_PromoCarousel> {
       if (widget.fallbackImageUrl == null) return const SizedBox.shrink();
       return Image.network(
         CloudinaryService.optimized(widget.fallbackImageUrl, width: imageSize),
-        width: widget.screenWidth,
+        width: width,
         fit: BoxFit.fitWidth,
         errorBuilder: (_, __, ___) => _fallbackGradient(height),
       );
@@ -1367,7 +1656,7 @@ class _PromoCarouselState extends State<_PromoCarousel> {
 
     return SizedBox(
       height: height,
-      width: widget.screenWidth,
+      width: width,
       child: Stack(
         children: [
           PageView.builder(
@@ -1381,7 +1670,7 @@ class _PromoCarouselState extends State<_PromoCarousel> {
                 onTap: () => widget.onBannerTap(banner),
                 child: Image.network(
                   CloudinaryService.optimized(banner.imageUrl, width: imageSize),
-                  width: widget.screenWidth,
+                  width: width,
                   height: height,
                   fit: BoxFit.cover,
                   errorBuilder: (_, __, ___) => _fallbackGradient(height),
@@ -1401,16 +1690,74 @@ class _PromoCarouselState extends State<_PromoCarousel> {
                   return AnimatedContainer(
                     duration: const Duration(milliseconds: 200),
                     margin: const EdgeInsets.symmetric(horizontal: 3),
-                    width: active ? 18 : 6,
-                    height: 6,
-                    decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(active ? 0.95 : 0.5),
-                      borderRadius: BorderRadius.circular(3),
-                    ),
+                    width: active ? 18 : (bold ? 8 : 6),
+                    height: bold ? 8 : 6,
+                    decoration: bold
+                        // مؤشرات مستطيلة بإطار في نمط الملصق
+                        ? BoxDecoration(
+                            color: active ? d.accent : Colors.white,
+                            borderRadius: BorderRadius.circular(2),
+                            border: Border.all(color: d.ink, width: 1.5),
+                          )
+                        : BoxDecoration(
+                            color: Colors.white.withOpacity(active ? 0.95 : 0.5),
+                            borderRadius: BorderRadius.circular(3),
+                          ),
                   );
                 }),
               ),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── عنوان قسم: أيقونة ونص، أو في نمط الملصق نص عريض بشريط برتقالي تحته ─────
+class _SectionTitle extends StatelessWidget {
+  final IconData icon;
+  final Color iconColor;
+  final String label;
+  const _SectionTitle({required this.icon, required this.iconColor, required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    final d = KDesign.of(context);
+    if (d.bold) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label, style: TextStyle(color: d.ink, fontSize: 20, fontWeight: FontWeight.w900)),
+            const SizedBox(height: 4),
+            Container(
+              width: 36,
+              height: 5,
+              decoration: BoxDecoration(
+                color: d.accent,
+                borderRadius: BorderRadius.circular(3),
+                border: Border.all(color: d.ink, width: 1.5),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Row(
+        children: [
+          Icon(icon, color: iconColor, size: 18),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: TextStyle(
+              color: AppColors.textPrimary,
+              fontSize: 17,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
         ],
       ),
     );
@@ -1430,23 +1777,10 @@ class _BestSellersSection extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
-              children: [
-                Icon(Icons.local_fire_department,
-                    color: AppColors.manjawi, size: 18),
-                const SizedBox(width: 6),
-                Text(
-                  'الأكثر مبيعاً',
-                  style: TextStyle(
-                    color: AppColors.textPrimary,
-                    fontSize: 17,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
-            ),
+          _SectionTitle(
+            icon: Icons.local_fire_department,
+            iconColor: AppColors.manjawi,
+            label: 'الأكثر مبيعاً',
           ),
           const SizedBox(height: 10),
           SizedBox(
@@ -1480,22 +1814,10 @@ class _CombosSection extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
-              children: [
-                Icon(Icons.layers_outlined, color: AppColors.purple, size: 18),
-                const SizedBox(width: 6),
-                Text(
-                  'الوجبات',
-                  style: TextStyle(
-                    color: AppColors.textPrimary,
-                    fontSize: 17,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
-            ),
+          _SectionTitle(
+            icon: Icons.layers_outlined,
+            iconColor: AppColors.purple,
+            label: 'الوجبات',
           ),
           const SizedBox(height: 10),
           SizedBox(
@@ -1527,12 +1849,15 @@ class _ComboCard extends ConsumerWidget {
         .where((e) => e.combo.id == combo.id)
         .fold(0, (sum, e) => sum + e.quantity);
 
+    final d = KDesign.of(context);
     return GestureDetector(
       onTap: () => showComboSheet(context, combo),
       child: Container(
         width: 180,
         padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
+        decoration: d.bold
+            ? d.box(color: qty > 0 ? d.accent.withValues(alpha: 0.25) : AppColors.cardBackground)
+            : BoxDecoration(
           color: qty > 0 ? AppColors.purple.withOpacity(0.12) : AppColors.cardBackground,
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
@@ -1648,9 +1973,12 @@ class _InstallBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final d = KDesign.of(context);
     return Container(
-      margin: const EdgeInsets.fromLTRB(12, 10, 12, 0),
-      decoration: BoxDecoration(
+      margin: d.bold ? const EdgeInsets.fromLTRB(16, 12, 16, 0) : const EdgeInsets.fromLTRB(12, 10, 12, 0),
+      decoration: d.bold
+          ? d.box(color: AppColors.purple)
+          : BoxDecoration(
         gradient: LinearGradient(
           colors: [AppColors.purpleDark, AppColors.manjawi],
           begin: Alignment.centerRight,
