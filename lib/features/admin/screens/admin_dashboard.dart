@@ -69,89 +69,22 @@ class AdminDashboard extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Welcome
               Text(
-                'مرحباً بك في لوحة التحكم',
-                style: Theme.of(context).textTheme.headlineSmall,
-              ).animate().fadeIn(),
-              const SizedBox(height: 4),
-              Text(
-                'إدارة مطعمك من هنا',
-                style: TextStyle(color: AppColors.textSecondary),
-              ).animate().fadeIn(delay: 100.ms),
-              const SizedBox(height: 24),
-
-              Row(
-                children: [
-                  Icon(Icons.today, size: 16, color: AppColors.textHint),
-                  const SizedBox(width: 6),
-                  Text(
-                    'ملخص اليوم',
-                    style: TextStyle(
-                        color: AppColors.textHint, fontSize: 13, fontWeight: FontWeight.bold),
-                  ),
-                ],
+                'اليوم',
+                style: TextStyle(
+                  color: AppColors.textSecondary,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
               const SizedBox(height: 10),
 
-              // Stats cards
               statsAsync.when(
-                data: (stats) => Column(
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _StatCard(
-                            title: AppStrings.totalOrders,
-                            value: '${stats['totalOrders']}',
-                            icon: Icons.receipt_long,
-                            gradient: AppColors.primaryGradient,
-                            index: 0,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: _StatCard(
-                            title: AppStrings.totalRevenue,
-                            value: '${(stats['totalRevenue'] as double).toStringAsFixed(0)} ${AppStrings.sar}',
-                            icon: Icons.attach_money,
-                            gradient: LinearGradient(
-                              colors: [AppColors.manjawiDark, AppColors.manjawi],
-                            ),
-                            index: 1,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _StatCard(
-                            title: 'طلبات مكتملة',
-                            value: '${stats['completedOrders']}',
-                            icon: Icons.check_circle,
-                            gradient: const LinearGradient(
-                              colors: [Color(0xFF1B5E20), Color(0xFF4CAF50)],
-                            ),
-                            index: 2,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: _StatCard(
-                            title: 'طلبات ملغاة',
-                            value: '${stats['cancelledOrders']}',
-                            icon: Icons.cancel,
-                            gradient: const LinearGradient(
-                              colors: [Color(0xFF8B0000), AppColors.red],
-                            ),
-                            index: 3,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
+                data: (stats) => _TodayPanel(
+                  totalOrders: stats['totalOrders'] as int,
+                  revenue: stats['totalRevenue'] as double,
+                  completed: stats['completedOrders'] as int,
+                  cancelled: stats['cancelledOrders'] as int,
                 ),
                 loading: () => const LoadingWidget(),
                 error: (_, __) => const SizedBox.shrink(),
@@ -397,57 +330,117 @@ class AdminDashboard extends ConsumerWidget {
   }
 }
 
-class _StatCard extends StatelessWidget {
-  final String title;
-  final String value;
-  final IconData icon;
-  final LinearGradient gradient;
-  final int index;
+// أرقام اليوم في لوحة واحدة مسطحة تفصلها خطوط رفيعة، بدل أربع بطاقات متدرجة
+class _TodayPanel extends StatelessWidget {
+  final int totalOrders;
+  final double revenue;
+  final int completed;
+  final int cancelled;
 
-  const _StatCard({
-    required this.title,
-    required this.value,
-    required this.icon,
-    required this.gradient,
-    required this.index,
+  const _TodayPanel({
+    required this.totalOrders,
+    required this.revenue,
+    required this.completed,
+    required this.cancelled,
   });
 
   @override
   Widget build(BuildContext context) {
+    final line = AppColors.textPrimary.withValues(alpha: 0.08);
+    final number = NumberFormat('#,##0', 'en');
     return Container(
-      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        gradient: gradient,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: gradient.colors.first.withOpacity(0.3),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
+        color: AppColors.cardBackground,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: line),
+      ),
+      child: Column(
+        children: [
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: _Metric(label: AppStrings.totalOrders, value: number.format(totalOrders))),
+                VerticalDivider(width: 1, thickness: 1, color: line),
+                Expanded(
+                  child: _Metric(
+                    label: AppStrings.totalRevenue,
+                    value: number.format(revenue.round()),
+                    unit: AppStrings.sar,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Divider(height: 1, thickness: 1, color: line),
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: _Metric(label: 'مكتملة', value: number.format(completed), dot: AppColors.success)),
+                VerticalDivider(width: 1, thickness: 1, color: line),
+                Expanded(child: _Metric(label: 'ملغاة', value: number.format(cancelled), dot: AppColors.error)),
+              ],
+            ),
           ),
         ],
       ),
+    );
+  }
+}
+
+class _Metric extends StatelessWidget {
+  final String label;
+  final String value;
+  final String? unit;
+  final Color? dot;
+
+  const _Metric({required this.label, required this.value, this.unit, this.dot});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, color: Colors.white70, size: 28),
-          const SizedBox(height: 12),
-          Text(
-            value,
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: 22,
-              fontWeight: FontWeight.bold,
-            ),
+          Row(
+            children: [
+              if (dot != null) ...[
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+                ),
+                const SizedBox(width: 6),
+              ],
+              Text(label, style: TextStyle(color: AppColors.textSecondary, fontSize: 12.5)),
+            ],
           ),
-          const SizedBox(height: 4),
-          Text(
-            title,
-            style: TextStyle(color: Colors.white70, fontSize: 13),
+          const SizedBox(height: 8),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Text(
+                value,
+                style: TextStyle(
+                  color: AppColors.textPrimary,
+                  fontSize: 26,
+                  fontWeight: FontWeight.w700,
+                  height: 1.1,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              if (unit != null) ...[
+                const SizedBox(width: 4),
+                Text(unit!, style: TextStyle(color: AppColors.textHint, fontSize: 12)),
+              ],
+            ],
           ),
         ],
       ),
-    ).animate(delay: Duration(milliseconds: index * 100)).fadeIn().slideY(begin: 0.3);
+    );
   }
 }
 
