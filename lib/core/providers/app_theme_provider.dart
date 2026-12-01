@@ -6,9 +6,12 @@ final appThemeStreamProvider = StreamProvider<AppThemeSettings>((ref) {
   return AppThemeService.streamTheme();
 });
 
+// مظهر المطعم المحمَّل قبل بدء التطبيق (يُمرَّر من main) حتى يصل البث من Firestore
+final initialAppThemeProvider = Provider<AppThemeSettings>((ref) => const AppThemeSettings());
+
 final appThemeProvider = Provider<AppThemeSettings>((ref) {
   return ref.watch(appThemeStreamProvider).maybeWhen(
         data: (t) => t,
-        orElse: () => const AppThemeSettings(),
+        orElse: () => ref.watch(initialAppThemeProvider),
       );
 });

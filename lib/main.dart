@@ -8,7 +8,9 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'firebase_options.dart';
 import 'app.dart';
 import 'core/constants/app_config.dart';
+import 'core/providers/app_theme_provider.dart';
 import 'core/providers/auth_provider.dart';
+import 'core/services/app_theme_service.dart';
 import 'core/services/auth_service.dart';
 
 void main() async {
@@ -29,7 +31,9 @@ void main() async {
   // نُحمِّل جلسة المستخدم قبل بدء التطبيق تماماً حتى يعرف GoRouter
   // المسار الصحيح من اللحظة الأولى — بدون هذا كان authProvider يبدأ
   // بـ null فيعرض GoRouter الشاشة الخاطئة ريثما تكتمل استعادة الجلسة
-  final initialUser = await AuthService.loadSession();
+  final initialUserFuture = AuthService.loadSession();
+  final initialTheme = await AppThemeService.loadInitialTheme();
+  final initialUser = await initialUserFuture;
 
   // زوار بلا جلسة: نوقّع Firebase مجهولاً حتى تعمل Firestore rules
   if (initialUser == null && FirebaseAuth.instance.currentUser == null) {
@@ -42,6 +46,7 @@ void main() async {
     ProviderScope(
       overrides: [
         authProvider.overrideWith((_) => AuthNotifier(initialUser)),
+        initialAppThemeProvider.overrideWithValue(initialTheme),
       ],
       child: const MelzApp(),
     ),
