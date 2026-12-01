@@ -37,15 +37,21 @@ jobs:
       # تُضبط في كل تشغيل (idempotent) بدل مرة واحدة يدوياً، حتى تبقى إعادة
       # النشر بسيطة ولا تعتمد على خطوة يدوية منفصلة تُنسى — بنفس أسلوب
       # deploy-cloudflare-worker.yml (Cloudinary)
+      # الأسرار تمر عبر متغيرات بيئة لا داخل الأمر نفسه: القيمة التي فيها $ (مثل مفتاح
+      # Authentica) كانت الصدفة تفسّرها كمتغيرات فتصل مشوّهة
       - name: Set Lean + Firebase secrets
         run: |
-          echo "${{ secrets.LEAN_APP_TOKEN }}" | npx wrangler@latest secret put LEAN_APP_TOKEN
-          echo "${{ secrets.LEAN_CLIENT_SECRET }}" | npx wrangler@latest secret put LEAN_CLIENT_SECRET
-          echo "${{ secrets.LEAN_WEBHOOK_SECRET }}" | npx wrangler@latest secret put LEAN_WEBHOOK_SECRET
-          echo '${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}' | npx wrangler@latest secret put FIREBASE_SERVICE_ACCOUNT_JSON
+          printf '%s' "$LEAN_APP_TOKEN" | npx wrangler@latest secret put LEAN_APP_TOKEN
+          printf '%s' "$LEAN_CLIENT_SECRET" | npx wrangler@latest secret put LEAN_CLIENT_SECRET
+          printf '%s' "$LEAN_WEBHOOK_SECRET" | npx wrangler@latest secret put LEAN_WEBHOOK_SECRET
+          printf '%s' "$FIREBASE_SA" | npx wrangler@latest secret put FIREBASE_SERVICE_ACCOUNT_JSON
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          LEAN_APP_TOKEN: ${{ secrets.LEAN_APP_TOKEN }}
+          LEAN_CLIENT_SECRET: ${{ secrets.LEAN_CLIENT_SECRET }}
+          LEAN_WEBHOOK_SECRET: ${{ secrets.LEAN_WEBHOOK_SECRET }}
+          FIREBASE_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
 
       # مطعم كبابجي: نفس الخادم بمشروع Firebase الخاص به (راجع [env.kababjik] في wrangler.toml)
       - name: Deploy worker (kababjik)
@@ -58,14 +64,19 @@ jobs:
       - name: Set secrets (kababjik)
         if: env.HAS_KABABJIK == 'true'
         run: |
-          echo "${{ secrets.LEAN_APP_TOKEN }}" | npx wrangler@latest secret put LEAN_APP_TOKEN --env kababjik
-          echo "${{ secrets.LEAN_CLIENT_SECRET }}" | npx wrangler@latest secret put LEAN_CLIENT_SECRET --env kababjik
-          echo "${{ secrets.LEAN_WEBHOOK_SECRET }}" | npx wrangler@latest secret put LEAN_WEBHOOK_SECRET --env kababjik
-          echo '${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON_KABABJIK }}' | npx wrangler@latest secret put FIREBASE_SERVICE_ACCOUNT_JSON --env kababjik
+          printf '%s' "$LEAN_APP_TOKEN" | npx wrangler@latest secret put LEAN_APP_TOKEN --env kababjik
+          printf '%s' "$LEAN_CLIENT_SECRET" | npx wrangler@latest secret put LEAN_CLIENT_SECRET --env kababjik
+          printf '%s' "$LEAN_WEBHOOK_SECRET" | npx wrangler@latest secret put LEAN_WEBHOOK_SECRET --env kababjik
+          printf '%s' "$FIREBASE_SA" | npx wrangler@latest secret put FIREBASE_SERVICE_ACCOUNT_JSON --env kababjik
           # حساب Authentica خاص بكبابجي (رسائله ورصيده منفصلة عن ميلز)
-          if [ -n "${{ secrets.AUTHENTICA_KEY_KABABJIK }}" ]; then
-            echo "${{ secrets.AUTHENTICA_KEY_KABABJIK }}" | npx wrangler@latest secret put AUTHENTICA_KEY --env kababjik
+          if [ -n "$AUTHENTICA_KEY" ]; then
+            printf '%s' "$AUTHENTICA_KEY" | npx wrangler@latest secret put AUTHENTICA_KEY --env kababjik
           fi
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          LEAN_APP_TOKEN: ${{ secrets.LEAN_APP_TOKEN }}
+          LEAN_CLIENT_SECRET: ${{ secrets.LEAN_CLIENT_SECRET }}
+          LEAN_WEBHOOK_SECRET: ${{ secrets.LEAN_WEBHOOK_SECRET }}
+          FIREBASE_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON_KABABJIK }}
+          AUTHENTICA_KEY: ${{ secrets.AUTHENTICA_KEY_KABABJIK }}
