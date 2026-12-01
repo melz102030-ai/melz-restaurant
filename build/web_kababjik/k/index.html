@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<base href="/k/">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>مطبخ كبابجي</title>
+<link rel="icon" href="icons/Icon-192.png">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icons/Icon-192.png">
+<meta name="theme-color" content="#6A0DAD">
+<style>
+  :root {
+    --purple: #6A0DAD;
+    --purple-light: #9C4DCA;
+    --purple-soft: rgba(106,13,173,.12);
+    --bg: #F5EEDC;
+    --surface: #FFFFFF;
+    --surface-light: #F8F4EC;
+    --text-primary: #1A0030;
+    --text-secondary: #5B4A75;
+    --text-hint: #9B8BAD;
+    --success: #4CAF50;
+    --warning: #FF9800;
+    --error: #F44336;
+    --st-pending: #FF9800;
+    --st-confirmed: #2196F3;
+    --st-preparing: #9C4DCA;
+    --st-ready: #4CAF50;
+    --st-delivery: #00838F;
+    --st-delivered: #1B5E20;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; background: var(--bg); color: var(--text-primary);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, Arial, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button { font-family: inherit; }
+  .hidden { display: none !important; }
+
+  /* ── Init loading ───────────────────────────────────────── */
+  #initView {
+    min-height: 100vh; display: flex; align-items: center; justify-content: center;
+  }
+  .init-spinner {
+    width: 44px; height: 44px; border: 3px solid rgba(106,13,173,.15);
+    border-top-color: var(--purple); border-radius: 50%; animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ── Login ───────────────────────────────────────────────── */
+  #loginView {
+    min-height: 100vh; display: none; align-items: center; justify-content: center; padding: 24px;
+  }
+  .login-card {
+    width: 100%; max-width: 380px; background: var(--surface); border-radius: 20px;
+    padding: 28px 24px; box-shadow: 0 10px 30px rgba(106,13,173,.15);
+  }
+  .login-logo {
+    width: 72px; height: 72px; border-radius: 18px; margin: 0 auto 18px;
+    background: linear-gradient(135deg, var(--purple), var(--purple-light));
+    display: flex; align-items: center; justify-content: center;
+    font-size: 30px; color: #fff; font-weight: bold;
+    box-shadow: 0 6px 16px rgba(106,13,173,.35);
+  }
+  .login-title { text-align: center; font-size: 20px; font-weight: bold; margin: 0 0 4px; }
+  .login-sub { text-align: center; color: var(--text-secondary); font-size: 13px; margin: 0 0 24px; }
+  .field { margin-bottom: 14px; }
+  .field label { display: block; font-size: 12.5px; color: var(--text-secondary); margin-bottom: 6px; font-weight: 600; }
+  .field input {
+    width: 100%; padding: 13px 14px; border-radius: 12px; border: 1.5px solid var(--surface-light);
+    background: var(--bg); color: var(--text-primary); font-size: 15px; outline: none;
+  }
+  .field input:focus { border-color: var(--purple); }
+  .btn-primary {
+    width: 100%; padding: 14px; border: none; border-radius: 12px; cursor: pointer;
+    background: linear-gradient(135deg, var(--purple), var(--purple-light)); color: #fff;
+    font-size: 15px; font-weight: bold; margin-top: 6px;
+    box-shadow: 0 6px 16px rgba(106,13,173,.3);
+  }
+  .btn-primary:disabled { opacity: .6; }
+  .login-error {
+    background: rgba(244,67,54,.1); color: var(--error); border-radius: 10px;
+    padding: 10px 12px; font-size: 13px; margin-bottom: 14px; display: none;
+  }
+
+  /* ── App shell ───────────────────────────────────────────── */
+  #appView { display: none; min-height: 100vh; padding-bottom: 20px; }
+  header.topbar {
+    position: sticky; top: 0; z-index: 20;
+    background: var(--surface); padding: 14px 16px; box-shadow: 0 2px 8px rgba(0,0,0,.06);
+    display: flex; align-items: center; gap: 10px;
+  }
+  .topbar-title { flex: 1; }
+  .topbar-title h1 { font-size: 16px; margin: 0; }
+  .topbar-title p { font-size: 11.5px; color: var(--text-secondary); margin: 2px 0 0; }
+  .open-status { font-weight: bold; }
+  .open-status.open { color: var(--success); }
+  .open-status.closed { color: var(--error); }
+  .icon-btn {
+    width: 38px; height: 38px; border-radius: 10px; border: none; background: var(--surface-light);
+    color: var(--purple); font-size: 17px; cursor: pointer; display: flex; align-items: center; justify-content: center;
+  }
+  .stop-alarm-btn {
+    border: none; background: rgba(244,67,54,.12); color: var(--error); font-weight: bold;
+    font-size: 12px; padding: 8px 12px; border-radius: 10px; cursor: pointer;
+  }
+  .update-banner {
+    display: block; width: 100%; border: none; cursor: pointer; padding: 10px 14px;
+    background: var(--purple); color: #fff; font: inherit; font-size: 14px; font-weight: 600;
+  }
+  .offline-banner {
+    background: var(--warning); color: #fff; text-align: center; padding: 8px 14px; font-size: 12.5px; font-weight: bold;
+  }
+  .alarm-banner {
+    background: #d32f2f; color: #fff; text-align: center; padding: 12px 16px; font-size: 14.5px;
+    font-weight: bold; cursor: pointer; animation: pulse-bg 1s infinite;
+  }
+  @keyframes pulse-bg { 0%,100% { background:#d32f2f; } 50% { background:#ff5252; } }
+
+  .section { padding: 18px 16px 4px; }
+  .section-head { display: flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; }
+  .section-head h2 { font-size: 15px; margin: 0; }
+  .count-pill { background: var(--purple); color: #fff; font-size: 10.5px; font-weight: bold; border-radius: 10px; padding: 2px 7px; }
+  .empty-msg { color: var(--text-hint); font-size: 13px; padding: 8px 0; }
+  .chev { margin-right: auto; color: var(--text-hint); }
+
+  /* ── Order card ──────────────────────────────────────────── */
+  /* لوحة ألوان مقيَّدة عمداً: لون الحالة (statusColor) يظهر فقط كخط
+     رفيع على حافة البطاقة + رقم الطلب — كل شيء آخر محايد (رمادي/أبيض)
+     ما عدا إشارات دلالية حقيقية (تأخير أحمر، زر أساسي واحد بنفسجي) */
+  .order-card {
+    background: var(--surface); border-radius: 18px; margin: 10px 0; overflow: hidden;
+    border: 1px solid rgba(0,0,0,.05); border-inline-start: 4px solid var(--card-accent, var(--surface-light));
+    box-shadow: 0 1px 4px rgba(0,0,0,.04); animation: fadeSlide .35s ease both;
+  }
+  .order-card.urgent { border-inline-start-color: var(--error); box-shadow: 0 2px 10px rgba(244,67,54,.12); }
+  @keyframes fadeSlide { from { opacity:0; transform: translateY(8px); } to { opacity:1; transform:none; } }
+  .order-head {
+    padding: 14px; display: flex; gap: 10px; align-items: flex-start;
+  }
+  .order-id {
+    font-weight: bold; font-size: 12.5px; padding: 4px 8px; border-radius: 8px; white-space: nowrap;
+    background: var(--surface-light); color: var(--text-secondary);
+  }
+  .order-info { flex: 1; min-width: 0; }
+  .order-name { font-weight: bold; font-size: 14.5px; }
+  .order-phone-row { display: flex; align-items: center; gap: 8px; margin-top: 2px; flex-wrap: wrap; }
+  .order-phone { font-size: 13.5px; color: var(--text-primary); font-weight: bold; direction: ltr; display: inline-block; cursor: pointer; }
+  .verify-badge, .verify-btn {
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: 10.5px; font-weight: bold; padding: 2px 8px; border-radius: 20px;
+    white-space: nowrap; border: none; cursor: default;
+  }
+  .verify-badge.verified {
+    background: rgba(34,197,94,.13); color: #16a34a;
+  }
+  .verify-btn {
+    background: rgba(234,179,8,.13); color: #b45309;
+    cursor: pointer; transition: background .15s;
+  }
+  .verify-btn:hover { background: rgba(234,179,8,.25); }
+  .verify-icon { font-size: 12px; }
+  .badges { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
+  .badge {
+    font-size: 9.5px; font-weight: bold; padding: 2px 7px; border-radius: 6px;
+    background: var(--surface-light); color: var(--text-secondary);
+  }
+  .badge.accent { background: var(--card-accent-soft, var(--purple-soft)); color: var(--card-accent, var(--purple)); }
+  .order-side { text-align: left; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+  .call-btn {
+    border: 1.5px solid var(--surface-light); background: transparent; color: var(--text-secondary);
+    width: 30px; height: 30px; border-radius: 9px; cursor: pointer; display: flex; align-items: center; justify-content: center;
+  }
+  .call-btn svg { width: 15px; height: 15px; }
+  .pill {
+    font-size: 11px; font-weight: bold; padding: 3px 8px; border-radius: 8px;
+    color: var(--text-hint); white-space: nowrap;
+  }
+  .pill.loud { color: var(--error); }
+  .pill.warn { color: var(--warning); }
+  .pill.ok { color: var(--success); }
+
+  .order-items { padding: 2px 14px 6px; }
+  .order-item-row { display: flex; align-items: flex-start; gap: 9px; padding: 6px 0; }
+  .qty-box {
+    background: var(--surface-light); color: var(--text-secondary); font-weight: bold; font-size: 13px;
+    border-radius: 8px; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; margin-top: 1px;
+  }
+  .item-name { font-size: 16.5px; font-weight: 700; }
+  .item-opts { font-size: 13.5px; color: var(--text-hint); padding-right: 2px; margin-top: 3px; }
+  .item-note { font-size: 13px; color: #7c4dff; background: rgba(124,77,255,0.08); border-radius: 6px; padding: 3px 7px; margin-top: 5px; display: inline-block; }
+  .unavail-row { opacity: 0.55; }
+  .unavail-name { text-decoration: line-through; color: var(--text-hint); }
+  .item-unavail-badge { font-size: 11.5px; color: var(--error); background: rgba(244,67,54,0.1); border-radius: 6px; padding: 2px 7px; margin-top: 4px; display: inline-block; font-weight: 600; }
+
+  .order-notes {
+    margin: 4px 14px; padding: 9px 10px; background: var(--bg);
+    border-inline-start: 3px solid var(--warning); border-radius: 8px; font-size: 12.5px; color: var(--text-secondary);
+  }
+
+  .driver-panel { margin: 4px 14px 0; }
+  .driver-assign-btn {
+    border: 1.5px solid var(--surface-light); background: transparent; color: var(--text-secondary);
+    font-size: 12px; font-weight: bold; padding: 7px 12px; border-radius: 10px; cursor: pointer; float: left;
+  }
+  .driver-status { padding: 7px 10px; border-radius: 10px; font-size: 12px; font-weight: bold; display: flex; align-items: center; gap: 7px; }
+
+  .order-expand { padding: 10px 14px 0; display: none; }
+  .order-expand.open { display: block; }
+  .order-expand input, .order-expand textarea {
+    width: 100%; padding: 10px 12px; border-radius: 10px; border: 1.5px solid var(--surface-light);
+    background: var(--bg); color: var(--text-primary); font-size: 13.5px; margin-bottom: 8px; font-family: inherit;
+  }
+
+  .order-actions {
+    padding: 10px 12px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+    border-top: 1px solid var(--bg);
+  }
+  .text-btn {
+    border: none; background: transparent; color: var(--text-hint); font-size: 12px; font-weight: bold;
+    cursor: pointer; padding: 6px 4px; flex-shrink: 0;
+  }
+  .action-btns { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; flex: 1; min-width: 0; }
+  .action-btn {
+    border: 1.5px solid transparent; background: transparent; color: var(--text-secondary);
+    font-size: 12px; font-weight: bold; padding: 8px 12px; border-radius: 9px;
+    cursor: pointer; white-space: nowrap;
+  }
+  .action-btn.ghost { border-color: var(--surface-light); color: var(--text-secondary); }
+  .action-btn.danger { color: var(--error); border-color: rgba(244,67,54,.3); }
+  .action-btn.primary { background: var(--purple); color: #fff; border-color: var(--purple); }
+  .action-btn.loading { opacity: .6; pointer-events: none; }
+
+  /* ── Modal ───────────────────────────────────────────────── */
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 100;
+    display: flex; align-items: center; justify-content: center; padding: 20px;
+  }
+  .modal-card {
+    background: var(--surface); border-radius: 18px; width: 100%; max-width: 420px; max-height: 80vh;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .modal-head {
+    padding: 16px; background: linear-gradient(135deg, var(--purple), var(--purple-light)); color: #fff; font-weight: bold; font-size: 15.5px;
+  }
+  .modal-body { padding: 10px 16px; overflow-y: auto; flex: 1; }
+  .modal-foot { padding: 10px 16px 16px; text-align: center; }
+  .modal-foot button { border: none; background: transparent; color: var(--text-secondary); font-size: 13px; cursor: pointer; padding: 8px; }
+  .driver-row { display: flex; align-items: center; gap: 10px; padding: 10px 4px; border-bottom: 1px solid var(--bg); cursor: pointer; }
+  .driver-avatar { width: 38px; height: 38px; border-radius: 50%; background: var(--purple-soft); display: flex; align-items: center; justify-content: center; color: var(--purple); font-size: 16px; }
+  .driver-row-name { font-weight: bold; font-size: 13.5px; }
+  .driver-row-status { font-size: 11px; }
+  .confirm-text { font-size: 14px; line-height: 1.6; color: var(--text-secondary); padding: 4px 4px 16px; }
+  .modal-actions { display: flex; gap: 10px; padding: 0 16px 16px; }
+  .modal-actions button { flex: 1; padding: 11px; border-radius: 10px; border: none; font-weight: bold; font-size: 13.5px; cursor: pointer; }
+  .btn-ghost { background: var(--surface-light); color: var(--text-primary); }
+  .btn-danger { background: var(--error); color: #fff; }
+
+  /* ── Availability view ───────────────────────────────────── */
+  #availView { display: none; }
+  .avail-search { padding: 10px 16px 4px; }
+  .avail-search input {
+    width: 100%; padding: 11px 14px; border-radius: 12px; border: none; background: var(--surface);
+    font-size: 14px; color: var(--text-primary);
+  }
+  .avail-cat { padding: 14px 16px 4px; font-weight: bold; font-size: 14.5px; display: flex; align-items: center; gap: 8px; }
+  .avail-cat .bar { width: 4px; height: 18px; background: var(--purple); border-radius: 2px; }
+  .avail-item {
+    margin: 0 16px 8px; background: var(--surface); border-radius: 14px; padding: 11px 13px;
+    display: flex; align-items: center; gap: 11px; border: 1px solid rgba(106,13,173,.15);
+  }
+  .avail-item.off { background: var(--surface-light); border-color: rgba(244,67,54,.25); }
+  .avail-icon { width: 46px; height: 46px; border-radius: 9px; background: var(--surface-light); display: flex; align-items: center; justify-content: center; font-size: 20px; flex-shrink: 0; object-fit: cover; }
+  .avail-info { flex: 1; min-width: 0; }
+  .avail-name { font-size: 13.5px; font-weight: 600; }
+  .avail-price { font-size: 11.5px; color: var(--purple); margin-top: 2px; }
+  .switch { position: relative; width: 44px; height: 25px; flex-shrink: 0; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider { position: absolute; inset: 0; background: var(--text-hint); border-radius: 20px; cursor: pointer; transition: .2s; }
+  .slider:before { content: ""; position: absolute; width: 19px; height: 19px; right: 3px; top: 3px; background: #fff; border-radius: 50%; transition: .2s; }
+  .switch input:checked + .slider { background: var(--success); }
+  .switch input:checked + .slider:before { transform: translateX(-19px); }
+
+  .avail-item { cursor: pointer; }
+  .avail-expand-arrow { flex-shrink: 0; color: var(--text-hint); transition: transform .15s; }
+  .avail-expand-arrow.open { transform: rotate(180deg); }
+  .avail-options { margin: -4px 16px 10px; padding: 4px 13px 6px; background: var(--surface-light); border-radius: 0 0 12px 12px; }
+  .avail-opt-group { padding: 6px 0; }
+  .avail-opt-group-title { font-size: 11.5px; font-weight: bold; color: var(--text-secondary); margin-bottom: 4px; }
+  .avail-opt-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 0; }
+  .avail-opt-row.off .avail-opt-name { color: var(--text-hint); text-decoration: line-through; }
+  .avail-opt-name { font-size: 12.5px; }
+  .switch.small { width: 36px; height: 20px; }
+  .switch.small .slider:before { width: 15px; height: 15px; right: 2.5px; top: 2.5px; }
+  .switch.small input:checked + .slider:before { transform: translateX(-16px); }
+  .avail-no-opts { font-size: 11.5px; color: var(--text-hint); padding: 6px 0; }
+
+  .toast {
+    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 200;
+    background: var(--text-primary); color: #fff; padding: 11px 18px; border-radius: 10px; font-size: 13px;
+    box-shadow: 0 6px 16px rgba(0,0,0,.25); max-width: 90vw; text-align: center;
+  }
+
+  /* ── Audio activation overlay ────────────────────────────── */
+  #audioActivation {
+    position: fixed; inset: 0; z-index: 300;
+    background: var(--bg); display: flex; align-items: center; justify-content: center; padding: 24px;
+  }
+  #audioActivation .aa-card {
+    text-align: center; max-width: 320px;
+  }
+  #audioActivation .aa-icon {
+    font-size: 56px; line-height: 1; margin-bottom: 16px; animation: aa-pulse 1.4s ease-in-out infinite;
+  }
+  @keyframes aa-pulse { 0%,100%{ transform: scale(1); } 50%{ transform: scale(1.12); } }
+  #audioActivation h2 { font-size: 20px; margin: 0 0 8px; }
+  #audioActivation p  { font-size: 14px; color: var(--text-secondary); margin: 0 0 24px; line-height: 1.6; }
+  #audioActivation .aa-btn {
+    padding: 16px 36px; border: none; border-radius: 14px; cursor: pointer; font-size: 16px; font-weight: bold;
+    background: linear-gradient(135deg, var(--purple), var(--purple-light)); color: #fff;
+    box-shadow: 0 6px 18px rgba(106,13,173,.35);
+  }
+  /* الخيارات بلون مختلف عن اسم الصنف (الأسود العريض) حتى يُفرَّق بينهما بنظرة */
+  .item-opts.item-opt-line { font-weight: 600; font-size: 15px; color: #8a4b00; margin-top: 2px; }
+  /* الرأس بلون مختلف عن التفاصيل، حتى يُعرف أنه مكان الضغط للفتح والطي */
+  .order-top {
+    display: flex; align-items: center; gap: 10px; padding: 10px 14px; cursor: pointer;
+    user-select: none; -webkit-tap-highlight-color: transparent;
+    background: var(--purple-soft);
+  }
+  .order-top:active { filter: brightness(.95); }
+  /* الطلب الجديد: رأس برتقالي وشارة "جديد" تنبض، حتى يُتخذ فيه إجراء */
+  .order-card.is-new { border: 2px solid var(--st-pending); }
+  .order-card.is-new .order-top { background: rgba(255,152,0,.18); }
+  .new-badge {
+    font-size: 12px; font-weight: bold; color: #fff; background: var(--st-pending);
+    padding: 3px 9px; border-radius: 20px; animation: newPulse 1.2s ease-in-out infinite;
+  }
+  @keyframes newPulse { 50% { opacity: .55; } }
+  .order-top .order-id { font-size: 15px; color: var(--text-primary); background: var(--surface); }
+  .order-top .pill { font-size: 15px; padding: 4px 10px; background: var(--surface); }
+  .order-top + .order-head { padding-top: 12px; }
+  .order-total { margin-inline-start: auto; font-weight: bold; font-size: 15px; color: var(--purple); white-space: nowrap; }
+  .fold-icon { font-size: 13px; color: var(--text-secondary); }
+  .item-opt-group { font-size: 13px; font-weight: 700; color: var(--purple, #6A0DAD); margin-top: 7px; }
+</style>
+</head>
+<body>
+
+  <!-- ───────── Init loading (يختفي حالما تحدد Firebase حالة الجلسة) ───────── -->
+  <div id="initView"><div class="init-spinner"></div></div>
+
+  <!-- ───────── Login ───────── -->
+  <div id="loginView">
+    <div class="login-card">
+      <div class="login-logo">M</div>
+      <p class="login-title">دخول المطبخ</p>
+      <p class="login-sub">هذه الصفحة مخصّصة لفريق المطبخ فقط</p>
+      <div id="loginError" class="login-error"></div>
+      <form id="loginForm">
+        <div class="field">
+          <label>رقم الجوال</label>
+          <input id="phoneInput" type="tel" inputmode="tel" autocomplete="username" required>
+        </div>
+        <div class="field">
+          <label>كلمة المرور</label>
+          <input id="passwordInput" type="password" autocomplete="current-password" required>
+        </div>
+        <button id="loginBtn" class="btn-primary" type="submit">دخول</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ───────── App ───────── -->
+  <div id="appView">
+    <header class="topbar">
+      <div class="topbar-title">
+        <h1>شاشة المطبخ</h1>
+        <p id="activeCount">مجموع النشط: 0 طلب</p>
+        <p id="openStatus" class="open-status"></p>
+      </div>
+      <button id="stopAlarmBtn" class="stop-alarm-btn hidden">إيقاف 🔇</button>
+      <button id="adminBackBtn" class="icon-btn hidden" title="العودة للإدارة">🏠</button>
+      <button id="availBtn" class="icon-btn" title="إدارة توفر الأصناف">🍽️</button>
+      <button id="logoutBtn" class="icon-btn" title="خروج">⏻</button>
+    </header>
+
+    <div id="offlineBanner" class="offline-banner hidden">⚠️ لا يوجد اتصال بالخادم — البيانات قد لا تكون محدَّثة</div>
+    <button id="updateBanner" type="button" class="update-banner hidden">🔄 يوجد تحديث جديد للصفحة — اضغط هنا للتحديث</button>
+    <div id="alarmBanner" class="alarm-banner hidden">🔔 طلب جديد وصل! — اضغط لإيقاف الصوت</div>
+
+    <div id="ordersRoot"></div>
+  </div>
+
+  <!-- ───────── Availability ───────── -->
+  <div id="availView">
+    <header class="topbar">
+      <button class="icon-btn" id="availBackBtn">◀</button>
+      <div class="topbar-title"><h1>توفر الأصناف</h1></div>
+    </header>
+    <div class="avail-search"><input id="availSearch" placeholder="ابحث عن صنف..."></div>
+    <div id="availRoot"></div>
+  </div>
+
+  <!-- ── Audio activation overlay (hidden until needed) ── -->
+  <div id="audioActivation" class="hidden">
+    <div class="aa-card">
+      <div class="aa-icon">🔔</div>
+      <h2>جاهز لاستقبال الطلبات</h2>
+      <p>انقر لتفعيل صوت التنبيهات<br>حتى لا يفوتك أي طلب جديد</p>
+      <button class="aa-btn">ابدأ العمل ▶</button>
+    </div>
+  </div>
+
+  <div id="modalRoot"></div>
+  <div id="toastRoot"></div>
+
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
