@@ -73,8 +73,22 @@
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
 
+    /* ألوان شاشة التحميل: تُستبدل بألوان المطعم من settings/theme (لوحة المظهر).
+       الافتراضية محايدة، فلا يظهر لون مطعم آخر في أول زيارة قبل وصول الألوان */
+    :root {
+      --primary: #BDBDBD;
+      --primary-dark: #9E9E9E;
+      --secondary: #BDBDBD;
+      --secondary-dark: #9E9E9E;
+      --accent: #BDBDBD;
+      --bg: #FAFAFA;
+      --card: #FFFFFF;
+      --text2: #616161;
+      --text3: #9E9E9E;
+    }
+
     body {
-      background-color: #F8F5FF;
+      background-color: var(--bg);
       display: flex;
       justify-content: center;
       align-items: center;
@@ -134,9 +148,9 @@
       inset: 0;
       z-index: -1;
       background: linear-gradient(180deg,
-        rgba(248, 245, 255, 0.55) 0%,
-        rgba(248, 245, 255, 0.82) 45%,
-        rgba(248, 245, 255, 0.94) 100%);
+        color-mix(in srgb, var(--bg) 55%, transparent) 0%,
+        color-mix(in srgb, var(--bg) 82%, transparent) 45%,
+        color-mix(in srgb, var(--bg) 94%, transparent) 100%);
     }
 
     /* ── Floating background particles ─────────────────────────────── */
@@ -165,7 +179,7 @@
       position: relative;
       z-index: 1;
       text-align: center;
-      color: #5B4A75;
+      color: var(--text2);
       width: 100%;
       padding: 0 24px;
     }
@@ -219,34 +233,28 @@
       position: absolute;
       inset: 22%;
       border-radius: 50%;
-      background: linear-gradient(135deg, #4A0080, #800040, #8B0000);
+      background: linear-gradient(135deg, var(--primary-dark), var(--secondary), var(--secondary-dark));
       overflow: hidden;
-      box-shadow: 0 4px 20px rgba(106,13,173,0.40);
+      box-shadow: 0 4px 20px color-mix(in srgb, var(--primary) 40%, transparent);
       display: flex;
       align-items: center;
       justify-content: center;
       animation: popIn 0.75s ease-out forwards;
     }
 
+    /* contain: الشعار يظهر كاملاً بأي أبعاد. المربع يملأ الدائرة كما هو، والعريض
+       يُصغَّر داخلها على خلفية لون الكروت بدل التدرج */
+    .logo-circle.has-logo { background: var(--card); }
     .logo-circle img {
       width: 100%;
       height: 100%;
-      object-fit: cover;
+      object-fit: contain;
       display: block;
     }
-
-    /* Fallback: stylised letter mark — shown until logo image loads */
-    .logo-mark {
-      color: rgba(255,255,255,0.90);
-      font-size: min(10vw, 34px);
-      font-weight: 900;
-      font-family: 'Cairo', sans-serif;
-      user-select: none;
-      line-height: 1;
-    }
+    .logo-circle.wide img { padding: 14%; }
 
     #loading p {
-      color: #5B4A75;
+      color: var(--text2);
       font-size: 0.92rem;
       margin-bottom: 0;
       animation: fadeSlide 0.4s ease 0.3s both;
@@ -254,7 +262,7 @@
 
     .loading-text {
       display: block;
-      color: #9B8BAD;
+      color: var(--text3);
       font-size: 0.78rem;
       margin-top: 8px;
       animation: fadeSlide 0.4s ease 0.4s both, blink 1.6s 0.8s ease-in-out infinite;
@@ -283,18 +291,18 @@
 
   <!-- Floating ambient particles -->
   <div class="bg-particles" aria-hidden="true">
-    <svg viewBox="0 0 24 24" style="left:8%;  bottom:-30px; width:28px; height:28px; fill:rgba(106,13,173,.18); animation-duration:7.0s; animation-delay:0.0s"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
-    <svg viewBox="0 0 24 24" style="left:20%; bottom:-20px; width:16px; height:16px; fill:rgba(128,0,64,.15);   animation-duration:10.0s;animation-delay:1.2s"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
-    <svg viewBox="0 0 24 24" style="left:35%; bottom:-40px; width:36px; height:36px; fill:rgba(204,17,0,.10);   animation-duration:8.5s; animation-delay:2.4s"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
-    <svg viewBox="0 0 24 24" style="left:52%; bottom:-25px; width:20px; height:20px; fill:rgba(106,13,173,.22); animation-duration:6.5s; animation-delay:0.8s"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
-    <svg viewBox="0 0 24 24" style="left:65%; bottom:-35px; width:14px; height:14px; fill:rgba(128,0,64,.18);   animation-duration:9.0s; animation-delay:3.1s"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
-    <svg viewBox="0 0 24 24" style="left:80%; bottom:-28px; width:30px; height:30px; fill:rgba(74,0,128,.15);   animation-duration:7.5s; animation-delay:1.7s"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
-    <svg viewBox="0 0 24 24" style="left:12%; bottom:-22px; width:18px; height:18px; fill:rgba(204,17,0,.12);   animation-duration:11.0s;animation-delay:4.2s"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
-    <svg viewBox="0 0 24 24" style="left:44%; bottom:-32px; width:12px; height:12px; fill:rgba(106,13,173,.25); animation-duration:6.0s; animation-delay:2.8s"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
-    <svg viewBox="0 0 24 24" style="left:70%; bottom:-44px; width:40px; height:40px; fill:rgba(128,0,64,.09);   animation-duration:9.5s; animation-delay:0.4s"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
-    <svg viewBox="0 0 24 24" style="left:90%; bottom:-18px; width:16px; height:16px; fill:rgba(74,0,128,.20);   animation-duration:8.0s; animation-delay:5.5s"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
-    <svg viewBox="0 0 24 24" style="left:28%; bottom:-38px; width:24px; height:24px; fill:rgba(106,13,173,.14); animation-duration:12.0s;animation-delay:3.7s"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
-    <svg viewBox="0 0 24 24" style="left:58%; bottom:-24px; width:10px; height:10px; fill:rgba(204,17,0,.18);   animation-duration:5.5s; animation-delay:1.5s"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+    <svg viewBox="0 0 24 24" style="left:8%;  bottom:-30px; width:28px; height:28px; fill:var(--primary);fill-opacity:.18; animation-duration:7.0s; animation-delay:0.0s"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+    <svg viewBox="0 0 24 24" style="left:20%; bottom:-20px; width:16px; height:16px; fill:var(--secondary);fill-opacity:.15;   animation-duration:10.0s;animation-delay:1.2s"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+    <svg viewBox="0 0 24 24" style="left:35%; bottom:-40px; width:36px; height:36px; fill:var(--accent);fill-opacity:.10;   animation-duration:8.5s; animation-delay:2.4s"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+    <svg viewBox="0 0 24 24" style="left:52%; bottom:-25px; width:20px; height:20px; fill:var(--primary);fill-opacity:.22; animation-duration:6.5s; animation-delay:0.8s"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+    <svg viewBox="0 0 24 24" style="left:65%; bottom:-35px; width:14px; height:14px; fill:var(--secondary);fill-opacity:.18;   animation-duration:9.0s; animation-delay:3.1s"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+    <svg viewBox="0 0 24 24" style="left:80%; bottom:-28px; width:30px; height:30px; fill:var(--primary-dark);fill-opacity:.15;   animation-duration:7.5s; animation-delay:1.7s"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+    <svg viewBox="0 0 24 24" style="left:12%; bottom:-22px; width:18px; height:18px; fill:var(--accent);fill-opacity:.12;   animation-duration:11.0s;animation-delay:4.2s"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+    <svg viewBox="0 0 24 24" style="left:44%; bottom:-32px; width:12px; height:12px; fill:var(--primary);fill-opacity:.25; animation-duration:6.0s; animation-delay:2.8s"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+    <svg viewBox="0 0 24 24" style="left:70%; bottom:-44px; width:40px; height:40px; fill:var(--secondary);fill-opacity:.09;   animation-duration:9.5s; animation-delay:0.4s"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+    <svg viewBox="0 0 24 24" style="left:90%; bottom:-18px; width:16px; height:16px; fill:var(--primary-dark);fill-opacity:.20;   animation-duration:8.0s; animation-delay:5.5s"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+    <svg viewBox="0 0 24 24" style="left:28%; bottom:-38px; width:24px; height:24px; fill:var(--primary);fill-opacity:.14; animation-duration:12.0s;animation-delay:3.7s"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+    <svg viewBox="0 0 24 24" style="left:58%; bottom:-24px; width:10px; height:10px; fill:var(--accent);fill-opacity:.18;   animation-duration:5.5s; animation-delay:1.5s"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
   </div>
 
   <div id="loading">
@@ -303,29 +311,73 @@
       <!-- Outer ring: faint track + 240° arc, CW -->
       <div class="ring-outer" aria-hidden="true">
         <svg viewBox="0 0 100 100" fill="none">
-          <circle cx="50" cy="50" r="46" stroke="#6A0DAD" stroke-width="1" opacity="0.13"/>
-          <circle cx="50" cy="50" r="46" stroke="#6A0DAD" stroke-width="2.2"
+          <circle cx="50" cy="50" r="46" style="stroke:var(--primary)" stroke-width="1" opacity="0.13"/>
+          <circle cx="50" cy="50" r="46" style="stroke:var(--primary)" stroke-width="2.2"
                   stroke-dasharray="218 71" stroke-linecap="round" opacity="0.42"/>
         </svg>
       </div>
       <!-- Inner ring: faint track + 160° arc, CCW -->
       <div class="ring-inner" aria-hidden="true">
         <svg viewBox="0 0 100 100" fill="none">
-          <circle cx="50" cy="50" r="46" stroke="#D43215" stroke-width="1" opacity="0.10"/>
-          <circle cx="50" cy="50" r="46" stroke="#D43215" stroke-width="2"
+          <circle cx="50" cy="50" r="46" style="stroke:var(--accent)" stroke-width="1" opacity="0.10"/>
+          <circle cx="50" cy="50" r="46" style="stroke:var(--accent)" stroke-width="2"
                   stroke-dasharray="145 144" stroke-linecap="round" opacity="0.72"/>
         </svg>
       </div>
-      <!-- Logo circle: gradient bg + logo image (or letter mark fallback) -->
-      <div class="logo-circle" id="logo-circle">
-        <span class="logo-mark" id="logo-fallback">م</span>
-      </div>
+      <!-- دائرة الشعار: تدرج ألوان المطعم حتى يصل الشعار -->
+      <div class="logo-circle" id="logo-circle"></div>
     </div>
     <p>أشهى المأكولات بين يديك</p>
     <span class="loading-text">جاري التحميل...</span>
   </div>
 
   <script>
+    // ألوان المطعم من settings/theme بنفس اشتقاق AppColors.applyTheme في التطبيق.
+    // المحفوظة محلياً تُطبَّق فوراً، ثم تُحدَّث من Firestore للزيارة القادمة.
+    (function () {
+      var KEY = 'mlz_theme';
+      function hex(n) { return '#' + ('000000' + (n & 0xFFFFFF).toString(16)).slice(-6); }
+      function lerp(a, b, t) {
+        var r = (a >> 16 & 255) + (((b >> 16 & 255) - (a >> 16 & 255)) * t);
+        var g = (a >> 8 & 255) + (((b >> 8 & 255) - (a >> 8 & 255)) * t);
+        var bl = (a & 255) + (((b & 255) - (a & 255)) * t);
+        return (Math.round(r) << 16) | (Math.round(g) << 8) | Math.round(bl);
+      }
+      function apply(t) {
+        if (!t || t.primaryColor == null) return;
+        var p = t.primaryColor & 0xFFFFFF, s = t.secondaryColor & 0xFFFFFF;
+        var bg = t.backgroundColor & 0xFFFFFF, tx = t.textColor & 0xFFFFFF;
+        var root = document.documentElement.style;
+        root.setProperty('--primary', hex(p));
+        root.setProperty('--primary-dark', hex(lerp(p, 0, 0.28)));
+        root.setProperty('--secondary', hex(s));
+        root.setProperty('--secondary-dark', hex(lerp(s, 0, 0.28)));
+        root.setProperty('--accent', hex(s));
+        root.setProperty('--bg', hex(bg));
+        root.setProperty('--card', hex(t.cardColor & 0xFFFFFF));
+        root.setProperty('--text2', hex(lerp(tx, bg, 0.4)));
+        root.setProperty('--text3', hex(lerp(tx, bg, 0.62)));
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute('content', hex(p));
+      }
+      try { apply(JSON.parse(localStorage.getItem(KEY))); } catch (e) {}
+
+      fetch('https://firestore.googleapis.com/v1/projects/kababjik/databases/(default)/documents/settings/theme?key=AIzaSyAJTfyzbTWaHvqN91D14hhD992JYMRkenY')
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          var f = data && data.fields;
+          if (!f) return;
+          var t = {};
+          ['primaryColor', 'secondaryColor', 'backgroundColor', 'cardColor', 'textColor'].forEach(function (k) {
+            if (f[k] && f[k].integerValue != null) t[k] = Number(f[k].integerValue);
+          });
+          if (t.primaryColor == null) return;
+          localStorage.setItem(KEY, JSON.stringify(t));
+          apply(t);
+        })
+        .catch(function () {});
+    })();
+
     // صور Cloudinary مرفوعة بدقتها الأصلية (~300 كيلو للواحدة، 16 صورة ≈ 4.8 ميغا)
     // وكانت تنافس تحميل محرك فلاتر نفسه على أول زيارة — نطلب نسخة مصغّرة
     // ومضغوطة تلقائياً (WebP/AVIF حسب المتصفح) تكفي شاشة التحميل (≈ 380 كيلو)
@@ -345,10 +397,9 @@
         img.src = _cdnSmall(url, 600);
         img.onload = function () {
           circle.innerHTML = '';
+          circle.classList.add('has-logo');
+          if (img.naturalWidth > img.naturalHeight * 1.15) circle.classList.add('wide');
           circle.appendChild(img);
-        };
-        img.onerror = function () {
-          // Keep the letter-mark fallback on error
         };
       }
 
