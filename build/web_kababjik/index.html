@@ -282,6 +282,8 @@
       to { opacity: 0; transform: scale(0.95); }
     }
   </style>
+<!-- ألوان المطعم قبل أول رسم (راجع web/theme-boot.js) -->
+<script src="/theme-boot.js"></script>
 </head>
 <body>
 
@@ -332,52 +334,6 @@
   </div>
 
   <script>
-    // ألوان المطعم من settings/theme بنفس اشتقاق AppColors.applyTheme في التطبيق.
-    // المحفوظة محلياً تُطبَّق فوراً، ثم تُحدَّث من Firestore للزيارة القادمة.
-    (function () {
-      var KEY = 'mlz_theme';
-      function hex(n) { return '#' + ('000000' + (n & 0xFFFFFF).toString(16)).slice(-6); }
-      function lerp(a, b, t) {
-        var r = (a >> 16 & 255) + (((b >> 16 & 255) - (a >> 16 & 255)) * t);
-        var g = (a >> 8 & 255) + (((b >> 8 & 255) - (a >> 8 & 255)) * t);
-        var bl = (a & 255) + (((b & 255) - (a & 255)) * t);
-        return (Math.round(r) << 16) | (Math.round(g) << 8) | Math.round(bl);
-      }
-      function apply(t) {
-        if (!t || t.primaryColor == null) return;
-        var p = t.primaryColor & 0xFFFFFF, s = t.secondaryColor & 0xFFFFFF;
-        var bg = t.backgroundColor & 0xFFFFFF, tx = t.textColor & 0xFFFFFF;
-        var root = document.documentElement.style;
-        root.setProperty('--primary', hex(p));
-        root.setProperty('--primary-dark', hex(lerp(p, 0, 0.28)));
-        root.setProperty('--secondary', hex(s));
-        root.setProperty('--secondary-dark', hex(lerp(s, 0, 0.28)));
-        root.setProperty('--accent', hex(s));
-        root.setProperty('--bg', hex(bg));
-        root.setProperty('--card', hex(t.cardColor & 0xFFFFFF));
-        root.setProperty('--text2', hex(lerp(tx, bg, 0.4)));
-        root.setProperty('--text3', hex(lerp(tx, bg, 0.62)));
-        var meta = document.querySelector('meta[name="theme-color"]');
-        if (meta) meta.setAttribute('content', hex(p));
-      }
-      try { apply(JSON.parse(localStorage.getItem(KEY))); } catch (e) {}
-
-      fetch('https://firestore.googleapis.com/v1/projects/kababjik/databases/(default)/documents/settings/theme?key=AIzaSyAJTfyzbTWaHvqN91D14hhD992JYMRkenY')
-        .then(function (r) { return r.json(); })
-        .then(function (data) {
-          var f = data && data.fields;
-          if (!f) return;
-          var t = {};
-          ['primaryColor', 'secondaryColor', 'backgroundColor', 'cardColor', 'textColor'].forEach(function (k) {
-            if (f[k] && f[k].integerValue != null) t[k] = Number(f[k].integerValue);
-          });
-          if (t.primaryColor == null) return;
-          localStorage.setItem(KEY, JSON.stringify(t));
-          apply(t);
-        })
-        .catch(function () {});
-    })();
-
     // صور Cloudinary مرفوعة بدقتها الأصلية (~300 كيلو للواحدة، 16 صورة ≈ 4.8 ميغا)
     // وكانت تنافس تحميل محرك فلاتر نفسه على أول زيارة — نطلب نسخة مصغّرة
     // ومضغوطة تلقائياً (WebP/AVIF حسب المتصفح) تكفي شاشة التحميل (≈ 380 كيلو)

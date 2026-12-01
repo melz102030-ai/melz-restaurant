@@ -13,7 +13,7 @@
   :root {
     --purple: #6A0DAD;
     --purple-light: #9C4DCA;
-    --purple-soft: rgba(106,13,173,.12);
+    --purple-soft: color-mix(in srgb, var(--purple) 12%, transparent);
     --bg: #F5EEDC;
     --surface: #FFFFFF;
     --surface-light: #F8F4EC;
@@ -44,7 +44,7 @@
     min-height: 100vh; display: flex; align-items: center; justify-content: center;
   }
   .init-spinner {
-    width: 44px; height: 44px; border: 3px solid rgba(106,13,173,.15);
+    width: 44px; height: 44px; border: 3px solid color-mix(in srgb, var(--purple) 15%, transparent);
     border-top-color: var(--purple); border-radius: 50%; animation: spin .8s linear infinite;
   }
   @keyframes spin { to { transform: rotate(360deg); } }
@@ -55,14 +55,14 @@
   }
   .login-card {
     width: 100%; max-width: 380px; background: var(--surface); border-radius: 20px;
-    padding: 28px 24px; box-shadow: 0 10px 30px rgba(106,13,173,.15);
+    padding: 28px 24px; box-shadow: 0 10px 30px color-mix(in srgb, var(--purple) 15%, transparent);
   }
   .login-logo {
     width: 72px; height: 72px; border-radius: 18px; margin: 0 auto 18px;
     background: linear-gradient(135deg, var(--purple), var(--purple-light));
     display: flex; align-items: center; justify-content: center;
     font-size: 30px; color: #fff; font-weight: bold;
-    box-shadow: 0 6px 16px rgba(106,13,173,.35);
+    box-shadow: 0 6px 16px color-mix(in srgb, var(--purple) 35%, transparent);
   }
   .login-title { text-align: center; font-size: 20px; font-weight: bold; margin: 0 0 4px; }
   .login-sub { text-align: center; color: var(--text-secondary); font-size: 13px; margin: 0 0 24px; }
@@ -77,7 +77,7 @@
     width: 100%; padding: 14px; border: none; border-radius: 12px; cursor: pointer;
     background: linear-gradient(135deg, var(--purple), var(--purple-light)); color: #fff;
     font-size: 15px; font-weight: bold; margin-top: 6px;
-    box-shadow: 0 6px 16px rgba(106,13,173,.3);
+    box-shadow: 0 6px 16px color-mix(in srgb, var(--purple) 30%, transparent);
   }
   .btn-primary:disabled { opacity: .6; }
   .login-error {
@@ -270,7 +270,7 @@
   .avail-cat .bar { width: 4px; height: 18px; background: var(--purple); border-radius: 2px; }
   .avail-item {
     margin: 0 16px 8px; background: var(--surface); border-radius: 14px; padding: 11px 13px;
-    display: flex; align-items: center; gap: 11px; border: 1px solid rgba(106,13,173,.15);
+    display: flex; align-items: center; gap: 11px; border: 1px solid color-mix(in srgb, var(--purple) 15%, transparent);
   }
   .avail-item.off { background: var(--surface-light); border-color: rgba(244,67,54,.25); }
   .avail-icon { width: 46px; height: 46px; border-radius: 9px; background: var(--surface-light); display: flex; align-items: center; justify-content: center; font-size: 20px; flex-shrink: 0; object-fit: cover; }
@@ -321,7 +321,7 @@
   #audioActivation .aa-btn {
     padding: 16px 36px; border: none; border-radius: 14px; cursor: pointer; font-size: 16px; font-weight: bold;
     background: linear-gradient(135deg, var(--purple), var(--purple-light)); color: #fff;
-    box-shadow: 0 6px 18px rgba(106,13,173,.35);
+    box-shadow: 0 6px 18px color-mix(in srgb, var(--purple) 35%, transparent);
   }
   /* الخيارات بلون مختلف عن اسم الصنف (الأسود العريض) حتى يُفرَّق بينهما بنظرة */
   .item-opts.item-opt-line { font-weight: 600; font-size: 15px; color: #8a4b00; margin-top: 2px; }
@@ -347,6 +347,8 @@
   .fold-icon { font-size: 13px; color: var(--text-secondary); }
   .item-opt-group { font-size: 13px; font-weight: 700; color: var(--purple, #6A0DAD); margin-top: 7px; }
 </style>
+<!-- ألوان المطعم قبل أول رسم (راجع web/theme-boot.js) -->
+<script src="/theme-boot.js"></script>
 </head>
 <body>
 
