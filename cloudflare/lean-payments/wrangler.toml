@@ -20,6 +20,8 @@ name = "kababjik-lean-payments"
 binding = "OTP_RATE"
 id = "d9eb3120240442b2ad44e90e340af849"
 
+# أسرار كبابجي تُضبط من GitHub Actions، ومفتاح Authentica من حسابه الخاص
+# (السر AUTHENTICA_KEY_KABABJIK)، فرسائله ورصيده منفصلة عن ميلز
 [env.kababjik.vars]
 FIREBASE_PROJECT_ID = "kababjik"
 LEAN_ENV = "sandbox"
