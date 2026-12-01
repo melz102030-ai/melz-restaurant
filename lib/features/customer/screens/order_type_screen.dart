@@ -32,15 +32,17 @@ class OrderTypeScreen extends ConsumerWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   // الشعار
+                  // contain: الشعار العريض (مثل كبابجي) يظهر كاملاً، والمربع يبقى 100×100
                   if (logoUrl != null)
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(20),
-                      child: Image.network(
-                        logoUrl,
-                        height: 100,
-                        width: 100,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => _LogoFallback(),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 280, maxHeight: 100),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(20),
+                        child: Image.network(
+                          logoUrl,
+                          fit: BoxFit.contain,
+                          errorBuilder: (_, __, ___) => _LogoFallback(),
+                        ),
                       ),
                     )
                   else
