@@ -5,7 +5,6 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/models/order_model.dart';
 import '../../../core/providers/order_type_provider.dart';
 import '../../../core/providers/settings_provider.dart';
-import '../../../core/theme/k_design.dart';
 
 class OrderTypeScreen extends ConsumerWidget {
   const OrderTypeScreen({super.key});
@@ -130,28 +129,21 @@ class _TypeCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final d = KDesign.of(context);
-    final radius = d.bold ? KDesign.radius : 20.0;
     return Stack(
       clipBehavior: Clip.none,
       children: [
         AnimatedOpacity(
           opacity: enabled ? 1.0 : 0.45,
           duration: const Duration(milliseconds: 200),
-          child: Container(
-            // ظل صلب بإطار في نمط الملصق، والبطاقة نفسها كما هي في النمط الهادئ
-            decoration: d.bold ? d.box(shadow: enabled) : null,
-            child: Material(
+          child: Material(
             color: AppColors.surface,
-            borderRadius: BorderRadius.circular(radius),
+            borderRadius: BorderRadius.circular(20),
             child: InkWell(
               onTap: onTap,
-              borderRadius: BorderRadius.circular(radius),
+              borderRadius: BorderRadius.circular(20),
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-                decoration: d.bold
-                    ? null
-                    : BoxDecoration(
+                decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(20),
                   border: Border.all(
                     color: enabled
@@ -165,13 +157,7 @@ class _TypeCard extends StatelessWidget {
                     Container(
                       width: 56,
                       height: 56,
-                      decoration: d.bold
-                          ? BoxDecoration(
-                              color: enabled ? d.accent : AppColors.surfaceLight,
-                              borderRadius: BorderRadius.circular(KDesign.smallRadius),
-                              border: Border.all(color: d.ink, width: KDesign.stroke),
-                            )
-                          : BoxDecoration(
+                      decoration: BoxDecoration(
                         color: enabled
                             ? AppColors.purple.withValues(alpha: 0.1)
                             : AppColors.surfaceLight,
@@ -179,9 +165,7 @@ class _TypeCard extends StatelessWidget {
                       ),
                       child: Icon(
                         icon,
-                        color: d.bold
-                            ? d.ink
-                            : enabled ? AppColors.purple : AppColors.textSecondary,
+                        color: enabled ? AppColors.purple : AppColors.textSecondary,
                         size: 28,
                       ),
                     ),
@@ -214,14 +198,13 @@ class _TypeCard extends StatelessWidget {
                     if (enabled)
                       Icon(
                         Icons.arrow_forward_ios,
-                        color: d.bold ? d.ink : AppColors.purple,
+                        color: AppColors.purple,
                         size: 16,
                       ),
                   ],
                 ),
               ),
             ),
-          ),
           ),
         ),
 

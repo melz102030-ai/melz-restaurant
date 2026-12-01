@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import '../../core/constants/app_colors.dart';
-import '../../core/theme/k_design.dart';
 
 class GradientContainer extends StatelessWidget {
   final Widget child;
@@ -18,19 +17,6 @@ class GradientContainer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final d = KDesign.of(context);
-    if (d.bold) {
-      // مسطح بلا تدرج: لون أساسي بإطار
-      return Container(
-        padding: padding,
-        decoration: BoxDecoration(
-          color: AppColors.purple,
-          borderRadius: BorderRadius.circular(borderRadius ?? 16),
-          border: Border.all(color: d.ink, width: KDesign.stroke),
-        ),
-        child: child,
-      );
-    }
     return Container(
       padding: padding,
       decoration: BoxDecoration(
@@ -58,14 +44,6 @@ class GlassMorphCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final d = KDesign.of(context);
-    if (d.bold) {
-      return Container(
-        padding: padding ?? const EdgeInsets.all(16),
-        decoration: d.box(radius: (borderRadius ?? 16).clamp(0, KDesign.radius).toDouble()),
-        child: child,
-      );
-    }
     return Container(
       padding: padding ?? const EdgeInsets.all(16),
       decoration: BoxDecoration(
