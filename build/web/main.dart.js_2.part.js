@@ -1,7 +1,7 @@
 ((a,b)=>{a[b]=a[b]||{}})(self,"$__dart_deferred_initializers__")
 $__dart_deferred_initializers__.current=function(a,b,c,$){var J,A,C,D={
 bPv(d,e,f,g){return new D.D_(f,d,g,e)},
-bXQ(d){return new D.acA(d,null)},
+bXP(d){return new D.acA(d,null)},
 D_:function D_(d,e,f,g){var _=this
 _.b=d
 _.c=e
@@ -21,7 +21,7 @@ F=c[27]
 D.D_.prototype={}
 D.acA.prototype={
 E(d){var x=null,w=E.y_(d,F.jd),v=w==null?x:w.a
-return new E.IQ(new A.e_(C.bt,x,C.bj,C.z,J.ro(new D.aRU(this,v==null?A.a3(A.Z("`MapCamera.of()` should not be called outside a `FlutterMap` and its descendants")):v).$1(this.c)),x),x)}}
+return new E.IP(new A.dZ(C.bt,x,C.bj,C.z,J.rn(new D.aRU(this,v==null?A.a3(A.Z("`MapCamera.of()` should not be called outside a `FlutterMap` and its descendants")):v).$1(this.c)),x),x)}}
 var z=a.updateTypes(["x<ln>(n<D_>)"])
 D.aRU.prototype={
 $1(d){return new A.hD(this.alb(d),y.l)},
@@ -38,19 +38,19 @@ i=l.e
 h=0.5*i
 g=k-j
 f=i-h
-e=o.u6(l.b,n)
+e=o.u5(l.b,n)
 a0=r.x
 if(a0==null)a0=r.x=r.b3i(n)
 a1=e.a
 a2=e.b
-a3=E.rz(new A.cc(a1+j,a2-f,q),new A.cc(a1-g,a2+h,q),p)
+a3=E.ry(new A.cb(a1+j,a2-f,q),new A.cb(a1-g,a2+h,q),p)
 a4=a3.a
 a5=a0.b
 if(a4.a<=a5.a){a3=a3.b
 a0=a0.a
 a0=a3.a>=a0.a&&a4.b<=a5.b&&a3.b>=a0.b}else a0=!1
 if(!a0){v=3
-break}a0=r.gx5()
+break}a0=r.gx4()
 v=5
 return a6.b=new A.ln(a1-a0.a-g,a2-a0.b-f,null,null,k,i,l.c,null),1
 case 5:case 3:w.length===s||(0,A.L)(w),++m
@@ -63,7 +63,7 @@ x(D.D_,A.A)
 x(D.acA,A.a_)
 x(D.aRU,A.hF)})()
 A.ni(b.typeUniverse,JSON.parse('{"acA":{"a_":[],"d":[]}}'))
-var y={n:A.a9("cc<D>"),l:A.a9("hD<ln>"),b:A.a9("D")};(function constants(){B.yU=new A.ah(61870,"MaterialIcons",null,!1)
+var y={n:A.a9("cb<D>"),l:A.a9("hD<ln>"),b:A.a9("D")};(function constants(){B.yU=new A.ah(61870,"MaterialIcons",null,!1)
 B.a50=new A.J(1,1,0.9529411764705882,0.8784313725490196,C.m)
 B.a5N=new A.J(1,1,0.8784313725490196,0.6980392156862745,C.m)
 B.a6j=new A.J(1,1,0.8,0.5019607843137255,C.m)
@@ -74,5 +74,5 @@ B.a58=new A.J(1,0.9607843137254902,0.48627450980392156,0,C.m)
 B.a5Y=new A.J(1,0.9372549019607843,0.4235294117647059,0,C.m)
 B.a4N=new A.J(1,0.9019607843137255,0.3176470588235294,0,C.m)
 B.arv=new A.cN([50,B.a50,100,B.a5N,200,B.a6j,300,B.a4z,400,B.a5g,500,C.b0,600,B.a5Z,700,B.a58,800,B.a5Y,900,B.a4N],A.a9("cN<l,J>"))
-B.A5=new A.td(B.arv,1,1,0.596078431372549,0,C.m)})()};
-(a=>{a["hDOMY3GcvK4Ti+mio5oidpE0IXY="]=a.current})($__dart_deferred_initializers__);
+B.A5=new A.tc(B.arv,1,1,0.596078431372549,0,C.m)})()};
+(a=>{a["HaFRfiGa5Anoy8Y4y+ux5KSZoW0="]=a.current})($__dart_deferred_initializers__);

@@ -1,7 +1,7 @@
 ((a,b)=>{a[b]=a[b]||{}})(self,"$__dart_deferred_initializers__")
 $__dart_deferred_initializers__.current=function(a,b,c,$){var J,B,D,A={
 b6P(d,e,f){return new A.W6(d,e,null,f.h("W6<0>"))},
-tB:function tB(){},
+tA:function tA(){},
 a1P:function a1P(d){var _=this
 _.d=null
 _.e=$
@@ -61,14 +61,14 @@ B=c[0]
 D=c[2]
 A=a.updateHolder(c[19],A)
 C=c[32]
-A.tB.prototype={
-Z(){return new A.a1P(this.$ti.h("a1P<tB.T,tB.S>"))}}
+A.tA.prototype={
+Z(){return new A.a1P(this.$ti.h("a1P<tA.T,tA.S>"))}}
 A.a1P.prototype={
 au(){var x,w=this
 w.aH()
 x=w.a
 x.toString
-x=B.bUQ(x.$ti.c)
+x=B.bUP(x.$ti.c)
 w.e=x
 w.BN()},
 aQ(d){var x,w=this
@@ -101,10 +101,10 @@ L(){return"SupportTicketStatus."+this.b}}
 A.aj4.prototype={
 L(){return"SupportSenderRole."+this.b}}
 A.pc.prototype={
-eQ(){var x=this,w=x.d
+eP(){var x=this,w=x.d
 return B.ag(["senderRole",x.a.b,"senderName",x.b,"text",x.c,"createdAt",B.ij(1000*w.a+w.b)],y.w,y.b)}}
 A.dD.prototype={
-eQ(){var x,w,v,u=this,t=u.r
+eP(){var x,w,v,u=this,t=u.r
 t=B.ij(1000*t.a+t.b)
 x=u.w
 x=B.ij(1000*x.a+x.b)
@@ -152,22 +152,22 @@ if(x==null)x=""
 return new A.pc(u,t,x,v.i(0,w) instanceof B.hS?B.nF(y.F.a(v.i(0,w)).glN()):new B.cD(Date.now(),0,!1))},
 $S:z+0}
 A.b7x.prototype={
-$1(d){return d.eQ()},
+$1(d){return d.eP()},
 $S:z+1};(function inheritance(){var x=a.inherit,w=a.inheritMany
-x(A.tB,B.R)
+x(A.tA,B.R)
 x(A.a1P,B.X)
 w(B.hF,[A.bD7,A.b7w,A.b7x])
 w(B.kz,[A.bD6,A.bD4,A.bD8,A.bD5])
 x(A.bD9,B.kd)
-x(A.W6,A.tB)
-w(B.r9,[A.aj6,A.aj4])
+x(A.W6,A.tA)
+w(B.r8,[A.aj6,A.aj4])
 w(B.A,[A.pc,A.dD])})()
-B.ni(b.typeUniverse,JSON.parse('{"tB":{"R":[],"d":[]},"a1P":{"X":["tB<1,2>"]},"W6":{"tB":["1","fs<1>"],"R":[],"d":[],"tB.T":"1","tB.S":"fs<1>"}}'))
-var y={B:B.a9("a5<@,@>"),w:B.a9("c"),v:B.a9("pc"),F:B.a9("hS"),b:B.a9("@"),d:B.a9("n<@>?")};(function constants(){C.E8=new B.He(2,"active")
+B.ni(b.typeUniverse,JSON.parse('{"tA":{"R":[],"d":[]},"a1P":{"X":["tA<1,2>"]},"W6":{"tA":["1","fs<1>"],"R":[],"d":[],"tA.T":"1","tA.S":"fs<1>"}}'))
+var y={B:B.a9("a5<@,@>"),w:B.a9("c"),v:B.a9("pc"),F:B.a9("hS"),b:B.a9("@"),d:B.a9("n<@>?")};(function constants(){C.E8=new B.Hd(2,"active")
 C.FQ=new B.ah(58737,"MaterialIcons",null,!0)
 C.vP=new A.aj4(0,"customer")
 C.kR=new A.aj4(1,"admin")
 C.hG=new A.aj6(0,"open")
 C.mQ=new A.aj6(1,"closed")})();(function lazyInitializers(){var x=a.lazyFinal
-x($,"cww","O0",()=>B.qg())})()};
-(a=>{a["tpsdXu6LYB/R2wd/uUlVcpSGdyo="]=a.current})($__dart_deferred_initializers__);
+x($,"cww","O_",()=>B.qf())})()};
+(a=>{a["fx1OpdfA4Ud6UhqgQJbW04mK6q0="]=a.current})($__dart_deferred_initializers__);
