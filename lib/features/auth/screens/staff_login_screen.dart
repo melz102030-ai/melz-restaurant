@@ -43,26 +43,8 @@ class _StaffLoginScreenState extends ConsumerState<StaffLoginScreen> {
       final phone = _phoneController.text.trim();
       final password = _passwordController.text.trim();
 
+      // الدخول بكلمة المرور وحدها؛ رمز التحقق فقط عند "نسيت كلمة المرور"
       final user = await AuthService.loginStaff(phone, password);
-
-      // إرسال OTP كطبقة تحقق ثانية — أي فشل هنا يُلغي جلسة Firebase أيضاً
-      int retryAfter;
-      try {
-        retryAfter = await AuthenticaService.sendOtp(phone);
-      } catch (_) {
-        await FirebaseAuth.instance.signOut();
-        rethrow;
-      }
-      if (!mounted) return;
-
-      final otpCode = await showOtpVerifySheet(context, phone: phone, initialRetryAfter: retryAfter);
-      if (!mounted) return;
-
-      if (otpCode == null) {
-        await FirebaseAuth.instance.signOut();
-        return;
-      }
-
       await ref.read(authProvider.notifier).login(user);
       if (!mounted) return;
 
