@@ -34,39 +34,44 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Build web
-        run: flutter build web --release --dart-define=AUTHENTICA_KEY=${{ secrets.AUTHENTICA_KEY }}
-
-      # نسخة خفيفة جداً (شاشة المطبخ فقط) لأجهزة الكاشير ضعيفة الإمكانيات —
-      # صفحة HTML/JS عادية بلا فلاتر إطلاقاً (راجع web_kitchen_lite/)، لأن
-      # محرك فلاتر نفسه (CanvasKit, ~7 ميغا WASM) هو أكبر سبب للثقل على هذه
-      # الأجهزة، لا حجم كود التطبيق — تُنسخ كما هي بلا أي خطوة بناء.
-      # تُنشر على /k/ (رابط قصير مقصود — راجع lib/shared/utils/kitchen_redirect.dart)
-      - name: Publish kitchen-lite web
+      # كل مطعم يُبنى بإعداده من tenants/<المطعم>/tenant.json. ميلز في build/web كما
+      # كان، وكل مطعم آخر في build/web_<المطعم> لمشروع Vercel خاص به.
+      # الصفحات الخفيفة تُنسخ كما هي بلا بناء:
+      #   /k/ المطبخ لأجهزة الكاشير الضعيفة (راجع lib/shared/utils/kitchen_redirect.dart)
+      #   /a/ مدخل الإدارة بهوية تثبيت خاصة به، /m/ المنيو للمشاركة
+      - name: Build web (all restaurants)
         run: |
-          rm -rf build/web/k
-          mkdir -p build/web/k
-          cp -r web_kitchen_lite/* build/web/k/
-          # بصمة ملفات الصفحة نفسها، حتى لا يظهر تنبيه التحديث إلا عند تغيّرها
-          find web_kitchen_lite -type f | sort | xargs cat | sha256sum | cut -d' ' -f1 > build/web/k/version.txt
+          publish_lite() {
+            out=$1
+            rm -rf "$out/k" "$out/a" "$out/m"
+            mkdir -p "$out/k" "$out/a" "$out/m"
+            cp -r web_kitchen_lite/* "$out/k/"
+            # بصمة ملفات الصفحة نفسها، حتى لا يظهر تنبيه التحديث إلا عند تغيّرها
+            find web_kitchen_lite -type f | sort | xargs cat | sha256sum | cut -d' ' -f1 > "$out/k/version.txt"
+            cp -r web_admin_entry/* "$out/a/"
+            cp -r web_menu_lite/* "$out/m/"
+          }
 
-      # صفحة وسيطة صغيرة فقط (راجع web_admin_entry/) — manifest.json مستقل
-      # يمنح رابط الإدارة هوية تطبيق قابل للتثبيت خاصة به (اسم وأيقونة)،
-      # بدل مشاركة نفس هوية تطبيق العميل عند التثبيت على الشاشة الرئيسية.
-      # تُنشر على /a/ (رابط قصير مقصود)
-      - name: Publish admin-entry web
-        run: |
-          rm -rf build/web/a
-          mkdir -p build/web/a
-          cp -r web_admin_entry/* build/web/a/
+          flutter build web --release --dart-define-from-file=tenants/melz/tenant.json \
+            --dart-define=AUTHENTICA_KEY=${{ secrets.AUTHENTICA_KEY }}
+          publish_lite build/web
 
-      # صفحة عرض المنيو التفاعلية — HTML/JS خالصة تقرأ من Firestore مباشرة
-      # تُنشر على /m/ (menu — رابط قصير للمشاركة مع العملاء والزوار)
-      - name: Publish menu-lite web
-        run: |
-          rm -rf build/web/m
-          mkdir -p build/web/m
-          cp -r web_menu_lite/* build/web/m/
+          for tenant in $(ls tenants); do
+            [ "$tenant" = "melz" ] && continue
+            # مطعم لم يُكمَل إعداد مشروعه بعد لا يُبنى
+            if [ -z "$(jq -r '.FIREBASE_PROJECT_ID' "tenants/$tenant/tenant.json")" ]; then
+              echo "::notice::skipping $tenant (FIREBASE_PROJECT_ID not set yet)"
+              continue
+            fi
+            mv build/web /tmp/web_melz
+            flutter build web --release --dart-define-from-file="tenants/$tenant/tenant.json" \
+              --dart-define=AUTHENTICA_KEY=${{ secrets.AUTHENTICA_KEY }}
+            rm -rf "build/web_$tenant"
+            mv build/web "build/web_$tenant"
+            mv /tmp/web_melz build/web
+            publish_lite "build/web_$tenant"
+            node tool/apply_tenant.mjs "$tenant" "build/web_$tenant"
+          done
 
       # يُنشر مباشرة بعد البناء (قبل الالتزام بالمخرجات) بدل الاعتماد على
       # تشغيل منفصل يُحفَّز بتعديل build/web — التزام البناء يحمل [skip ci]
@@ -88,8 +93,9 @@ jobs:
         run: |
           git config user.email "melz102030@gmail.com"
           git config user.name "melz-bot"
-          # احتفظ بمخرجات البناء الجديدة جانباً قبل أي مزامنة مع origin
-          cp -r build/web /tmp/web-build-output
+          # احتفظ بمخرجات البناء الجديدة (كل المطاعم) جانباً قبل أي مزامنة مع origin
+          rm -rf /tmp/web-build-output && mkdir -p /tmp/web-build-output
+          for d in build/web build/web_*; do [ -d "$d" ] && cp -r "$d" /tmp/web-build-output/; done
           # زامن مع آخر حالة لـ origin/main بدل محاولة دمج ملفات JS المولَّدة
           # نصياً — الدمج النصي على ملفات مثل main.dart.js يُفضي إلى
           # تعارضات حقيقية غير قابلة للحل تلياً لأن كل بناءَين مستقلَّين
@@ -97,9 +103,16 @@ jobs:
           git fetch origin main
           git reset --hard origin/main
           # استعد مخرجات البناء فوق الحالة المزامَنة
-          rm -rf build/web
-          cp -r /tmp/web-build-output build/web
-          git add build/web -f
+          restore_builds() {
+            for d in /tmp/web-build-output/*; do
+              name=$(basename "$d")
+              rm -rf "build/$name"
+              mkdir -p build
+              cp -r "$d" "build/$name"
+              git add "build/$name" -f
+            done
+          }
+          restore_builds
           git diff --staged --quiet && echo "No changes" && exit 0
           git commit -m "build: update web [skip ci]"
           for i in 1 2 3 4 5; do
@@ -107,9 +120,7 @@ jobs:
             echo "Push rejected, retrying ($i)..."
             git fetch origin main
             git reset --hard origin/main
-            rm -rf build/web
-            cp -r /tmp/web-build-output build/web
-            git add build/web -f
+            restore_builds
             git commit -m "build: update web [skip ci]"
             sleep 3
           done

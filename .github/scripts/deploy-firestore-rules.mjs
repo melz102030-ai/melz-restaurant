@@ -3,7 +3,10 @@
 import { createSign } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-const PROJECT = "melz-restaurant";
+// المطعم من TENANT (ميلز افتراضياً)
+const PROJECT = JSON.parse(
+  readFileSync(`tenants/${process.env.TENANT || "melz"}/tenant.json`, "utf8")
+).FIREBASE_PROJECT_ID;
 const API = `https://firebaserules.googleapis.com/v1/projects/${PROJECT}`;
 const RELEASE = `projects/${PROJECT}/releases/cloud.firestore`;
 

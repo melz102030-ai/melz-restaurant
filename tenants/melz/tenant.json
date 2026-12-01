@@ -1,0 +1,17 @@
+{
+  "TENANT": "melz",
+  "BRAND_NAME": "Meals",
+  "BRAND_NAME_AR": "ميلز",
+  "BRAND_TAGLINE": "Meals - برجر . ساندوتشات . كلوب",
+  "CITY": "جدة",
+  "SHARE_IMAGE_URL": "https://res.cloudinary.com/dwbzohzt9/image/upload/v1782271051/melz_restaurant/1782271049909_logo.jpg",
+  "FIREBASE_API_KEY": "AIzaSyC6DBWYEkTNv7QE0P7MAbtJSlSc6YiJnw0",
+  "FIREBASE_APP_ID": "1:576056016616:web:54675719dc0de0da22535d",
+  "FIREBASE_SENDER_ID": "576056016616",
+  "FIREBASE_PROJECT_ID": "melz-restaurant",
+  "FIREBASE_AUTH_DOMAIN": "melz-restaurant.firebaseapp.com",
+  "FIREBASE_STORAGE_BUCKET": "melz-restaurant.firebasestorage.app",
+  "WORKER_URL": "https://melz-lean-payments.melz102030.workers.dev",
+  "IMAGE_WORKER_URL": "https://melz-delete-image.melz102030.workers.dev",
+  "FEATURES": ""
+}

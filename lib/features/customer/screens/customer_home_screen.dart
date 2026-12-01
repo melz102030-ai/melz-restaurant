@@ -1684,7 +1684,7 @@ class _InstallBanner extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    'حمّل تطبيق Meals',
+                    'حمّل تطبيق ${AppStrings.appName}',
                     style: TextStyle(
                       color: Colors.white,
                       fontWeight: FontWeight.bold,

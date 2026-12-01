@@ -2,13 +2,13 @@ import 'dart:typed_data';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
+import '../config/tenant.dart';
 
 class CloudinaryService {
   static const String cloudName = 'dwbzohzt9';
 
   // رابط Cloudflare Worker الذي ينفّذ الحذف الموقّع (cloudflare/worker.js)
-  static const String _deleteWorkerUrl =
-      'https://melz-delete-image.melz102030.workers.dev';
+  static const String _deleteWorkerUrl = Tenant.imageWorkerUrl;
 
   // ضغط/تحسين تلقائي عبر تحويلات Cloudinary وقت العرض — لا يمسّ الملف
   // الأصلي المخزَّن إطلاقاً (رابط مختلف فقط)، فيشمل تلقائياً كل الصور

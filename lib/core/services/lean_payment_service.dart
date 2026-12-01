@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
+import '../constants/app_config.dart';
 
 /// نتيجة فتح نية دفع عند لين — تُمرَّر مباشرة إلى Lean.pay() في واجهة العميل
 class LeanPaymentIntent {
@@ -14,7 +15,7 @@ class LeanPaymentIntent {
 /// كل ما يصل هنا هو appToken (آمن للتضمين، مصمَّم من لين لهذا الاستخدام
 /// تحديداً) ومعرّف نية الدفع.
 class LeanPaymentService {
-  static const String _workerUrl = 'https://melz-lean-payments.melz102030.workers.dev';
+  static const String _workerUrl = kWorkerUrl;
 
   static Future<LeanPaymentIntent> createPaymentIntent(String orderId) async {
     // FirebaseAuth.instance.currentUser قد لا يكون مستعاداً بعد فور تحميل

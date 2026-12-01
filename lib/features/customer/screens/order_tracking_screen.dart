@@ -1014,7 +1014,7 @@ class _DeliveredThankYouCard extends StatelessWidget {
               .scale(duration: 500.ms, curve: Curves.elasticOut),
           const SizedBox(height: 10),
           Text(
-            'شكراً لطلبك من Meals!',
+            'شكراً لطلبك من ${AppStrings.appName}!',
             style: TextStyle(
               color: AppColors.textPrimary,
               fontWeight: FontWeight.bold,

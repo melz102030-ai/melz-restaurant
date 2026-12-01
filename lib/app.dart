@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'core/constants/app_colors.dart';
 import 'core/constants/app_permissions.dart';
+import 'core/constants/app_strings.dart';
 import 'core/models/order_model.dart';
 import 'core/models/user_model.dart';
 import 'features/customer/providers/orders_provider.dart';
@@ -467,7 +468,7 @@ class MelzApp extends ConsumerWidget {
       // على كل الواجهات دفعة واحدة، لكن كائن GoRouter نفسه (routerConfig)
       // يبقى نفس الكائن المستقر عبر _routerProvider فلا يُفقَد مكدّس التنقّل
       key: ValueKey(themeSettings.toMap().toString()),
-      title: 'Meals',
+      title: AppStrings.appName,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.buildTheme(themeSettings),
       locale: const Locale('ar'),

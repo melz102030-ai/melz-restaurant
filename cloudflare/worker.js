@@ -11,6 +11,7 @@
 
 import {
   canManageOrders,
+  imagesFolder,
   receiptDownloadUrl,
   receiptFormat,
   receiptPublicId,
@@ -66,7 +67,6 @@ async function isAdminCaller(env, idToken, uid) {
 
 const IMAGE_FORMATS = "jpg,jpeg,png,webp,gif,heic";
 const RECEIPT_FORMATS = "jpg,jpeg,png,pdf";
-const IMAGES_FOLDER = "melz_restaurant";
 
 // توقيع رفع إلى Cloudinary: المتصفح يرفع مباشرة، لكن بعد موافقة الخادم فقط.
 // المدير يرفع صور القائمة، والعميل يرفع إيصالاً واحداً لطلب تحويل بنكي يملكه.
@@ -98,7 +98,7 @@ async function handleSignUpload(request, env, idToken, uid) {
     params = {
       allowed_formats: RECEIPT_FORMATS,
       overwrite: "false",
-      public_id: receiptPublicId(orderId),
+      public_id: receiptPublicId(orderId, imagesFolder(env)),
       type: "authenticated",
     };
   } else {
@@ -107,7 +107,7 @@ async function handleSignUpload(request, env, idToken, uid) {
       return json({ error: "publicId-required" }, 400);
     }
     if (!(await isAdminCaller(env, idToken, uid))) return json({ error: "permission-denied" }, 403);
-    params = { allowed_formats: IMAGE_FORMATS, folder: IMAGES_FOLDER, public_id: publicId };
+    params = { allowed_formats: IMAGE_FORMATS, folder: imagesFolder(env), public_id: publicId };
   }
 
   params.timestamp = String(Math.floor(Date.now() / 1000));
@@ -148,6 +148,7 @@ async function handleReceiptUrl(request, env, idToken, uid) {
     orderId,
     format,
     nowSeconds: Math.floor(Date.now() / 1000),
+    folder: imagesFolder(env),
   });
   return json({ url });
 }

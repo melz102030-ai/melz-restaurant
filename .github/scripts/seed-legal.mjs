@@ -1,9 +1,13 @@
 // يضع النص الأولي لسياسة الخصوصية والشروط في Firestore إن لم يكن موجوداً،
 // ولا يلمس أي نص عدّله الأدمن بعد ذلك من لوحة التحكم.
 import { createSign } from "node:crypto";
+import { readFileSync } from "node:fs";
 
-const PROJECT = "melz-restaurant";
+// المطعم من TENANT (ميلز افتراضياً): مشروعه واسمه ومدينته من tenants/<المطعم>/tenant.json
+const tenant = JSON.parse(readFileSync(`tenants/${process.env.TENANT || "melz"}/tenant.json`, "utf8"));
+const PROJECT = tenant.FIREBASE_PROJECT_ID;
 const DOCS = `https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents`;
+const brand = (text) => text.split("ميلز").join(tenant.BRAND_NAME_AR).split("جدة").join(tenant.CITY);
 
 const fail = (msg) => {
   console.log(`::error::${String(msg).replace(/\r?\n/g, " ").slice(0, 1500)}`);
@@ -72,7 +76,7 @@ const toFields = ({ title, sections }) => ({
   sections: {
     arrayValue: {
       values: sections.map(([heading, body]) => ({
-        mapValue: { fields: { heading: { stringValue: heading }, body: { stringValue: body } } },
+        mapValue: { fields: { heading: { stringValue: brand(heading) }, body: { stringValue: brand(body) } } },
       })),
     },
   },

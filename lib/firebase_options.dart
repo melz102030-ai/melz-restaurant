@@ -5,6 +5,7 @@
 import 'package:firebase_core/firebase_core.dart' show FirebaseOptions;
 import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, kIsWeb, TargetPlatform;
+import 'core/config/tenant.dart';
 import 'core/constants/app_config.dart';
 
 class DefaultFirebaseOptions {
@@ -27,13 +28,13 @@ class DefaultFirebaseOptions {
   // ─── WEB ──────────────────────────────────────────────────────────────────
   // TODO: Fill these values from Firebase Console → Project Settings → Web App
   static const FirebaseOptions web = FirebaseOptions(
-    apiKey: 'AIzaSyC6DBWYEkTNv7QE0P7MAbtJSlSc6YiJnw0',
-    appId: '1:576056016616:web:54675719dc0de0da22535d',
-    messagingSenderId: '576056016616',
+    apiKey: Tenant.firebaseApiKey,
+    appId: Tenant.firebaseAppId,
+    messagingSenderId: Tenant.firebaseSenderId,
     // مشروع demo- لا يصل إلى أي خدمة حقيقية، فيضمن أن بناء الاختبار لا يمس بيانات المطعم
-    projectId: kE2E ? 'demo-melz' : 'melz-restaurant',
-    authDomain: 'melz-restaurant.firebaseapp.com',
-    storageBucket: 'melz-restaurant.firebasestorage.app',
+    projectId: kE2E ? 'demo-melz' : Tenant.firebaseProjectId,
+    authDomain: Tenant.firebaseAuthDomain,
+    storageBucket: Tenant.firebaseStorageBucket,
   );
 
   // ─── ANDROID ──────────────────────────────────────────────────────────────

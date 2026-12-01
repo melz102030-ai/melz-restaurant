@@ -1,3 +1,4 @@
+import '../config/tenant.dart';
 import 'work_shift_model.dart';
 
 // سياسة قبول الدفع النقدي — الدفع الإلكتروني (بطاقة/آبل باي/مدى) غير مفعّل
@@ -74,7 +75,7 @@ class RestaurantSettings {
   final bool splashCollageEnabled;
 
   const RestaurantSettings({
-    this.restaurantName = 'Meals',
+    this.restaurantName = Tenant.brandName,
     this.logoUrl,
     this.coverUrl,
     this.isOpen = true,
@@ -326,7 +327,7 @@ class RestaurantSettings {
 
   factory RestaurantSettings.fromMap(Map<String, dynamic> map) {
     return RestaurantSettings(
-      restaurantName: map['restaurantName'] ?? 'Meals',
+      restaurantName: map['restaurantName'] ?? Tenant.brandName,
       logoUrl: map['logoUrl'],
       coverUrl: map['coverUrl'],
       isOpen: map['isOpen'] ?? true,

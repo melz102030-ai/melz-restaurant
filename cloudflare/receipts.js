@@ -6,7 +6,10 @@ const RECEIPT_LINK_SECONDS = 600;
 // نفس رقم المدير الأعلى في firestore.rules
 const SUPER_PHONES = ["0531131125", "966531131125", "+966531131125", "00966531131125"];
 
-export const receiptPublicId = (orderId) => `melz_restaurant/receipts/receipt_${orderId}`;
+// مجلد صور كل مطعم في حساب Cloudinary المشترك (متغير CLOUDINARY_FOLDER في الخادم)
+export const imagesFolder = (env = {}) => env.CLOUDINARY_FOLDER || "melz_restaurant";
+
+export const receiptPublicId = (orderId, folder = imagesFolder()) => `${folder}/receipts/receipt_${orderId}`;
 
 export function receiptFormat(stored) {
   const match = RECEIPT_MARKER.exec(typeof stored === "string" ? stored : "");
@@ -32,11 +35,11 @@ export function canManageOrders(fields = {}) {
   return Object.keys(permissions).length === 0 || permissions.orders?.booleanValue === true;
 }
 
-export async function receiptDownloadUrl({ cloudName, apiKey, apiSecret, orderId, format, nowSeconds }) {
+export async function receiptDownloadUrl({ cloudName, apiKey, apiSecret, orderId, format, nowSeconds, folder }) {
   const params = {
     expires_at: String(nowSeconds + RECEIPT_LINK_SECONDS),
     format,
-    public_id: receiptPublicId(orderId),
+    public_id: receiptPublicId(orderId, folder),
     timestamp: String(nowSeconds),
     type: "authenticated",
   };

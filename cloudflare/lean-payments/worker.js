@@ -453,8 +453,8 @@ function newDocId() {
   return [...crypto.getRandomValues(new Uint8Array(20))].map((b) => chars[b % chars.length]).join("");
 }
 
-// أرقام الطلبات تصاعدية تبدأ من هنا عند أول طلب بعد التحويل من الأرقام العشوائية
-const FIRST_ORDER_NUMBER = 1448;
+// أرقام الطلبات تصاعدية تبدأ من هنا عند أول طلب. لكل مطعم رقمه عبر متغير الخادم
+const firstOrderNumber = (env) => Number(env.FIRST_ORDER_NUMBER) || 1448;
 
 // يأخذ رقم الطلب التالي من العدّاد ويكتب الطلب في معاملة واحدة، فلا يضيع رقم
 // ولا يتكرر. Firestore يعيد ABORTED عند تزاحم طلبات متزامنة فتُعاد المحاولة.
@@ -478,7 +478,7 @@ async function commitOrder(env, token, fields) {
     const rows = await getRes.json();
     const found = rows.find((r) => r.found)?.found;
     const counter = found ? docFields(found.fields) : {};
-    const orderNumber = Number.isInteger(counter.next) ? counter.next : FIRST_ORDER_NUMBER;
+    const orderNumber = Number.isInteger(counter.next) ? counter.next : firstOrderNumber(env);
 
     const orderId = newDocId();
     const orderFields = { ...fields, orderNumber };
