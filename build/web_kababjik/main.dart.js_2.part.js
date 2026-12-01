@@ -1,30 +1,30 @@
 ((a,b)=>{a[b]=a[b]||{}})(self,"$__dart_deferred_initializers__")
 $__dart_deferred_initializers__.current=function(a,b,c,$){var J,A,C,D={
-bPv(d,e,f,g){return new D.D_(f,d,g,e)},
-bXP(d){return new D.acA(d,null)},
+bPy(d,e,f,g){return new D.D_(f,d,g,e)},
+bXT(d){return new D.acC(d,null)},
 D_:function D_(d,e,f,g){var _=this
 _.b=d
 _.c=e
 _.d=f
 _.e=g},
-acA:function acA(d,e){this.c=d
+acC:function acC(d,e){this.c=d
 this.a=e},
-aRU:function aRU(d,e){this.a=d
+aRW:function aRW(d,e){this.a=d
 this.b=e}},B,E,F
 J=c[1]
 A=c[0]
 C=c[2]
 D=a.updateHolder(c[12],D)
-B=c[36]
+B=c[37]
 E=c[17]
-F=c[27]
+F=c[29]
 D.D_.prototype={}
-D.acA.prototype={
-E(d){var x=null,w=E.y_(d,F.jd),v=w==null?x:w.a
-return new E.IP(new A.dZ(C.bt,x,C.bj,C.z,J.rn(new D.aRU(this,v==null?A.a3(A.Z("`MapCamera.of()` should not be called outside a `FlutterMap` and its descendants")):v).$1(this.c)),x),x)}}
+D.acC.prototype={
+E(d){var x=null,w=E.y_(d,F.jc),v=w==null?x:w.a
+return new E.IQ(new A.dZ(C.bt,x,C.bj,C.z,J.rn(new D.aRW(this,v==null?A.a4(A.a_("`MapCamera.of()` should not be called outside a `FlutterMap` and its descendants")):v).$1(this.c)),x),x)}}
 var z=a.updateTypes(["x<ln>(n<D_>)"])
-D.aRU.prototype={
-$1(d){return new A.hD(this.alb(d),y.l)},
+D.aRW.prototype={
+$1(d){return new A.hC(this.alb(d),y.l)},
 alb(d){var x=this
 return function(){var w=d
 var v=0,u=1,t=[],s,r,q,p,o,n,m,l,k,j,i,h,g,f,e,a0,a1,a2,a3,a4,a5
@@ -43,7 +43,7 @@ a0=r.x
 if(a0==null)a0=r.x=r.b3i(n)
 a1=e.a
 a2=e.b
-a3=E.ry(new A.cb(a1+j,a2-f,q),new A.cb(a1-g,a2+h,q),p)
+a3=E.ry(new A.cc(a1+j,a2-f,q),new A.cc(a1-g,a2+h,q),p)
 a4=a3.a
 a5=a0.b
 if(a4.a<=a5.a){a3=a3.b
@@ -60,19 +60,19 @@ case 4:return 0
 case 1:return a6.c=t.at(-1),3}}}},
 $S:z+0};(function inheritance(){var x=a.inherit
 x(D.D_,A.A)
-x(D.acA,A.a_)
-x(D.aRU,A.hF)})()
-A.ni(b.typeUniverse,JSON.parse('{"acA":{"a_":[],"d":[]}}'))
-var y={n:A.a9("cb<D>"),l:A.a9("hD<ln>"),b:A.a9("D")};(function constants(){B.yU=new A.ah(61870,"MaterialIcons",null,!1)
+x(D.acC,A.Z)
+x(D.aRW,A.hE)})()
+A.ni(b.typeUniverse,JSON.parse('{"acC":{"Z":[],"d":[]}}'))
+var y={n:A.a9("cc<D>"),l:A.a9("hC<ln>"),b:A.a9("D")};(function constants(){B.yU=new A.aj(61870,"MaterialIcons",null,!1)
 B.a50=new A.J(1,1,0.9529411764705882,0.8784313725490196,C.m)
 B.a5N=new A.J(1,1,0.8784313725490196,0.6980392156862745,C.m)
 B.a6j=new A.J(1,1,0.8,0.5019607843137255,C.m)
-B.a4z=new A.J(1,1,0.7176470588235294,0.30196078431372547,C.m)
+B.a4A=new A.J(1,1,0.7176470588235294,0.30196078431372547,C.m)
 B.a5g=new A.J(1,1,0.6549019607843137,0.14901960784313725,C.m)
 B.a5Z=new A.J(1,0.984313725490196,0.5490196078431373,0,C.m)
 B.a58=new A.J(1,0.9607843137254902,0.48627450980392156,0,C.m)
 B.a5Y=new A.J(1,0.9372549019607843,0.4235294117647059,0,C.m)
-B.a4N=new A.J(1,0.9019607843137255,0.3176470588235294,0,C.m)
-B.arv=new A.cN([50,B.a50,100,B.a5N,200,B.a6j,300,B.a4z,400,B.a5g,500,C.b0,600,B.a5Z,700,B.a58,800,B.a5Y,900,B.a4N],A.a9("cN<l,J>"))
-B.A5=new A.tc(B.arv,1,1,0.596078431372549,0,C.m)})()};
-(a=>{a["HaFRfiGa5Anoy8Y4y+ux5KSZoW0="]=a.current})($__dart_deferred_initializers__);
+B.a4O=new A.J(1,0.9019607843137255,0.3176470588235294,0,C.m)
+B.aro=new A.cO([50,B.a50,100,B.a5N,200,B.a6j,300,B.a4A,400,B.a5g,500,C.aY,600,B.a5Z,700,B.a58,800,B.a5Y,900,B.a4O],A.a9("cO<l,J>"))
+B.A6=new A.tc(B.aro,1,1,0.596078431372549,0,C.m)})()};
+(a=>{a["Tihcby2ZSRTqBWrYWSbSRRFwwTE="]=a.current})($__dart_deferred_initializers__);
