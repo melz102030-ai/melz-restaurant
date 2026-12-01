@@ -21,6 +21,9 @@ abstract class Tenant {
   static const String imageWorkerUrl =
       String.fromEnvironment('IMAGE_WORKER_URL', defaultValue: 'https://melz-delete-image.melz102030.workers.dev');
 
+  // لغة تصميم موقع العميل: soft (ميلز) أو modern (حديث أنيق، راجع k_design.dart)
+  static const String design = String.fromEnvironment('DESIGN', defaultValue: 'soft');
+
   // ميزات خاصة بمطعم دون الآخر، مفصولة بفواصل في FEATURES
   static const String _features = String.fromEnvironment('FEATURES');
   static bool has(String feature) => _features.split(',').map((f) => f.trim()).contains(feature);

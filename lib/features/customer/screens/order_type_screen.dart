@@ -5,6 +5,7 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/models/order_model.dart';
 import '../../../core/providers/order_type_provider.dart';
 import '../../../core/providers/settings_provider.dart';
+import '../../../core/theme/k_design.dart';
 
 class OrderTypeScreen extends ConsumerWidget {
   const OrderTypeScreen({super.key});
@@ -129,21 +130,28 @@ class _TypeCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final d = KDesign.of(context);
+    final radius = d.modern ? KDesign.radius : 20.0;
     return Stack(
       clipBehavior: Clip.none,
       children: [
         AnimatedOpacity(
           opacity: enabled ? 1.0 : 0.45,
           duration: const Duration(milliseconds: 200),
-          child: Material(
+          child: Container(
+            // ظل صلب بإطار في نمط الملصق، والبطاقة نفسها كما هي في النمط الهادئ
+            decoration: d.modern ? d.box(shadow: enabled) : null,
+            child: Material(
             color: AppColors.surface,
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(radius),
             child: InkWell(
               onTap: onTap,
-              borderRadius: BorderRadius.circular(20),
+              borderRadius: BorderRadius.circular(radius),
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-                decoration: BoxDecoration(
+                decoration: d.modern
+                    ? null
+                    : BoxDecoration(
                   borderRadius: BorderRadius.circular(20),
                   border: Border.all(
                     color: enabled
@@ -157,7 +165,9 @@ class _TypeCard extends StatelessWidget {
                     Container(
                       width: 56,
                       height: 56,
-                      decoration: BoxDecoration(
+                      decoration: d.modern
+                          ? BoxDecoration(color: d.fill, borderRadius: BorderRadius.circular(16))
+                          : BoxDecoration(
                         color: enabled
                             ? AppColors.purple.withValues(alpha: 0.1)
                             : AppColors.surfaceLight,
@@ -165,7 +175,9 @@ class _TypeCard extends StatelessWidget {
                       ),
                       child: Icon(
                         icon,
-                        color: enabled ? AppColors.purple : AppColors.textSecondary,
+                        color: d.modern
+                            ? d.ink
+                            : enabled ? AppColors.purple : AppColors.textSecondary,
                         size: 28,
                       ),
                     ),
@@ -198,13 +210,14 @@ class _TypeCard extends StatelessWidget {
                     if (enabled)
                       Icon(
                         Icons.arrow_forward_ios,
-                        color: AppColors.purple,
+                        color: d.modern ? d.ink : AppColors.purple,
                         size: 16,
                       ),
                   ],
                 ),
               ),
             ),
+          ),
           ),
         ),
 

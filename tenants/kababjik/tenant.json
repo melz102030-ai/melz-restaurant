@@ -13,5 +13,6 @@
   "FIREBASE_STORAGE_BUCKET": "kababjik.firebasestorage.app",
   "WORKER_URL": "https://kababjik-lean-payments.melz102030.workers.dev",
   "IMAGE_WORKER_URL": "https://kababjik-delete-image.melz102030.workers.dev",
-  "FEATURES": ""
+  "FEATURES": "",
+  "DESIGN": "modern"
 }

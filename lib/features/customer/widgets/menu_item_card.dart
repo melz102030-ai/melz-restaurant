@@ -9,6 +9,7 @@ import '../../../core/models/menu_item_model.dart';
 import '../../../core/models/option_group_model.dart';
 import '../../../core/providers/cart_provider.dart';
 import '../../../core/services/cloudinary_service.dart';
+import '../../../core/theme/k_design.dart';
 import '../../../shared/widgets/menu_item_image.dart';
 import '../providers/menu_provider.dart';
 import '../screens/combo_detail_sheet.dart';
@@ -46,10 +47,18 @@ class MenuItemListCard extends ConsumerWidget {
           .fold(0, (s, c) => s + c.shownQuantity),
     ));
     final available = item.isAvailable;
-    final glowColor = available ? _badgeGlowColor(item) : null;
+    final d = KDesign.of(context);
+    // نمط الملصق بلا حلقة متوهجة: الشارة "جديد/الأكثر مبيعاً" على الصورة تكفي
+    final glowColor = available && !d.modern ? _badgeGlowColor(item) : null;
 
     final card = Container(
-      decoration: BoxDecoration(
+      // النمط الحديث: صف مسطح بلا كرت، يفصله عن التالي خط رفيع
+      decoration: d.modern
+          ? BoxDecoration(
+              color: totalQty > 0 ? d.accent.withValues(alpha: 0.06) : null,
+              border: Border(bottom: d.side),
+            )
+          : BoxDecoration(
         color: available ? AppColors.cardBackground : AppColors.surfaceLight,
         borderRadius: BorderRadius.circular(20),
         border: totalQty > 0
@@ -66,20 +75,24 @@ class MenuItemListCard extends ConsumerWidget {
         ],
       ),
       child: InkWell(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(d.modern ? 0 : 20),
         onTap: available && customizable
             ? () => _showOptionsSheet(context)
             : null,
-        child: Padding(
-          padding: const EdgeInsets.all(12),
+        child: Opacity(
+          opacity: d.modern && !available ? 0.5 : 1,
+          child: Padding(
+          padding: d.modern
+              ? const EdgeInsets.symmetric(horizontal: 4, vertical: 16)
+              : const EdgeInsets.all(12),
           child: Row(
             children: [
               // Image
               ClipRRect(
                 borderRadius: BorderRadius.circular(16),
                 child: SizedBox(
-                  width: 88,
-                  height: 88,
+                  width: d.modern ? 96 : 88,
+                  height: d.modern ? 96 : 88,
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
@@ -155,6 +168,9 @@ class MenuItemListCard extends ConsumerWidget {
                             ),
                             const SizedBox(width: 6),
                           ],
+                          if (d.modern)
+                            _PriceSticker(text: '${item.finalPrice.toStringAsFixed(0)} ${AppStrings.sar}')
+                          else
                           Text(
                             '${item.finalPrice.toStringAsFixed(0)} ${AppStrings.sar}',
                             style: TextStyle(
@@ -251,6 +267,7 @@ class MenuItemListCard extends ConsumerWidget {
             ],
           ),
         ),
+        ),
       ),
     );
 
@@ -259,7 +276,7 @@ class MenuItemListCard extends ConsumerWidget {
         : card;
 
     return Container(
-      margin: const EdgeInsets.symmetric(vertical: 5),
+      margin: d.modern ? EdgeInsets.zero : const EdgeInsets.symmetric(vertical: 5),
       child: mainCard,
     );
   }
@@ -293,10 +310,14 @@ class MenuItemGridCard extends ConsumerWidget {
           .fold(0, (s, c) => s + c.shownQuantity),
     ));
     final available = item.isAvailable;
-    final glowColor = available ? _badgeGlowColor(item) : null;
+    final d = KDesign.of(context);
+    final glowColor = available && !d.modern ? _badgeGlowColor(item) : null;
+    final radius = d.modern ? KDesign.radius : 18.0;
 
     final card = Container(
-      decoration: BoxDecoration(
+      decoration: d.modern
+          ? d.box(color: available ? AppColors.cardBackground : AppColors.surfaceLight, shadow: available)
+          : BoxDecoration(
         color: available ? AppColors.cardBackground : AppColors.surfaceLight,
         borderRadius: BorderRadius.circular(18),
         border: totalQty > 0
@@ -313,7 +334,7 @@ class MenuItemGridCard extends ConsumerWidget {
         ],
       ),
       child: InkWell(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(radius),
         // البطاقة المضغوطة لا تتّسع لأزرار كمية كاملة، فأي تفاعل (لمس البطاقة،
         // زر الإضافة، أو شارة الكمية) يفتح صفحة الصنف الكاملة لإتمام/تعديل
         // الاختيار — بدل نافذة سفلية أو إضافة صامتة بلا وسيلة تعديل لاحقة
@@ -324,7 +345,7 @@ class MenuItemGridCard extends ConsumerWidget {
             AspectRatio(
               aspectRatio: 1.0,
               child: ClipRRect(
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
+                borderRadius: BorderRadius.vertical(top: Radius.circular(radius)),
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
@@ -374,16 +395,24 @@ class MenuItemGridCard extends ConsumerWidget {
                   Row(
                     children: [
                       Expanded(
-                        child: available
-                            ? Text(
-                                '${item.finalPrice.toStringAsFixed(0)} ${AppStrings.sar}',
-                                style: TextStyle(
-                                  color: AppColors.purple,
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 13,
-                                ),
-                              )
-                            : const SizedBox.shrink(),
+                        child: !available
+                            ? const SizedBox.shrink()
+                            : d.modern
+                                ? Align(
+                                    alignment: AlignmentDirectional.centerStart,
+                                    child: _PriceSticker(
+                                      text: '${item.finalPrice.toStringAsFixed(0)} ${AppStrings.sar}',
+                                      small: true,
+                                    ),
+                                  )
+                                : Text(
+                                    '${item.finalPrice.toStringAsFixed(0)} ${AppStrings.sar}',
+                                    style: TextStyle(
+                                      color: AppColors.purple,
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 13,
+                                    ),
+                                  ),
                       ),
                       if (available)
                         totalQty == 0
@@ -417,6 +446,26 @@ class MenuItemGridCard extends ConsumerWidget {
         color: AppColors.surfaceLight,
         child: Icon(Icons.restaurant, color: AppColors.textHint, size: 32),
       );
+}
+
+// السعر في النمط الحديث: نص عريض بلون النص، بلا صندوق
+class _PriceSticker extends StatelessWidget {
+  final String text;
+  final bool small;
+  const _PriceSticker({required this.text, this.small = false});
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      text,
+      style: TextStyle(
+        color: KDesign.of(context).ink,
+        fontWeight: FontWeight.w800,
+        fontSize: small ? 13.5 : 15.5,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
+    );
+  }
 }
 
 // لون الإطار المتحرك حول البطاقة يطابق لون شارتها — الأحمر لـ"جديد" له الأولوية عند اجتماع الشارتين
@@ -496,22 +545,23 @@ class _ItemBadges extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final d = KDesign.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (item.isBestSeller) _badge('الأكثر مبيعاً', AppColors.manjawi),
+        if (item.isBestSeller) _badge('الأكثر مبيعاً', AppColors.manjawi, d),
         if (item.isBestSeller && item.isNew) const SizedBox(height: 4),
-        if (item.isNew) _badge('جديد', AppColors.red),
+        if (item.isNew) _badge('جديد', AppColors.red, d),
       ],
     );
   }
 
-  Widget _badge(String text, Color color) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+  Widget _badge(String text, Color color, KDesign d) => Container(
+        padding: EdgeInsets.symmetric(horizontal: d.modern ? 8 : 6, vertical: 3),
         decoration: BoxDecoration(
           color: color,
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(d.modern ? 20 : 6),
         ),
         child: Text(
           text,
@@ -525,7 +575,9 @@ class _MiniAddBtn extends StatelessWidget {
   const _MiniAddBtn({required this.onTap});
 
   @override
-  Widget build(BuildContext context) => Tooltip(
+  Widget build(BuildContext context) {
+    final d = KDesign.of(context);
+    return Tooltip(
         message: 'إضافة للسلة',
         child: GestureDetector(
           onTap: onTap,
@@ -533,15 +585,18 @@ class _MiniAddBtn extends StatelessWidget {
             width: 34,
             height: 34,
             alignment: Alignment.center,
-            decoration: BoxDecoration(
+            decoration: d.modern
+                ? BoxDecoration(color: AppColors.purple, shape: BoxShape.circle)
+                : BoxDecoration(
               color: AppColors.cardBackground,
               borderRadius: BorderRadius.circular(10),
               border: Border.all(color: AppColors.purple, width: 1.6),
             ),
-            child: Icon(Icons.add, color: AppColors.purple, size: 17),
+            child: Icon(Icons.add, color: d.modern ? Colors.white : AppColors.purple, size: 17),
           ),
         ),
       );
+  }
 }
 
 class _MiniQtyBadge extends StatelessWidget {
@@ -550,7 +605,9 @@ class _MiniQtyBadge extends StatelessWidget {
   const _MiniQtyBadge({required this.qty, required this.onTap});
 
   @override
-  Widget build(BuildContext context) => Tooltip(
+  Widget build(BuildContext context) {
+    final d = KDesign.of(context);
+    return Tooltip(
         message: 'تعديل الكمية',
         child: GestureDetector(
           onTap: onTap,
@@ -560,7 +617,7 @@ class _MiniQtyBadge extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             decoration: BoxDecoration(
               color: AppColors.purple,
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(d.modern ? 17 : 10),
             ),
             child: Text(
               '×$qty',
@@ -569,6 +626,7 @@ class _MiniQtyBadge extends StatelessWidget {
           ),
         ),
       );
+  }
 }
 
 // ── Small reusable controls ───────────────────────────────────────────────────
@@ -579,19 +637,24 @@ class _AddBtn extends StatelessWidget {
   const _AddBtn({required this.onTap, this.icon = Icons.add});
 
   @override
-  Widget build(BuildContext context) => GestureDetector(
+  Widget build(BuildContext context) {
+    final d = KDesign.of(context);
+    return GestureDetector(
         onTap: onTap,
         child: Container(
           width: 40,
           height: 40,
-          decoration: BoxDecoration(
+          decoration: d.modern
+              ? BoxDecoration(color: AppColors.purple, shape: BoxShape.circle)
+              : BoxDecoration(
             color: AppColors.cardBackground,
             borderRadius: BorderRadius.circular(13),
             border: Border.all(color: AppColors.purple, width: 1.8),
           ),
-          child: Icon(icon, color: AppColors.purple, size: 21),
+          child: Icon(icon, color: d.modern ? Colors.white : AppColors.purple, size: d.modern ? 20 : 21),
         ),
       );
+  }
 }
 
 // حبة (pill) موحّدة للتحكم بالكمية — بنفس تصميم شاشة السلة، بدل زرّين دائريين منفصلين
@@ -605,7 +668,9 @@ class _QtyRow extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 2),
         alignment: Alignment.center,
-        decoration: BoxDecoration(
+        decoration: KDesign.of(context).modern
+            ? BoxDecoration(color: KDesign.of(context).fill, borderRadius: BorderRadius.circular(22))
+            : BoxDecoration(
           color: AppColors.surfaceLight,
           borderRadius: BorderRadius.circular(20),
         ),
@@ -712,12 +777,13 @@ class _OptionsSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final d = KDesign.of(context);
     return Container(
       constraints:
           BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.88),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(d.modern ? 28 : 24)),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -728,7 +794,7 @@ class _OptionsSheet extends StatelessWidget {
             width: 36,
             height: 4,
             decoration: BoxDecoration(
-              color: AppColors.surfaceLight,
+              color: d.modern ? d.ink.withValues(alpha: 0.15) : AppColors.surfaceLight,
               borderRadius: BorderRadius.circular(2),
             ),
           ),
@@ -746,10 +812,14 @@ class _OptionsSheet extends StatelessWidget {
                         item.name,
                         style: TextStyle(
                           color: AppColors.textPrimary,
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
+                          fontSize: d.modern ? 21 : 18,
+                          fontWeight: d.modern ? FontWeight.w800 : FontWeight.bold,
                         ),
                       ),
+                      if (d.modern) ...[
+                        const SizedBox(height: 4),
+                        _PriceSticker(text: '${item.finalPrice.toStringAsFixed(0)} ${AppStrings.sar}'),
+                      ] else
                       Text(
                         '${item.finalPrice.toStringAsFixed(0)} ${AppStrings.sar}',
                         style: TextStyle(
@@ -1096,6 +1166,7 @@ class _ItemOptionsViewState extends ConsumerState<ItemOptionsView> {
 
   @override
   Widget build(BuildContext context) {
+    final d = KDesign.of(context);
     final combos = ref.watch(activeCombosProvider).valueOrNull
             ?.where((c) => c.linkedItemIds.contains(widget.item.id))
             .toList() ??
@@ -1187,9 +1258,13 @@ class _ItemOptionsViewState extends ConsumerState<ItemOptionsView> {
                 }),
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 150),
-                  margin: const EdgeInsets.only(bottom: 6),
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-                  decoration: BoxDecoration(
+                  margin: d.modern ? EdgeInsets.zero : const EdgeInsets.only(bottom: 6),
+                  padding: d.modern
+                      ? const EdgeInsets.symmetric(horizontal: 4, vertical: 14)
+                      : const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                  decoration: d.modern
+                      ? BoxDecoration(border: Border(bottom: d.side))
+                      : BoxDecoration(
                     color: selected
                         ? AppColors.purple.withValues(alpha: 0.1)
                         : AppColors.cardBackground,
@@ -1209,7 +1284,9 @@ class _ItemOptionsViewState extends ConsumerState<ItemOptionsView> {
                             : (selected
                                 ? Icons.check_box
                                 : Icons.check_box_outline_blank),
-                        color: selected ? AppColors.purple : AppColors.textHint,
+                        color: selected
+                            ? AppColors.purple
+                            : AppColors.textHint,
                         size: 18,
                       ),
                       const SizedBox(width: 10),
@@ -1266,7 +1343,14 @@ class _ItemOptionsViewState extends ConsumerState<ItemOptionsView> {
             maxLines: 2,
             maxLength: 120,
             textDirection: TextDirection.rtl,
-            decoration: InputDecoration(
+            decoration: d.modern
+                ? InputDecoration(
+                    hintText: 'ملاحظة خاصة (اختياري)...',
+                    prefixIcon: Icon(Icons.edit_note_outlined, color: AppColors.textHint, size: 20),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    counterStyle: TextStyle(color: AppColors.textHint, fontSize: 11),
+                  )
+                : InputDecoration(
               hintText: 'ملاحظة خاصة (اختياري)...',
               prefixIcon: Icon(Icons.edit_note_outlined,
                   color: AppColors.textHint, size: 20),
@@ -1302,7 +1386,9 @@ class _ItemOptionsViewState extends ConsumerState<ItemOptionsView> {
     // _attemptAddToCart (تمرير + إبراز أحمر للمجموعة الناقصة بدل تعطيله)
     final footer = Container(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
-      decoration: BoxDecoration(
+      decoration: d.modern
+          ? BoxDecoration(color: AppColors.surface, border: Border(top: d.side))
+          : BoxDecoration(
         color: AppColors.surface,
         boxShadow: [
           BoxShadow(color: Colors.black26, blurRadius: 10, offset: Offset(0, -3))
@@ -1326,7 +1412,8 @@ class _ItemOptionsViewState extends ConsumerState<ItemOptionsView> {
             Expanded(
               child: ElevatedButton(
                 onPressed: _attemptAddToCart,
-                style: ElevatedButton.styleFrom(
+                // في نمط الملصق يأخذ الزر شكله من السمة (برتقالي بإطار)
+                style: d.modern ? null : ElevatedButton.styleFrom(
                   backgroundColor: AppColors.purple,
                 ),
                 child: Text(

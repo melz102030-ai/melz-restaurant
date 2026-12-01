@@ -7,6 +7,7 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/models/order_model.dart';
 import '../../../core/providers/auth_provider.dart';
+import '../../../core/theme/k_design.dart';
 import '../../../shared/widgets/app_button.dart';
 import '../../../shared/widgets/loading_widget.dart';
 import '../../auth/widgets/guest_checkout_sheet.dart';
@@ -116,9 +117,13 @@ class _OrderHistoryCardState extends ConsumerState<_OrderHistoryCard> {
     final isActive = order.status != OrderStatus.delivered && order.status != OrderStatus.cancelled;
     final itemsSummary = order.items.map((i) => '${i.name} ×${i.shownQuantity}').join('، ');
 
+    final d = KDesign.of(context);
     return Container(
+      margin: d.modern ? const EdgeInsets.only(right: KDesign.shadowOffset) : null,
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
+      decoration: d.modern
+          ? d.box()
+          : BoxDecoration(
         color: AppColors.cardBackground,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: Colors.black.withOpacity(0.06)),
