@@ -61,8 +61,11 @@ jobs:
           echo "${{ secrets.LEAN_APP_TOKEN }}" | npx wrangler@latest secret put LEAN_APP_TOKEN --env kababjik
           echo "${{ secrets.LEAN_CLIENT_SECRET }}" | npx wrangler@latest secret put LEAN_CLIENT_SECRET --env kababjik
           echo "${{ secrets.LEAN_WEBHOOK_SECRET }}" | npx wrangler@latest secret put LEAN_WEBHOOK_SECRET --env kababjik
-          echo "${{ secrets.AUTHENTICA_KEY }}" | npx wrangler@latest secret put AUTHENTICA_KEY --env kababjik
           echo '${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON_KABABJIK }}' | npx wrangler@latest secret put FIREBASE_SERVICE_ACCOUNT_JSON --env kababjik
+          # حساب Authentica خاص بكبابجي (رسائله ورصيده منفصلة عن ميلز)
+          if [ -n "${{ secrets.AUTHENTICA_KEY_KABABJIK }}" ]; then
+            echo "${{ secrets.AUTHENTICA_KEY_KABABJIK }}" | npx wrangler@latest secret put AUTHENTICA_KEY --env kababjik
+          fi
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
