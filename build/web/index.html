@@ -85,7 +85,46 @@
       --card: #FFFFFF;
       --text2: #616161;
       --text3: #9E9E9E;
+      --text: #212121;
     }
+
+    /* النمط الحديث (كبابجي): بلا قلوب ولا حلقات ولا دائرة، الشعار كبيراً على الخلفية
+       نفسها، وخط تقدّم رفيع تحته. يُفعَّل بـ data-design="modern" عند بناء المطعم */
+    .modern-bar { display: none; }
+    html[data-design="modern"] .bg-particles,
+    html[data-design="modern"] .ring-outer,
+    html[data-design="modern"] .ring-inner,
+    html[data-design="modern"] #loading p,
+    html[data-design="modern"] .loading-text { display: none; }
+    html[data-design="modern"] .logo-wrap { width: min(64vw, 260px); }
+    html[data-design="modern"] .logo-circle,
+    html[data-design="modern"] .logo-circle.has-logo {
+      inset: 0;
+      border-radius: 28px;
+      background: transparent;
+      box-shadow: none;
+      animation: modernIn 0.6s ease-out both;
+    }
+    html[data-design="modern"] .logo-circle.wide img { padding: 0; }
+    @keyframes modernIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+    html[data-design="modern"] .modern-bar {
+      display: block;
+      width: 96px;
+      height: 3px;
+      margin: 0 auto;
+      border-radius: 3px;
+      overflow: hidden;
+      background: color-mix(in srgb, var(--text) 10%, transparent);
+    }
+    html[data-design="modern"] .modern-bar i {
+      display: block;
+      width: 35%;
+      height: 100%;
+      border-radius: 3px;
+      background: var(--secondary);
+      animation: modernBar 1.2s ease-in-out infinite;
+    }
+    @keyframes modernBar { from { transform: translateX(-110%); } to { transform: translateX(300%); } }
 
     body {
       background-color: var(--bg);
@@ -331,6 +370,7 @@
     </div>
     <p>أشهى المأكولات بين يديك</p>
     <span class="loading-text">جاري التحميل...</span>
+    <div class="modern-bar" aria-hidden="true"><i></i></div>
   </div>
 
   <script>
