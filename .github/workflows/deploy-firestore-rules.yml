@@ -11,7 +11,9 @@ on:
       - "firestore_tests/**"
       - ".github/scripts/deploy-firestore-rules.mjs"
       - ".github/scripts/seed-legal.mjs"
+      - ".github/scripts/bootstrap-tenant.mjs"
       - ".github/workflows/deploy-firestore-rules.yml"
+      - "tenants/*/tenant.json"
 
 concurrency:
   group: deploy-firestore-rules
@@ -21,6 +23,8 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      HAS_KABABJIK: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON_KABABJIK != '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -52,3 +56,15 @@ jobs:
         run: node .github/scripts/seed-legal.mjs
         env:
           FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+
+      # مطعم كبابجي: نفس القواعد على مشروعه، والسياسات باسمه، وتهيئته الأولى
+      - name: Deploy rules, policies and first setup (kababjik)
+        if: env.HAS_KABABJIK == 'true'
+        run: |
+          node .github/scripts/deploy-firestore-rules.mjs
+          node .github/scripts/seed-legal.mjs
+          node .github/scripts/bootstrap-tenant.mjs
+        env:
+          TENANT: kababjik
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON_KABABJIK }}
+          SOURCE_FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}

@@ -11,6 +11,20 @@ FIREBASE_PROJECT_ID = "melz-restaurant"
 # "sandbox" (تجريبي، الحالي) أو "production" بعد التفعيل الفعلي لاحقاً
 LEAN_ENV = "sandbox"
 
+# مطعم كبابجي: نفس الكود بمشروعه وتخزينه. ينشر بـ: npx wrangler deploy --env kababjik
+# (المتغيرات والتخزين لا تُورث بين البيئات في wrangler، فتُعرَّف كاملة هنا)
+[env.kababjik]
+name = "kababjik-lean-payments"
+
+[[env.kababjik.kv_namespaces]]
+binding = "OTP_RATE"
+id = "d9eb3120240442b2ad44e90e340af849"
+
+[env.kababjik.vars]
+FIREBASE_PROJECT_ID = "kababjik"
+LEAN_ENV = "sandbox"
+FIRST_ORDER_NUMBER = "1001"
+
 # LEAN_APP_TOKEN و LEAN_CLIENT_SECRET و LEAN_WEBHOOK_SECRET و
 # FIREBASE_SERVICE_ACCOUNT_JSON و AUTHENTICA_KEY تُضبط كأسرار عبر:
 #   npx wrangler secret put LEAN_APP_TOKEN

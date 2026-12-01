@@ -41,3 +41,13 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      # مطعم كبابجي: نفس حساب Cloudinary بمجلد صور منفصل (راجع [env.kababjik] في wrangler.toml)
+      - name: Deploy worker and secrets (kababjik)
+        run: |
+          npx wrangler@latest deploy --env kababjik
+          echo "${{ secrets.CLOUDINARY_API_KEY }}" | npx wrangler@latest secret put CLOUDINARY_API_KEY --env kababjik
+          echo "${{ secrets.CLOUDINARY_API_SECRET }}" | npx wrangler@latest secret put CLOUDINARY_API_SECRET --env kababjik
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
