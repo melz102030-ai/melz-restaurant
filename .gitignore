@@ -57,8 +57,11 @@ app.*.map.json
 # يُنزَّله المالك بنفسه من Firebase Console بعد تسجيل تطبيق أندرويد
 /android/app/google-services.json
 
-# Claude Code local settings
-.claude/
+# Claude Code local settings — عدا أدوات حوكمة المدفوعات (يجب أن تكون مُتتبَّعة وقابلة للتراجع)
+.claude/*
+!.claude/settings.json
+!.claude/governance.json
+!.claude/hooks/
 
 firestore_tests/node_modules/
 
