@@ -1,0 +1,32 @@
+# بوابة حوكمة مشروع المدفوعات: اختبارات منطق البوابات + فحص التغييرات.
+# قراءة فقط: لا تنشر شيئاً ولا تملك صلاحية كتابة.
+# تصبح إلزامية فقط إذا جعلها المالك "فحصاً مطلوباً" في حماية فرع main.
+name: Payments Governance Gate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    name: بوابة الحوكمة
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: اختبارات منطق البوابات
+        run: node --test tool/governance/gate.test.mjs
+      - name: فحص التغييرات
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: node tool/governance/ci-gate.mjs "$BASE" "$HEAD_SHA"

@@ -1,0 +1,45 @@
+{
+  "permissions": {
+    "deny": [
+      "Edit(docs/payments/PAYMENT_APPROVALS.md)",
+      "Write(docs/payments/PAYMENT_APPROVALS.md)",
+      "Edit(.claude/**)",
+      "Write(.claude/**)",
+      "Edit(tool/governance/**)",
+      "Write(tool/governance/**)",
+      "Edit(.github/workflows/payments-governance.yml)",
+      "Write(.github/workflows/payments-governance.yml)",
+      "Bash(npx wrangler deploy:*)",
+      "Bash(wrangler deploy:*)",
+      "Bash(npx wrangler secret:*)",
+      "Bash(wrangler secret:*)",
+      "Bash(npx wrangler rollback:*)",
+      "Bash(firebase deploy:*)",
+      "Bash(npx firebase deploy:*)",
+      "Bash(npx firebase-tools deploy:*)",
+      "Bash(vercel:*)",
+      "Bash(npx vercel:*)",
+      "Bash(gh workflow run:*)",
+      "Bash(gh secret:*)",
+      "Bash(gh pr merge:*)",
+      "Bash(git push --force:*)",
+      "Bash(git push -f:*)",
+      "Bash(git reset --hard:*)",
+      "Bash(git credential:*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/payment-gate.mjs\"",
+            "timeout": 20
+          }
+        ]
+      }
+    ]
+  }
+}
