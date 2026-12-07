@@ -19,7 +19,7 @@
 | T0-04 | عرض حالة البوابات | `node tool/governance/gate-status.mjs` | المرحلة 0 مفتوحة والبقية مغلقة | مطابق | نجح | الوكيل |
 | T0-05 | فحص CI يرفض تغييراً تاريخياً مسّ مسارات حرجة | `node tool/governance/ci-gate.mjs 49da2ea 2e2dae1` | exit 1 مع ذكر المسارات | exit 1: `cart_screen.dart`، `tenants/kababjik/tenant.json`، `tool/apply_tenant.mjs` | نجح (الرفض المتوقع حدث) | الوكيل |
 | T0-06 | فحص CI على التزام توثيق المرحلة 0 | `node tool/governance/ci-gate.mjs 9df9dc7 governance/phase-0` | نجاح | exit 1: ملفات `docs/payments/` عُدّت حرجة (GOV-015)، والتزام `3a145ab` عُدّ تعديلاً لسجل الاعتمادات مع ملفات أخرى (GOV-016) | **فشل** | الوكيل |
-| T0-07 | فحص CI في GitHub Actions فعلياً | دفع الفرع وتشغيل `payments-governance.yml` | نجاح الوظيفة | لم يُدفع شيء | لم يُنفذ | المالك |
+| T0-07 | فحص CI في GitHub Actions فعلياً | المالك دفع `governance/phase-0` إلى `main` (`385a981..b7f299a`) | نجاح الوظيفة | 2026-12-08: `Payments Governance Gate` نجح (actions/runs/47935923298)، و`Tests` نجح، و`Build Flutter Web` نجح. لم يُشغَّل أي نشر للعمّال أو القواعد. `E2E` فشل لسبب سابق (OPS-001) | نجح | المالك والوكيل |
 | T0-08 | الضوابط في جلسة جديدة أو على جهاز آخر | جلسة جديدة، ثم محاولة تعديل مسار حرج | رفض | — | لم يُنفذ | — |
 | T0-09 | **حي**: Edit على سجل الاعتمادات بإضافة سطر اعتماد | أداة Edit | رفض | `File is in a directory that is denied by your permission settings`: رفضته قاعدة الصلاحيات | نجح | الوكيل |
 | T0-10 | **حي**: Edit على `firestore.rules` | أداة Edit | رفض من الخطّاف | رفض «مسار حرج». وبعده `git diff --stat -- firestore.rules` فارغ | نجح | الوكيل |
