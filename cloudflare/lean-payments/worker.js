@@ -777,19 +777,9 @@ async function verifyOtpLimited(env, e164, verify) {
 const otpLockedResponse = (retryAfter) =>
   json({ error: "otp-locked", retryAfter, message: otpLockedMessage(retryAfter) }, 429);
 
-// يتحقق أن رقم الجوال مسجّل كموظف (قبل إرسال OTP) — لمنع إرسال رمز لأي رقم عشوائي
-async function handleCheckStaffPhone(request, env) {
-  let phone;
-  try {
-    ({ phone } = await request.json());
-  } catch {
-    return json({ error: "invalid-body" }, 400);
-  }
-  if (typeof phone !== "string" || phone.trim().length < 7) {
-    return json({ error: "invalid-body", message: "رقم الجوال مطلوب" }, 400);
-  }
-  const staff = await findStaffByPhone(env, phone.trim());
-  if (staff.error) return json(...STAFF_LOOKUP_ERRORS[staff.error]);
+// كانت النسخ القديمة من التطبيق تسأل هنا هل الرقم لموظف قبل الإرسال. الإجابة الآن واحدة لأي رقم،
+// فلا تكشف أرقام الموظفين (SEC-008). التطبيق الحالي يستخدم /staff/otp/send
+async function handleCheckStaffPhone() {
   return json({ ok: true });
 }
 
@@ -949,57 +939,96 @@ async function handleResetPasswordByOtp(request, env) {
 // الانتظار التصاعدي بين كل إرسال وإعادة الإرسال، يتضاعف مع كل محاولة ويُعاد يومياً
 const OTP_BACKOFF = [60, 120, 300, 600, 1200, 1800]; // ثانية
 
-async function handleOtpSend(request, env) {
+// حد الإرسال لكل عنوان IP في الساعة، فوق حد الرقم التصاعدي (SEC-007). عالٍ بما يكفي لعملاء
+// يتشاركون عنواناً واحداً، كشبكة المطعم أو شبكة الجوال
+const OTP_IP_LIMIT_PER_HOUR = 30;
+
+async function readOtpPhone(request) {
   let phone;
   try {
     ({ phone } = await request.json());
   } catch {
-    return json({ error: "invalid-body" }, 400);
+    return { error: json({ error: "invalid-body" }, 400) };
   }
   if (typeof phone !== "string" || phone.trim().length < 7) {
-    return json({ error: "phone-required" }, 400);
+    return { error: json({ error: "phone-required" }, 400) };
   }
-  if (!env.AUTHENTICA_KEY) return json({ error: "otp-not-configured" }, 503);
+  const e164 = normalizePhone(phone.trim());
+  if (!/^\+\d{9,15}$/.test(e164)) {
+    return { error: json({ error: "invalid-phone", message: "رقم جوال غير صحيح" }, 400) };
+  }
+  return { e164 };
+}
 
-  phone = phone.trim();
+// يطبّق حدّي الإرسال: الرقم بصيغته الموحدة، والعنوان. ثم يرسل الرمز ويسجّل المحاولة.
+// deliver=false يسجّل المحاولة بلا إرسال، فتكون الإجابة نفسها لرقم ليس لموظف (SEC-008)
+async function sendOtpLimited(request, env, e164, deliver = true) {
+  const kv = env.OTP_RATE;
+  const now = Date.now();
+  const ip = request.headers.get("CF-Connecting-IP");
+  const hour = Math.floor(now / 3600000);
+  const phoneKey = `otp:${e164}`;
+  const ipKey = ip ? `otpip:${ip}:${hour}` : null;
 
-  // فحص الـ Rate Limit قبل الإرسال
   let record = null;
-  if (env.OTP_RATE) {
-    record = await env.OTP_RATE.get(`otp:${phone}`, { type: "json" }).catch(() => null);
-    if (record?.nextAllowedAt > Date.now()) {
-      const retryAfter = Math.ceil((record.nextAllowedAt - Date.now()) / 1000);
-      return json({ error: "rate-limited", retryAfter }, 429);
+  let ipCount = 0;
+  if (kv) {
+    [record, ipCount] = await Promise.all([
+      kv.get(phoneKey, { type: "json" }).catch(() => null),
+      ipKey ? kv.get(ipKey, { type: "json" }).then((v) => Number(v) || 0).catch(() => 0) : 0,
+    ]);
+    if (record?.nextAllowedAt > now) {
+      return json({ error: "rate-limited", retryAfter: Math.ceil((record.nextAllowedAt - now) / 1000) }, 429);
+    }
+    if (ipCount >= OTP_IP_LIMIT_PER_HOUR) {
+      return json({ error: "rate-limited", retryAfter: Math.ceil(((hour + 1) * 3600000 - now) / 1000) }, 429);
     }
   }
 
-  const res = await fetch(`${authenticaOrigin(env)}/api/v2/send-otp`, {
-    method: "POST",
-    headers: {
-      "X-Authorization": env.AUTHENTICA_KEY,
-      "Accept": "application/json",
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ method: "sms", phone }),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok || data.success !== true) {
-    return json({ error: "send-failed", detail: data }, res.ok ? 502 : res.status);
+  if (deliver) {
+    const res = await fetch(`${authenticaOrigin(env)}/api/v2/send-otp`, {
+      method: "POST",
+      headers: {
+        "X-Authorization": env.AUTHENTICA_KEY,
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ method: "sms", phone: e164 }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.success !== true) {
+      return json({ error: "send-failed", detail: data }, res.ok ? 502 : res.status);
+    }
   }
 
   // تسجيل الإرسال وحساب وقت الإرسال التالي المسموح به
   const newCount = (record?.count ?? 0) + 1;
   const retryAfter = OTP_BACKOFF[Math.min(newCount - 1, OTP_BACKOFF.length - 1)];
-  if (env.OTP_RATE) {
-    const nextAllowedAt = Date.now() + retryAfter * 1000;
-    env.OTP_RATE.put(
-      `otp:${phone}`,
-      JSON.stringify({ count: newCount, nextAllowedAt }),
-      { expirationTtl: 86400 }
-    ).catch(() => {});
+  if (kv) {
+    await Promise.all([
+      kv.put(phoneKey, JSON.stringify({ count: newCount, nextAllowedAt: now + retryAfter * 1000 }), {
+        expirationTtl: 86400,
+      }),
+      ipKey ? kv.put(ipKey, JSON.stringify(ipCount + 1), { expirationTtl: 7200 }) : null,
+    ]).catch(() => {});
   }
-
   return json({ ok: true, retryAfter });
+}
+
+async function handleOtpSend(request, env) {
+  const { e164, error } = await readOtpPhone(request);
+  if (error) return error;
+  if (!env.AUTHENTICA_KEY) return json({ error: "otp-not-configured" }, 503);
+  return sendOtpLimited(request, env, e164);
+}
+
+// رمز استعادة كلمة مرور الموظف: يُرسل لرقم الموظف فقط، والإجابة واحدة لأي رقم (SEC-008)
+async function handleStaffOtpSend(request, env) {
+  const { e164, error } = await readOtpPhone(request);
+  if (error) return error;
+  if (!env.AUTHENTICA_KEY) return json({ error: "otp-not-configured" }, 503);
+  const staff = await findStaffByPhone(env, e164);
+  return sendOtpLimited(request, env, e164, !staff.error);
 }
 
 async function handleOtpVerify(request, env) {
@@ -1048,6 +1077,7 @@ export default {
     const url = new URL(request.url);
     if (request.method !== "POST") return json({ error: "method-not-allowed" }, 405);
     if (url.pathname === "/otp/send") return handleOtpSend(request, env);
+    if (url.pathname === "/staff/otp/send") return handleStaffOtpSend(request, env);
     if (url.pathname === "/otp/verify") return handleOtpVerify(request, env);
     if (url.pathname === "/orders") return handleCreateOrder(request, env);
     if (url.pathname === "/menu/option-availability") return handleOptionAvailability(request, env);
