@@ -137,7 +137,7 @@ class AdminDeliveryZonesScreen extends ConsumerWidget {
                 Text(
                   settings.hasRestaurantLocation
                       ? '${settings.restaurantLat!.toStringAsFixed(5)}, ${settings.restaurantLng!.toStringAsFixed(5)}'
-                      : 'لم يتم تحديد موقع المطعم بعد — لازم لحساب المسافات',
+                      : 'لم يتم تحديد موقع المطعم بعد، وهو لازم لحساب المسافات',
                   style: TextStyle(
                     color: settings.hasRestaurantLocation
                         ? AppColors.textSecondary
@@ -160,7 +160,7 @@ class AdminDeliveryZonesScreen extends ConsumerWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'الدوائر تمثّل نطاقات المسافة حول المطعم — للعرض فقط',
+                    'الدوائر تمثّل نطاقات المسافة حول المطعم، للعرض فقط',
                     style: TextStyle(color: AppColors.textHint, fontSize: 11),
                   ),
                 ],
@@ -176,7 +176,7 @@ class AdminDeliveryZonesScreen extends ConsumerWidget {
                                   color: AppColors.textPrimary, fontWeight: FontWeight.w600)),
                           const SizedBox(height: 2),
                           Text(
-                            'عند التفعيل: تُحسب رسوم التوصيل حسب النطاق الذي تقع فيه مسافة العميل — بدلاً من الرسم الثابت',
+                            'عند التفعيل: تُحسب رسوم التوصيل حسب النطاق الذي تقع فيه مسافة العميل بدلاً من الرسم الثابت',
                             style: TextStyle(color: AppColors.textHint, fontSize: 11),
                           ),
                         ],
@@ -527,7 +527,7 @@ class _ZoneDialogState extends State<_ZoneDialog> {
       }
       if (mounted) Navigator.pop(context);
     } catch (e) {
-      if (mounted) setState(() => _error = 'تعذّر الحفظ — تحقّق من اتصالك وحاول مرة أخرى');
+      if (mounted) setState(() => _error = 'تعذّر الحفظ، تحقّق من اتصالك وحاول مرة أخرى');
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }

@@ -2157,7 +2157,7 @@ class _MenuErrorState extends StatelessWidget {
           Icon(Icons.wifi_off_rounded, size: 48, color: AppColors.textHint),
           const SizedBox(height: 12),
           Text(
-            'تعذّر تحميل القائمة — تحقّق من اتصالك بالإنترنت',
+            'تعذّر تحميل القائمة، تحقّق من اتصالك بالإنترنت',
             textAlign: TextAlign.center,
             style: TextStyle(color: AppColors.textHint, fontSize: 15),
           ),

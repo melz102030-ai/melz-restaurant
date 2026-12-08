@@ -2092,7 +2092,7 @@ class _ImageBgSectionState extends ConsumerState<_ImageBgSection> {
                 // معاينة تفاعلية
                 Column(
                   children: [
-                    Text('معاينة — اسحب لضبط الموضع',
+                    Text('معاينة، اسحب لضبط الموضع',
                         style: TextStyle(color: AppColors.textHint, fontSize: 10)),
                     const SizedBox(height: 4),
                     GestureDetector(
@@ -2589,7 +2589,7 @@ class _ComboEditDialogState extends ConsumerState<_ComboEditDialog> {
                       child: DropdownButton<String>(
                         value: null,
                         hint: Text(
-                          _linkedItemIds.isEmpty ? '— اختر صنفاً —' : '+ أضف صنفاً آخر',
+                          _linkedItemIds.isEmpty ? 'اختر صنفاً' : '+ أضف صنفاً آخر',
                           style: TextStyle(
                               fontSize: 13, color: AppColors.textHint),
                         ),

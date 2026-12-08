@@ -42,7 +42,7 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('تعذّر تغيير الحالة — تحقّق من اتصالك بالإنترنت'),
+          content: Text('تعذّر تغيير الحالة، تحقّق من اتصالك بالإنترنت'),
           backgroundColor: AppColors.error,
         ));
       }
@@ -238,7 +238,7 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
               error: (e, _) => EmptyState(message: 'خطأ: $e', icon: Icons.error),
               data: (_) => currentOrder == null
                   ? const EmptyState(
-                      message: 'لا يوجد طلب حالي — سيصلك إشعار عند إسناد طلب جديد',
+                      message: 'لا يوجد طلب حالي، سيصلك إشعار عند إسناد طلب جديد',
                       icon: Icons.local_shipping_outlined,
                     )
                   : _CurrentOrderCard(order: currentOrder, broadcastStatus: _broadcastStatus),
@@ -356,7 +356,7 @@ class _CurrentOrderCardState extends ConsumerState<_CurrentOrderCard> {
   void _showNetworkError() {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text('تعذّر تنفيذ العملية — تحقّق من اتصالك وحاول مرة أخرى'),
+      content: Text('تعذّر تنفيذ العملية، تحقّق من اتصالك وحاول مرة أخرى'),
       backgroundColor: AppColors.error,
     ));
   }
@@ -586,7 +586,7 @@ class _CurrentOrderCardState extends ConsumerState<_CurrentOrderCard> {
                 Text(
                   order.paymentMethod == PaymentMethod.cash
                       ? 'يُحصَّل نقداً من العميل'
-                      : 'مدفوع مسبقاً — لا تحصيل',
+                      : 'مدفوع مسبقاً، لا تحصيل',
                   style: TextStyle(
                     color: order.paymentMethod == PaymentMethod.cash
                         ? AppColors.warning
@@ -702,12 +702,12 @@ class _LocationBroadcastBadge extends StatelessWidget {
       LocationBroadcastStatus.permissionDenied => (
           AppColors.error,
           Icons.location_off,
-          'مشاركة الموقع متوقفة — فعّل إذن الموقع من إعدادات المتصفح'
+          'مشاركة الموقع متوقفة، فعّل إذن الموقع من إعدادات المتصفح'
         ),
       LocationBroadcastStatus.serviceDisabled => (
           AppColors.error,
           Icons.location_disabled,
-          'مشاركة الموقع متوقفة — فعّل خدمة الموقع في جهازك'
+          'مشاركة الموقع متوقفة، فعّل خدمة الموقع في جهازك'
         ),
       LocationBroadcastStatus.idle => (AppColors.textHint, Icons.location_searching, 'جارٍ تفعيل مشاركة الموقع...'),
     };
@@ -822,7 +822,7 @@ class _InvitationCardState extends State<_InvitationCard> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('تعذّر إرسال الرد — تحقّق من اتصالك وحاول مرة أخرى'),
+          content: Text('تعذّر إرسال الرد، تحقّق من اتصالك وحاول مرة أخرى'),
           backgroundColor: AppColors.error,
         ));
       }

@@ -1417,7 +1417,7 @@ class _ItemOptionsViewState extends ConsumerState<ItemOptionsView> {
                   backgroundColor: AppColors.purple,
                 ),
                 child: Text(
-                  'أضف للسلة — ${_totalPrice.toStringAsFixed(0)} ${AppStrings.sar}',
+                  'أضف للسلة · ${_totalPrice.toStringAsFixed(0)} ${AppStrings.sar}',
                   style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
                   overflow: TextOverflow.ellipsis,
                 ),

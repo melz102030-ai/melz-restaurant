@@ -203,7 +203,7 @@ class _DeliveryLocationPickerScreenState
           permission == LocationPermission.deniedForever) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('تم رفض إذن الموقع — يمكنك تحديد موقعك يدوياً بتحريك الخريطة'),
+            content: Text('تم رفض إذن الموقع، يمكنك تحديد موقعك يدوياً بتحريك الخريطة'),
             backgroundColor: AppColors.warning,
           ));
         }
@@ -239,7 +239,7 @@ class _DeliveryLocationPickerScreenState
     final combinedAddress = [
       if (_detectedAddress != null && _detectedAddress!.trim().isNotEmpty) _detectedAddress!.trim(),
       if (extra.isNotEmpty) extra,
-    ].join(' — ');
+    ].join('، ');
 
     // يُحفظ كموقع افتراضي للعميل تلقائياً — يُستخدم في طلباته القادمة حتى يغيّره.
     // يُنتظر هنا كي لا يُفقد الخطأ بصمت، لكن فشل الحفظ لا يمنع تأكيد الموقع
@@ -566,7 +566,7 @@ class _DeliveryLocationPickerScreenState
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            'هذا الموقع خارج نطاق التوصيل — اختر موقعاً أقرب للمطعم للمتابعة',
+                            'هذا الموقع خارج نطاق التوصيل، اختر موقعاً أقرب للمطعم للمتابعة',
                             style: TextStyle(color: AppColors.error, fontSize: 12.5),
                           ),
                         ),

@@ -88,7 +88,7 @@ class _WhatsappSupportView extends StatelessWidget {
             Text(
               hasNumber
                   ? 'فريق الدعم الفني جاهز للرد عليك مباشرة عبر واتساب'
-                  : 'لم يُحدَّد رقم واتساب للدعم بعد — تواصل مع المطعم من شاشة أخرى',
+                  : 'لم يُحدَّد رقم واتساب للدعم بعد، تواصل مع المطعم من شاشة أخرى',
               style: TextStyle(color: AppColors.textSecondary),
               textAlign: TextAlign.center,
             ),

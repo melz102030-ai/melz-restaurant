@@ -112,7 +112,7 @@ class _AdminWorkingHoursScreenState extends ConsumerState<AdminWorkingHoursScree
     });
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('تم نسخ الساعات لجميع الأيام — لا تنسَ الحفظ'),
+        content: Text('تم نسخ الساعات لجميع الأيام، لا تنسَ الحفظ'),
         backgroundColor: AppColors.success,
       ));
     }
@@ -168,7 +168,7 @@ class _AdminWorkingHoursScreenState extends ConsumerState<AdminWorkingHoursScree
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'مفتاحان معاً يتحكمان بظهور "مفتوح الآن" للعميل — يجب أن يكون كلاهما'
+                  'مفتاحان معاً يتحكمان بظهور "مفتوح الآن" للعميل، ويجب أن يكون كلاهما'
                   ' مفعّلاً ليقبل التطبيق طلبات جديدة',
                   style: TextStyle(color: AppColors.textHint, fontSize: 12),
                 ),
@@ -184,7 +184,7 @@ class _AdminWorkingHoursScreenState extends ConsumerState<AdminWorkingHoursScree
                         children: [
                           Text('المطعم مفتوح', style: TextStyle(color: AppColors.textPrimary)),
                           Text(
-                              'مفتاح يدوي يطغى على الجدول — أطفئه لإغلاق الطلبات فوراً بغض النظر عن الجدول',
+                              'مفتاح يدوي يطغى على الجدول، أطفئه لإغلاق الطلبات فوراً بغض النظر عن الجدول',
                               style: TextStyle(color: AppColors.textHint, fontSize: 12)),
                         ],
                       ),
@@ -225,7 +225,7 @@ class _AdminWorkingHoursScreenState extends ConsumerState<AdminWorkingHoursScree
           ),
           const SizedBox(height: 16),
           Text(
-            'حدّد شفتاً واحداً أو أكثر لكل يوم (مثال: شفت ظهر + شفت مساء) — يوم بلا شفتات يُعتبر عطلة',
+            'حدّد شفتاً واحداً أو أكثر لكل يوم (مثال: شفت ظهر + شفت مساء)، واليوم بلا شفتات يُعتبر عطلة',
             style: TextStyle(color: AppColors.textHint, fontSize: 12),
           ),
           const SizedBox(height: 12),

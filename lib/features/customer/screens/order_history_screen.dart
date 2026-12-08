@@ -98,7 +98,7 @@ class _OrderHistoryCardState extends ConsumerState<_OrderHistoryCard> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(skippedNames.isEmpty
             ? 'تمت إضافة أصناف الطلب إلى السلة'
-            : 'تمت إضافة $added صنفاً — لم يعد متوفراً: ${skippedNames.join('، ')}'),
+            : 'تمت إضافة $added صنفاً، ولم يعد متوفراً: ${skippedNames.join('، ')}'),
         backgroundColor: AppColors.success,
         duration: skippedNames.isEmpty
             ? const Duration(seconds: 4)

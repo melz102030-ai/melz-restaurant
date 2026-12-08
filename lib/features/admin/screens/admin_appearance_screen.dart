@@ -110,7 +110,7 @@ class _AdminAppearanceScreenState extends ConsumerState<AdminAppearanceScreen> {
     }
   }
 
-  // يفضَّل صور PNG شفافة الخلفية — الصورة نفسها هي شكل العنصر في اللعبة
+  // يفضَّل صور PNG شفافة الخلفية، فالصورة نفسها هي شكل العنصر في اللعبة
   // بلا خلفية دائرية مفروضة من الكود، عكس الشعار/الغلاف
   Future<void> _saveGameImages() async {
     setState(() => _isSavingGameImages = true);
@@ -170,7 +170,7 @@ class _AdminAppearanceScreenState extends ConsumerState<AdminAppearanceScreen> {
       if (mounted) {
         setState(() => _draft = null);
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('تم حفظ المظهر — التطبيق يستخدمه الآن في كل الشاشات'),
+          content: Text('تم حفظ المظهر، والتطبيق يستخدمه الآن في كل الشاشات'),
           backgroundColor: AppColors.success,
         ));
       }
@@ -188,7 +188,7 @@ class _AdminAppearanceScreenState extends ConsumerState<AdminAppearanceScreen> {
       if (mounted) {
         setState(() => _draft = null);
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('تم تعيين هذا المظهر كإفتراضي — حل محل الإفتراضي السابق'),
+          content: Text('تم تعيين هذا المظهر كإفتراضي بدلاً من الإفتراضي السابق'),
           backgroundColor: AppColors.success,
         ));
       }
@@ -437,7 +437,7 @@ class _AdminAppearanceScreenState extends ConsumerState<AdminAppearanceScreen> {
           _SectionTitle('أيقونات لعبة "احمِ القلب" (اللعب أثناء الانتظار)'),
           const SizedBox(height: 4),
           Text(
-            'يُفضَّل صور PNG شفافة الخلفية — الصورة نفسها تصبح شكل العنصر كاملاً في اللعبة بلا خلفية دائرية إضافية',
+            'يُفضَّل صور PNG شفافة الخلفية، فالصورة نفسها تصبح شكل العنصر كاملاً في اللعبة بلا خلفية دائرية إضافية',
             style: TextStyle(color: AppColors.textHint, fontSize: 11),
           ),
           const SizedBox(height: 10),

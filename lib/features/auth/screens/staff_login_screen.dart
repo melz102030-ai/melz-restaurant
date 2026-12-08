@@ -296,7 +296,7 @@ class _ForgotPasswordSheetState extends State<_ForgotPasswordSheet> {
       if (!mounted) return;
       Navigator.pop(context);
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('تم تعيين كلمة المرور الجديدة — سجّل دخولك الآن'),
+        content: Text('تم تعيين كلمة المرور الجديدة، سجّل دخولك الآن'),
         backgroundColor: Colors.green,
       ));
     } catch (e) {

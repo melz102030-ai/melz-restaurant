@@ -247,7 +247,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
 
             _SectionTitle(title: 'طريقة الدفع', icon: Icons.payments_outlined),
             Text(
-              'المتاح للعميل حالياً: النقد والتحويل البنكي اليدوي — تحكّم متى وأين'
+              'المتاح للعميل حالياً: النقد والتحويل البنكي اليدوي. تحكّم متى وأين'
               ' يُسمح بالنقد أدناه، واملأ بيانات الحساب البنكي تحت ليظهر للعميل.',
               style: TextStyle(color: AppColors.textHint, fontSize: 12.5),
             ),

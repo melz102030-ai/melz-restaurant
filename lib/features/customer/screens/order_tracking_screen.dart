@@ -1025,7 +1025,7 @@ class _DeliveredThankYouCard extends StatelessWidget {
           if (reviewUrl != null && reviewUrl!.isNotEmpty) ...[
             const SizedBox(height: 6),
             Text(
-              'يسعدنا لو شاركتنا رأيك — تقييمك يعني لنا الكثير ويساعد الآخرين',
+              'يسعدنا لو شاركتنا رأيك، فتقييمك يعني لنا الكثير ويساعد الآخرين',
               style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
               textAlign: TextAlign.center,
             ),

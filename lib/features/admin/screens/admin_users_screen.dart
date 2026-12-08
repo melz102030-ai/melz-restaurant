@@ -518,7 +518,7 @@ class _UserTile extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'هذا يمنح "${user.name}" وصولاً كاملاً لكل بيانات المطعم وإعداداته —'
+                  'هذا يمنح "${user.name}" وصولاً كاملاً لكل بيانات المطعم وإعداداته.'
                   ' للتأكيد، اكتب اسمه بالضبط:',
                 ),
                 const SizedBox(height: 12),
