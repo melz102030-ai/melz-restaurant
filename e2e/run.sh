@@ -1,12 +1,25 @@
 #!/usr/bin/env bash
-# يعمل داخل emulators:exec: يشغّل خادم الطلبات والموقع، ثم الرحلة. كله محلي.
+# يعمل داخل emulators:exec: يشغّل خادم الطلبات وخدمة الرسائل الوهمية والموقع، ثم الرحلة.
+# كله محلي: لا رسائل حقيقية، ولا مفاتيح حقيقية، ولا اتصال بقاعدة البيانات الحية.
 set -u
 
+# مجلد الموقع المبني (يُغيَّر في التشغيل المحلي فقط)
+WEB_DIR="${WEB_DIR:-build/web}"
+# مفتاح وهمي يُولَّد الآن لتوقيع توكن دخول العميل، ولا يُحفظ
+SA_JSON="$(node e2e/test-service-account.mjs)"
+# تخزين الخادم المحلي (حد إرسال الرموز وغيره) يبدأ فارغاً في كل تشغيل
+rm -rf "$RUNNER_TEMP/worker-state"
+
+node e2e/fake-authentica.mjs 8788 &
 (cd cloudflare/lean-payments && npx --yes wrangler@latest dev --port 8787 --ip 127.0.0.1 \
   --var FIREBASE_PROJECT_ID:demo-melz \
   --var FIRESTORE_EMULATOR_ORIGIN:http://127.0.0.1:8080 \
+  --var AUTHENTICA_ORIGIN:http://127.0.0.1:8788 \
+  --var AUTHENTICA_KEY:e2e \
+  --var "FIREBASE_SERVICE_ACCOUNT_JSON:$SA_JSON" \
+  --persist-to "$RUNNER_TEMP/worker-state" \
   > "$RUNNER_TEMP/worker.log" 2>&1) &
-node e2e/serve.mjs build/web 5000 &
+node e2e/serve.mjs "$WEB_DIR" 5000 &
 
 for _ in $(seq 1 90); do
   if curl -s -o /dev/null http://127.0.0.1:8787/ && curl -s -o /dev/null http://127.0.0.1:5000/; then

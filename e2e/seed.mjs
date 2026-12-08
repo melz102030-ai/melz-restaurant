@@ -5,6 +5,9 @@ const AUTH = "http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1";
 
 export const KITCHEN = { phone: "0500000001", password: "kitchen-pass" };
 export const ADMIN = { phone: "0500000002", password: "admin-pass" };
+// الرمز الوحيد الذي تقبله خدمة الرسائل الوهمية (fake-authentica.mjs). أرقامه متطابقة لأن
+// خانات الرمز من اليمين لليسار، فلا يتأثر بترتيب إدخالها
+export const E2E_OTP = "1111";
 
 function toFs(value) {
   if (value === null) return { nullValue: null };
