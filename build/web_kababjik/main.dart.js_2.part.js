@@ -1,7 +1,7 @@
 ((a,b)=>{a[b]=a[b]||{}})(self,"$__dart_deferred_initializers__")
 $__dart_deferred_initializers__.current=function(a,b,c,$){var J,A,C,D={
-bPS(d,e,f,g){return new D.D3(f,d,g,e)},
-bYa(d){return new D.acG(d,null)},
+bPQ(d,e,f,g){return new D.D3(f,d,g,e)},
+bY8(d){return new D.acG(d,null)},
 D3:function D3(d,e,f,g){var _=this
 _.b=d
 _.c=e
@@ -9,7 +9,7 @@ _.d=f
 _.e=g},
 acG:function acG(d,e){this.c=d
 this.a=e},
-aS3:function aS3(d,e){this.a=d
+aS2:function aS2(d,e){this.a=d
 this.b=e}},B,E,F
 J=c[1]
 A=c[0]
@@ -20,10 +20,10 @@ E=c[17]
 F=c[27]
 D.D3.prototype={}
 D.acG.prototype={
-E(d){var x=null,w=E.y5(d,F.jd),v=w==null?x:w.a
-return new E.IS(new A.dR(C.bq,x,C.be,C.z,J.rr(new D.aS3(this,v==null?A.a6(A.a0("`MapCamera.of()` should not be called outside a `FlutterMap` and its descendants")):v).$1(this.c)),x),x)}}
+E(d){var x=null,w=E.y4(d,F.jd),v=w==null?x:w.a
+return new E.IS(new A.dR(C.bq,x,C.be,C.z,J.rr(new D.aS2(this,v==null?A.a6(A.a0("`MapCamera.of()` should not be called outside a `FlutterMap` and its descendants")):v).$1(this.c)),x),x)}}
 var z=a.updateTypes(["x<lq>(n<D3>)"])
-D.aS3.prototype={
+D.aS2.prototype={
 $1(d){return new A.hE(this.alh(d),y.l)},
 alh(d){var x=this
 return function(){var w=d
@@ -38,7 +38,7 @@ i=l.e
 h=0.5*i
 g=k-j
 f=i-h
-e=o.u7(l.b,n)
+e=o.u8(l.b,n)
 a0=r.x
 if(a0==null)a0=r.x=r.b3A(n)
 a1=e.a
@@ -61,7 +61,7 @@ case 1:return a6.c=t.at(-1),3}}}},
 $S:z+0};(function inheritance(){var x=a.inherit
 x(D.D3,A.A)
 x(D.acG,A.Y)
-x(D.aS3,A.hH)})()
+x(D.aS2,A.hH)})()
 A.nl(b.typeUniverse,JSON.parse('{"acG":{"Y":[],"d":[]}}'))
 var y={n:A.a9("cc<D>"),l:A.a9("hE<lq>"),b:A.a9("D")};(function constants(){B.z_=new A.ai(61870,"MaterialIcons",null,!1)
 B.a58=new A.I(1,1,0.9529411764705882,0.8784313725490196,C.m)
@@ -75,4 +75,4 @@ B.a65=new A.I(1,0.9372549019607843,0.4235294117647059,0,C.m)
 B.a4W=new A.I(1,0.9019607843137255,0.3176470588235294,0,C.m)
 B.arI=new A.cO([50,B.a58,100,B.a5V,200,B.a6r,300,B.a4I,400,B.a5o,500,C.b0,600,B.a66,700,B.a5g,800,B.a65,900,B.a4W],A.a9("cO<l,I>"))
 B.Ab=new A.tf(B.arI,1,1,0.596078431372549,0,C.m)})()};
-(a=>{a["ONx4qg3QZ6hcYS9RK9gQr0AiFog="]=a.current})($__dart_deferred_initializers__);
+(a=>{a["HXEqj10MgZizQB+fhHvpE78WKx8="]=a.current})($__dart_deferred_initializers__);
