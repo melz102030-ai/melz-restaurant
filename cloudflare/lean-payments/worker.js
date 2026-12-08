@@ -25,6 +25,7 @@
 
 import { priceOrder, removeUnavailableItems, setOptionAvailability, OrderRejected, customerContact } from "./pricing.js";
 import { canDeleteUser, canReclaimStaffAccount, canResetStaffPassword } from "./staff.js";
+import { checkOtpLock, recordOtpResult, otpLockedMessage } from "./otp-guard.js";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -989,6 +990,19 @@ async function verifyOtpServerSide(env, e164, otp) {
   return data.status === true;
 }
 
+// كل تحقق من رمز يمر من هنا: يرفض الرقم المقفول دون سؤال Authentica، ويعدّ الأخطاء (SEC-001).
+// verify تُرجع true أو false. النتيجة: { ok } أو { locked, retryAfter }
+async function verifyOtpLimited(env, e164, verify) {
+  const lock = await checkOtpLock(env.OTP_RATE, e164);
+  if (lock.locked) return { locked: true, retryAfter: lock.retryAfter };
+  const ok = await verify();
+  const retryAfter = await recordOtpResult(env.OTP_RATE, e164, ok, lock.record);
+  return retryAfter ? { ok, locked: true, retryAfter } : { ok };
+}
+
+const otpLockedResponse = (retryAfter) =>
+  json({ error: "otp-locked", retryAfter, message: otpLockedMessage(retryAfter) }, 429);
+
 // يتحقق أن رقم الجوال مسجّل كموظف (قبل إرسال OTP) — لمنع إرسال رمز لأي رقم عشوائي
 async function handleCheckStaffPhone(request, env) {
   let phone;
@@ -1027,7 +1041,9 @@ async function handleCustomerLoginOtp(request, env) {
   if (!/^\+\d{9,15}$/.test(e164)) {
     return json({ error: "invalid-phone", message: "رقم جوال غير صحيح" }, 400);
   }
-  if (!(await verifyOtpServerSide(env, e164, otp))) {
+  const check = await verifyOtpLimited(env, e164, () => verifyOtpServerSide(env, e164, otp));
+  if (!check.ok) {
+    if (check.locked) return otpLockedResponse(check.retryAfter);
     return json({ error: "otp-invalid", message: "رمز التحقق غير صحيح" }, 401);
   }
 
@@ -1129,7 +1145,10 @@ async function handleResetPasswordByOtp(request, env) {
 
   phone = phone.trim();
 
-  if (!(await verifyOtpServerSide(env, normalizePhone(phone), otp))) {
+  const e164 = normalizePhone(phone);
+  const check = await verifyOtpLimited(env, e164, () => verifyOtpServerSide(env, e164, otp));
+  if (!check.ok) {
+    if (check.locked) return otpLockedResponse(check.retryAfter);
     return json({ error: "otp-invalid", message: "رمز التحقق غير صحيح" }, 401);
   }
 
@@ -1221,18 +1240,30 @@ async function handleOtpVerify(request, env) {
   }
   if (!env.AUTHENTICA_KEY) return json({ error: "otp-not-configured" }, 503);
 
-  const res = await fetch("https://api.authentica.sa/api/v2/verify-otp", {
-    method: "POST",
-    headers: {
-      "X-Authorization": env.AUTHENTICA_KEY,
-      "Accept": "application/json",
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ phone: phone.trim(), otp: otp.trim() }),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (res.status === 401) return json({ error: "otp-service-auth-failed" }, 503);
-  return json({ verified: data.status === true });
+  // رفض Authentica لمفتاحنا ليس خطأ من المستخدم، فلا يُعدّ عليه
+  const serviceAuthFailed = new Error("otp-service-auth-failed");
+  let check;
+  try {
+    check = await verifyOtpLimited(env, normalizePhone(phone.trim()), async () => {
+      const res = await fetch("https://api.authentica.sa/api/v2/verify-otp", {
+        method: "POST",
+        headers: {
+          "X-Authorization": env.AUTHENTICA_KEY,
+          "Accept": "application/json",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ phone: phone.trim(), otp: otp.trim() }),
+      });
+      if (res.status === 401) throw serviceAuthFailed;
+      const data = await res.json().catch(() => ({}));
+      return data.status === true;
+    });
+  } catch (e) {
+    if (e === serviceAuthFailed) return json({ error: "otp-service-auth-failed" }, 503);
+    throw e;
+  }
+  if (check.locked && !check.ok) return otpLockedResponse(check.retryAfter);
+  return json({ verified: check.ok === true });
 }
 
 // فحص تشخيصي بلا حاجة لعميل حقيقي أو طلب فعلي — يختبر فقط أن أسرار لين

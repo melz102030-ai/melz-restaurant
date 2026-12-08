@@ -55,6 +55,10 @@ class AuthenticaService {
     );
     if (res.statusCode >= 500) throw Exception('خطأ في الاتصال بخدمة التحقق');
     final data = jsonDecode(res.body) as Map<String, dynamic>;
+    // الرقم مقفول مؤقتاً بعد محاولات خاطئة كثيرة: رسالة الخادم بدل "الرمز غير صحيح"
+    if (res.statusCode == 429) {
+      throw Exception(data['message'] as String? ?? 'محاولات خاطئة كثيرة، حاول لاحقاً');
+    }
     return data['verified'] == true;
   }
 }
