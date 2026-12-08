@@ -26,6 +26,7 @@ if (window.__E2E__) {
 // ─── حالة عامة ───────────────────────────────────────────────────────────────
 var state = {
   orders: [],
+  canManageOrders: false, // مدير بصلاحية الطلبات: يلغي، ويحدد الناقص في الطلب المدفوع
   settings: { restaurantName: 'Meals', estimatedPrepTime: 30 },
   isOffline: false,
   knownPendingIds: null, // null = لم يُحمَّل بعد (لا تنبيه عند أول تحميل)
@@ -254,11 +255,16 @@ auth.onAuthStateChanged(function (user) {
     return;
   }
   db.collection('users').doc(user.uid).get().then(function (doc) {
-    var role = doc.exists ? doc.data().role : null;
+    var data = doc.exists ? doc.data() : {};
+    var role = data.role || null;
     if (role !== 'kitchen' && role !== 'admin') {
       auth.signOut();
       return;
     }
+    // الإلغاء، والأصناف الناقصة في الطلب المدفوع: للمدير بصلاحية الطلبات وحده (القواعد تفرضه)
+    var perms = data.permissions || {};
+    state.canManageOrders = role === 'admin' &&
+      (data.systemRole === 'assistantAdmin' || Object.keys(perms).length === 0 || perms.orders === true);
     $('#loginView').style.display = 'none';
     $('#appView').style.display = 'block';
     if (role === 'admin') {
@@ -785,6 +791,10 @@ function buildOrderCard(order, index) {
 
   if (!isTerminal) {
     var unavailBtn = actionBtn('غير متوفر', 'ghost', function () {
+      if (isPaidOnline(order) && !state.canManageOrders) {
+        openNoticeModal('أصناف غير متوفرة', 'الطلب مدفوع. تواصل مع المدير ليحدد الأصناف غير المتوفرة.');
+        return;
+      }
       openUnavailableItemsModal(order);
     });
     unavailBtn.style.color = 'var(--error)';
@@ -864,6 +874,10 @@ function buildOrderCard(order, index) {
   }
   if (order.status !== 'ready' && order.status !== 'outForDelivery' && !isTerminal) {
     actionsRow.appendChild(actionBtn('إلغاء', 'danger', function (btnEl) {
+      if (!state.canManageOrders) {
+        openNoticeModal('إلغاء الطلب', 'الإلغاء من الإدارة فقط. تواصل مع المدير.');
+        return;
+      }
       var cancelText = 'هل تريد إلغاء طلب "' + order.customerName + '"؟ لا يمكن التراجع عن هذا.';
       if (isPaidOnline(order)) {
         cancelText = 'هذا الطلب ' + paidLabel(order) + ' (' + order.total.toFixed(2) + ' ر.س). بعد إلغائه يجب استرجاع المبلغ للعميل من لوحة ميسر.';
@@ -1036,6 +1050,14 @@ function openAssignDriverModal(order) {
 }
 
 // ─── مودال تأكيد عام ──────────────────────────────────────────────────────────
+function openNoticeModal(title, text) {
+  var body = el('div', { class: 'modal-body' }, [el('div', { class: 'confirm-text' }, [text])]);
+  var actions = el('div', { class: 'modal-actions' }, [
+    el('button', { class: 'btn-ghost', style: 'background:var(--purple);color:#fff', onclick: closeModal }, ['حسناً']),
+  ]);
+  openModal(title, body, [actions]);
+}
+
 function openConfirmModal(title, text, confirmLabel, onConfirm, danger) {
   var body = el('div', { class: 'modal-body' }, [el('div', { class: 'confirm-text' }, [text])]);
   var actions = el('div', { class: 'modal-actions' }, [
