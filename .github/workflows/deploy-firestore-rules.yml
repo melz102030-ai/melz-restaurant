@@ -22,6 +22,8 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    # النشر للإنتاج ينتظر موافقة المالك في GitHub (GOV-002)
+    environment: Production
     timeout-minutes: 10
     env:
       HAS_KABABJIK: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON_KABABJIK != '' }}
