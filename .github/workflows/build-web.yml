@@ -87,21 +87,27 @@ jobs:
         env:
           GOOGLE_APPLICATION_CREDENTIALS: /tmp/firebase-sa.json
 
+      # مخرجات البناء تُحفظ في فرع web-build، لا في main: main محمي بقاعدة main-protect
+      # (لا يدخله شيء إلا بطلب دمج يوافق عليه المالك، D-018)، فكان دفع البناء إليه يُرفض.
+      # Vercel ينشر من web-build. محتوى الفرع = آخر main + مخرجات البناء، والالتزامات
+      # تتراكم فوق بعضها (بلا دفع قسري).
       - name: Commit and push build
         run: |
           git config user.email "melz102030@gmail.com"
           git config user.name "melz-bot"
-          # احتفظ بمخرجات البناء الجديدة (كل المطاعم) جانباً قبل أي مزامنة مع origin
+          # احتفظ بمخرجات البناء الجديدة (كل المطاعم) جانباً
           rm -rf /tmp/web-build-output && mkdir -p /tmp/web-build-output
           for d in build/web build/web_*; do [ -d "$d" ] && cp -r "$d" /tmp/web-build-output/; done
-          # زامن مع آخر حالة لـ origin/main بدل محاولة دمج ملفات JS المولَّدة
-          # نصياً — الدمج النصي على ملفات مثل main.dart.js يُفضي إلى
-          # تعارضات حقيقية غير قابلة للحل تلياً لأن كل بناءَين مستقلَّين
-          # ينتجان محتوى مختلفاً كلياً حتى لو كان مصدرهما متطابقاً
-          git fetch origin main
-          git reset --hard origin/main
-          # استعد مخرجات البناء فوق الحالة المزامَنة
-          restore_builds() {
+          sync_branch() {
+            git fetch origin main
+            rm -rf build/web build/web_*
+            if git fetch --depth 1 origin web-build 2>/dev/null; then
+              git checkout -q -f -B web-build FETCH_HEAD
+            else
+              git checkout -q -f -B web-build origin/main
+            fi
+            # شجرة الفرع تصبح شجرة main الحالية تماماً، ثم تُضاف فوقها مخرجات البناء
+            git read-tree -u --reset origin/main
             for d in /tmp/web-build-output/*; do
               name=$(basename "$d")
               rm -rf "build/$name"
@@ -109,16 +115,13 @@ jobs:
               cp -r "$d" "build/$name"
               git add "build/$name" -f
             done
+            git diff --cached --quiet || git commit -q -m "build: update web from ${GITHUB_SHA::7} [skip ci]"
           }
-          restore_builds
-          git diff --staged --quiet && echo "No changes" && exit 0
-          git commit -m "build: update web [skip ci]"
           for i in 1 2 3 4 5; do
-            if git push; then break; fi
+            sync_branch
+            if git push origin web-build; then echo "pushed web-build"; exit 0; fi
             echo "Push rejected, retrying ($i)..."
-            git fetch origin main
-            git reset --hard origin/main
-            restore_builds
-            git commit -m "build: update web [skip ci]"
             sleep 3
           done
+          echo "::error::could not push build output to web-build"
+          exit 1
