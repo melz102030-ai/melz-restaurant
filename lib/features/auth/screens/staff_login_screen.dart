@@ -297,7 +297,21 @@ class _ForgotPasswordSheetState extends State<_ForgotPasswordSheet> {
         backgroundColor: Colors.green,
       ));
     } catch (e) {
-      if (mounted) setState(() { _error = e.toString().replaceAll('Exception: ', ''); _isBusy = false; });
+      final message = e.toString().replaceAll('Exception: ', '');
+      // الرمز يُتحقق منه في الخادم عند الحفظ: إن رُفض أو قُفل الرقم نعود لخطوة الرمز
+      final codeRejected = message.contains('رمز التحقق') || message.contains('محاولات');
+      if (mounted) {
+        setState(() {
+          _error = message;
+          _isBusy = false;
+          if (codeRejected) {
+            _step = 0;
+            _verifiedOtp = null;
+            _passCtrl.clear();
+            _pass2Ctrl.clear();
+          }
+        });
+      }
     }
   }
 
@@ -330,7 +344,7 @@ class _ForgotPasswordSheetState extends State<_ForgotPasswordSheet> {
             Text(
               _step == 0
                   ? 'أدخل رقم جوالك المسجّل لاستلام رمز التحقق'
-                  : 'تم التحقق — اختر كلمة مرور جديدة',
+                  : 'اختر كلمة مرور جديدة',
               style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
             ),
             const SizedBox(height: 20),
