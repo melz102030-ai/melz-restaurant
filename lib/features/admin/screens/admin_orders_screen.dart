@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:intl/intl.dart';
@@ -356,11 +357,31 @@ class _OnlinePaymentRow extends StatelessWidget {
             Text(label, style: TextStyle(color: color, fontWeight: FontWeight.w600, fontSize: 13)),
           ],
         ),
+        // آخر جزء من رقم الدفعة هو "رقم المرجع" في قائمة مدفوعات ميسر
         if (order.paymentId != null)
           Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: SelectableText(order.paymentId!,
-                style: TextStyle(color: AppColors.textHint, fontSize: 11.5)),
+            padding: const EdgeInsets.only(top: 2),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('مرجع ميسر: ',
+                    style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
+                SelectableText(order.paymentId!.split('-').last,
+                    style: TextStyle(
+                        color: AppColors.textPrimary, fontWeight: FontWeight.w700, fontSize: 13)),
+                IconButton(
+                  tooltip: 'نسخ',
+                  visualDensity: VisualDensity.compact,
+                  iconSize: 16,
+                  icon: Icon(Icons.copy_rounded, color: AppColors.textSecondary),
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: order.paymentId!.split('-').last));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('نُسخ مرجع ميسر')));
+                  },
+                ),
+              ],
+            ),
           ),
         if (refundDue)
           Padding(

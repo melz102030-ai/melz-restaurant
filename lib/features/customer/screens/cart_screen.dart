@@ -380,6 +380,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
           amountHalalas: checkout.amountHalalas,
           method: _paymentMethod,
           project: checkout.project,
+          customerPhone: user.phone,
         );
         return;
       }

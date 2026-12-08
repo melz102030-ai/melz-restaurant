@@ -31,6 +31,7 @@ abstract class OnlinePayment {
     required int amountHalalas,
     required PaymentMethod method,
     required String project,
+    required String customerPhone,
   }) {
     final payload = jsonEncode({
       'checkoutId': checkoutId,
@@ -39,6 +40,8 @@ abstract class OnlinePayment {
       'project': project,
       'key': Tenant.moyasarPublishableKey,
       'label': Tenant.brandName,
+      // وصف الدفعة في لوحة ميسر، ليُعرف العميل عند الاسترجاع
+      'phone': customerPhone,
     });
     js.context['sessionStorage'].callMethod('setItem', [_storageKey, payload]);
     js.context['location']['href'] = '/pay.html';

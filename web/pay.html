@@ -99,7 +99,8 @@
         fixed_width: false,
         amount: p.amount,
         currency: "SAR",
-        description: label + " " + p.checkoutId,
+        // رقم جوال العميل يظهر في قائمة مدفوعات ميسر، فيُعرف عند الاسترجاع
+        description: label + " · " + (/^\+?\d{9,15}$/.test(p.phone || "") ? p.phone : p.checkoutId),
         publishable_api_key: p.key,
         callback_url: location.origin + "/pay.html?checkout=" + p.checkoutId,
         methods: [p.method === "applePay" ? "applepay" : "creditcard"],
