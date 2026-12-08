@@ -253,6 +253,51 @@ test("الطلبات: حالة الدفع لا يكتبها المطبخ ولا 
   await assertSucceeds(pay(staff("admin1"), "refunded"));
 });
 
+test("الدفع الإلكتروني (مدى، Apple Pay): لا تسليم قبل تأكيد ميسر، ولا أحد يكتب حقول الدفع (المرحلة 2)", async () => {
+  for (const method of ["mada", "applePay"]) {
+    // بانتظار التأكيد: التحضير مسموح، والخروج للتوصيل والتسليم ممنوعان على الجميع
+    await seed((d) => setDoc(doc(d, "orders/o1"), order({
+      status: "ready", driverId: "driver1", paymentMethod: method, paymentStatus: "pending",
+    })));
+    await assertFails(updateDoc(doc(staff("kitchen1"), "orders/o1"), { status: "delivered", updatedAt: new Date() }));
+    await assertFails(updateDoc(doc(staff("admin1"), "orders/o1"), { status: "outForDelivery", updatedAt: new Date() }));
+    await assertFails(updateDoc(doc(staff("driver1"), "orders/o1"), { status: "outForDelivery", updatedAt: new Date() }));
+    await seed((d) => setDoc(doc(d, "orders/o1"), order({ status: "pending", paymentMethod: method, paymentStatus: "pending" })));
+    await assertSucceeds(updateDoc(doc(staff("kitchen1"), "orders/o1"), { status: "preparing", updatedAt: new Date() }));
+
+    // حقول الدفع للخادم وحده، حتى للمدير
+    for (const field of ["paymentStatus", "paymentId", "paidAt", "paidAmount", "paymentConfirmedBy", "paymentIssue", "checkoutId", "refundedAt"]) {
+      await assertFails(updateDoc(doc(staff("admin1"), "orders/o1"), { [field]: "x" }));
+      await assertFails(updateDoc(doc(staff("ordersAdmin"), "orders/o1"), { [field]: "x" }));
+    }
+
+    // المؤكَّد دفعه يُسلَّم عادياً
+    await seed((d) => setDoc(doc(d, "orders/o1"), order({ status: "ready", paymentMethod: method, paymentStatus: "paid" })));
+    await assertSucceeds(updateDoc(doc(staff("kitchen1"), "orders/o1"), { status: "delivered", updatedAt: new Date() }));
+
+    // العميل لا يلغي طلبه المدفوع إلكترونياً بنفسه (الاسترداد عبر المطعم)
+    await seed((d) => setDoc(doc(d, "orders/o1"), order({ status: "pending", paymentMethod: method, paymentStatus: "paid" })));
+    await assertFails(updateDoc(doc(guest("guest1"), "orders/o1"), { status: "cancelled", updatedAt: new Date() }));
+  }
+
+  // الطلب النقدي لم يتأثر: يُسلَّم بلا دفع مسبق، ويلغيه العميل وهو بالانتظار
+  await seed((d) => setDoc(doc(d, "orders/o1"), order({ status: "ready", paymentMethod: "cash", paymentStatus: "pending" })));
+  await assertSucceeds(updateDoc(doc(staff("kitchen1"), "orders/o1"), { status: "delivered", updatedAt: new Date() }));
+  await seed((d) => setDoc(doc(d, "orders/o1"), order({ status: "pending", paymentMethod: "cash" })));
+  await assertSucceeds(updateDoc(doc(guest("guest1"), "orders/o1"), { status: "cancelled", updatedAt: new Date() }));
+
+  // جلسات الدفع وسجل الإشعارات: لا يصل إليها أي متصفح
+  await seed(async (d) => {
+    await setDoc(doc(d, "checkouts/c1"), { customerId: "guest1", amountHalalas: 1000 });
+    await setDoc(doc(d, "payment_events/e1"), { type: "payment_paid" });
+  });
+  for (const db of [guest("guest1"), staff("admin1"), staff("kitchen1")]) {
+    await assertFails(getDoc(doc(db, "checkouts/c1")));
+    await assertFails(getDoc(doc(db, "payment_events/e1")));
+    await assertFails(setDoc(doc(db, "checkouts/c2"), { customerId: "guest1" }));
+  }
+});
+
 test("القائمة: الجميع يقرأ، والمطبخ يغيّر توفر الصنف فقط", async () => {
   await assertSucceeds(getDoc(doc(env.unauthenticatedContext().firestore(), "menu_items/m1")));
   await assertFails(updateDoc(doc(guest("guest1"), "menu_items/m1"), { price: 1 }));
