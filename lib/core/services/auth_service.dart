@@ -102,21 +102,39 @@ class AuthService {
     await prefs.clear();
   }
 
-  // إعادة تعيين كلمة مرور موظف بعد التحقق من رمز OTP على جهة الخادم
+  // استعادة كلمة مرور الموظف، الخطوة 1: الخادم يتحقق من الرمز ويعيد تصريحاً لمرة واحدة
+  // (10 دقائق). null = الرمز خاطئ. يرمي برسالة الخادم عند قفل الرقم أو أي خطأ آخر
+  static Future<String?> verifyResetOtp(String phone, String otp) async {
+    final res = await http.post(
+      Uri.parse('$kWorkerUrl/staff/verify-reset-otp'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'phone': phone, 'otp': otp}),
+    );
+    final data = jsonDecode(res.body) as Map<String, dynamic>;
+    if (res.statusCode == 401) return null;
+    if (res.statusCode != 200 || data['resetToken'] is! String) {
+      throw Exception(data['message'] ?? 'تعذّر التحقق من الرمز، حاول مجدداً');
+    }
+    return data['resetToken'] as String;
+  }
+
+  // الخطوة 2: تعيين كلمة المرور بالتصريح
   static Future<void> resetPasswordByOtp({
     required String phone,
-    required String otp,
+    required String resetToken,
     required String newPassword,
   }) async {
     final res = await http.post(
       Uri.parse('$kWorkerUrl/staff/reset-password-otp'),
       headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'phone': phone, 'otp': otp, 'newPassword': newPassword}),
+      body: jsonEncode({'phone': phone, 'resetToken': resetToken, 'newPassword': newPassword}),
     );
     final data = jsonDecode(res.body) as Map<String, dynamic>;
     if (res.statusCode == 404) throw Exception('الرقم غير مسجّل في النظام');
     if (res.statusCode == 403) throw Exception('هذا الرقم ليس حساب موظف');
-    if (res.statusCode == 401) throw Exception('رمز التحقق غير صحيح');
+    if (res.statusCode == 401) {
+      throw Exception(data['message'] ?? 'انتهت صلاحية التحقق، اطلب رمزاً جديداً');
+    }
     if (res.statusCode != 200 || data['ok'] != true) {
       throw Exception(data['message'] ?? 'تعذّر إعادة تعيين كلمة المرور');
     }
