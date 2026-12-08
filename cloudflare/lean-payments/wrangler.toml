@@ -8,8 +8,6 @@ id = "11562dfd40ed4bfd98b474236fc40953"
 
 [vars]
 FIREBASE_PROJECT_ID = "melz-restaurant"
-# "sandbox" (تجريبي، الحالي) أو "production" بعد التفعيل الفعلي لاحقاً
-LEAN_ENV = "sandbox"
 
 # مطعم كبابجي: نفس الكود بمشروعه وتخزينه. ينشر بـ: npx wrangler deploy --env kababjik
 # (المتغيرات والتخزين لا تُورث بين البيئات في wrangler، فتُعرَّف كاملة هنا)
@@ -24,24 +22,8 @@ id = "d9eb3120240442b2ad44e90e340af849"
 # (السر AUTHENTICA_KEY_KABABJIK)، فرسائله ورصيده منفصلة عن ميلز
 [env.kababjik.vars]
 FIREBASE_PROJECT_ID = "kababjik"
-LEAN_ENV = "sandbox"
 FIRST_ORDER_NUMBER = "1001"
 
-# LEAN_APP_TOKEN و LEAN_CLIENT_SECRET و LEAN_WEBHOOK_SECRET و
-# FIREBASE_SERVICE_ACCOUNT_JSON و AUTHENTICA_KEY تُضبط كأسرار عبر:
-#   npx wrangler secret put LEAN_APP_TOKEN
-#   npx wrangler secret put LEAN_CLIENT_SECRET
-#   npx wrangler secret put LEAN_WEBHOOK_SECRET
-#   npx wrangler secret put FIREBASE_SERVICE_ACCOUNT_JSON
-# (أو تلقائياً من GitHub Actions — راجع .github/workflows/deploy-cloudflare-lean-worker.yml)
-# ملاحظة: LEAN_APP_TOKEN لا يُكتب هنا كقيمة عادية عمداً — رغم أن لين تسمح
-# باستخدامه لاحقاً داخل تطبيق العميل نفسه، إلا أن هذا المستودع عام (public)
-# على GitHub، وتسجيله في ملف مرفوع يُبقيه ظاهراً للأبد في تاريخ Git حتى لو
-# حُذف لاحقاً — أكثر تحفظاً من اللازم أفضل من الاعتماد على تخمين حساسيته
-#
-# الأسرار الأربعة أُضيفت في GitHub — هذا التعديل الشكلي البسيط يُفعّل شرط
-# النشر التلقائي (push على هذا المسار) لتشغيل أول نشر فعلي يستخدمها.
-#
-# تحديث لاحق: أُعيد ضبط LEAN_APP_TOKEN و LEAN_CLIENT_SECRET بعد رفض لين
-# لهما بخطأ invalid_client — هذا السطر يُفعّل نشراً جديداً يلتقط القيم
-# الصحيحة المحدَّثة.
+# الأسرار FIREBASE_SERVICE_ACCOUNT_JSON و AUTHENTICA_KEY تُضبط من GitHub Actions
+# (راجع .github/workflows/deploy-cloudflare-lean-worker.yml)، ولا تُكتب هنا لأن
+# المستودع عام.

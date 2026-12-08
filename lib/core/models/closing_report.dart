@@ -95,7 +95,6 @@ class ClosingReport {
         case PaymentMethod.card:
         case PaymentMethod.applePay:
         case PaymentMethod.mada:
-        case PaymentMethod.leanBankTransfer:
           if (o.paymentStatus == PaymentStatus.paid) {
             electronicCount++;
             electronicTotal += o.total;

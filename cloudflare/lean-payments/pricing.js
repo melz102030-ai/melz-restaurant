@@ -402,7 +402,7 @@ function checkPayment(method, settings, isDelivery) {
     }
     return;
   }
-  // الدفع عبر لين مؤجَّل في التطبيق، وتُضاف هنا طرق الدفع الجديدة عند تفعيلها
+  // تُضاف هنا طرق الدفع الجديدة عند تفعيلها
   throw new OrderRejected("payment-not-allowed", "طريقة الدفع غير متاحة حالياً");
 }
 
