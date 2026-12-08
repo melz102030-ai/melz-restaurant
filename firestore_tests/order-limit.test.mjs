@@ -17,40 +17,40 @@ async function setStatus(orderId, status) {
 
 const key = (n) => `limit-test-key-000000${n}`;
 
-before(() => seedMenu(["c_lim1", "c_lim2", "c_lim3"]));
+before(() => seedMenu(["c_966500000301", "c_966500000302", "c_966500000303"]));
 
 test("SEC-010: الطلب الرابع المفتوح يُرفض برسالة، ويُقبل بعد تسليم أحدها", async () => {
   const ids = [];
   for (let i = 0; i < 3; i++) {
-    const res = await order("c_lim1", { idempotencyKey: key(i) });
+    const res = await order("c_966500000301", { idempotencyKey: key(i) });
     assert.equal(res.status, 200, `الطلب ${i + 1}`);
     ids.push((await res.json()).orderId);
   }
-  const fourth = await order("c_lim1", { idempotencyKey: key(3) });
+  const fourth = await order("c_966500000301", { idempotencyKey: key(3) });
   assert.equal(fourth.status, 429);
   const body = await fourth.json();
   assert.equal(body.error, "too-many-open-orders");
   assert.match(body.message, /3 طلبات/);
-  assert.equal((await ordersOf("c_lim1")).length, 3, "لم يُحفظ الطلب المرفوض");
+  assert.equal((await ordersOf("c_966500000301")).length, 3, "لم يُحفظ الطلب المرفوض");
 
   await setStatus(ids[0], "delivered");
-  assert.equal((await order("c_lim1", { idempotencyKey: key(3) })).status, 200);
+  assert.equal((await order("c_966500000301", { idempotencyKey: key(3) })).status, 200);
 });
 
 test("SEC-010: الطلب الملغى لا يُحسب، والطلبات الجارية بكل مراحلها تُحسب", async () => {
   const ids = [];
-  for (let i = 0; i < 3; i++) ids.push((await (await order("c_lim2", { idempotencyKey: key(i) })).json()).orderId);
+  for (let i = 0; i < 3; i++) ids.push((await (await order("c_966500000302", { idempotencyKey: key(i) })).json()).orderId);
   await setStatus(ids[0], "preparing");
   await setStatus(ids[1], "ready");
-  assert.equal((await order("c_lim2", { idempotencyKey: key(3) })).status, 429);
+  assert.equal((await order("c_966500000302", { idempotencyKey: key(3) })).status, 429);
   await setStatus(ids[2], "cancelled");
-  assert.equal((await order("c_lim2", { idempotencyKey: key(3) })).status, 200);
+  assert.equal((await order("c_966500000302", { idempotencyKey: key(3) })).status, 200);
 });
 
 test("SEC-010: إعادة إرسال طلب محفوظ تُرجعه حتى عند بلوغ الحد", async () => {
   let last;
-  for (let i = 0; i < 3; i++) last = await (await order("c_lim3", { idempotencyKey: key(i) })).json();
-  const retry = await order("c_lim3", { idempotencyKey: key(2) });
+  for (let i = 0; i < 3; i++) last = await (await order("c_966500000303", { idempotencyKey: key(i) })).json();
+  const retry = await order("c_966500000303", { idempotencyKey: key(2) });
   assert.equal(retry.status, 200);
   assert.equal((await retry.json()).orderId, last.orderId);
 });

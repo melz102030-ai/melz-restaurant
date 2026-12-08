@@ -63,7 +63,7 @@ const field = (doc, name) => {
 };
 
 before(async () => {
-  await seedMenu(["p_a", "p_b", "p_c", "p_d", "p_e"]);
+  await seedMenu(["c_966500000101", "c_966500000102", "c_966500000103", "c_966500000104", "c_966500000105"]);
   await put("settings/restaurant", {
     isOpen: true, allowOrders: true, openTime: "", closeTime: "", minOrderAmount: 1,
     deliveryFee: 10, deliveryEnabled: false, useDeliveryZones: false, cashPaymentPolicy: "both",
@@ -72,16 +72,16 @@ before(async () => {
 });
 
 test("جلسة الدفع لا تنشئ طلباً، والإشعار المطابق ينشئه مدفوعاً برقم تسلسلي", async () => {
-  const res = await checkoutFor("p_a");
+  const res = await checkoutFor("c_966500000101");
   assert.equal(res.status, 200);
   const { checkoutId, amountHalalas } = await res.json();
   assert.equal(amountHalalas, 800);
-  assert.deepEqual(await ordersOf("p_a"), []);
+  assert.deepEqual(await ordersOf("c_966500000101"), []);
 
   const hook = await webhook(checkoutId);
   assert.equal(hook.status, 200);
   assert.equal((await hook.json()).result, "paid");
-  assert.deepEqual(await ordersOf("p_a"), [checkoutId]);
+  assert.deepEqual(await ordersOf("c_966500000101"), [checkoutId]);
   const order = await getDoc(`orders/${checkoutId}`);
   assert.equal(field(order, "paymentStatus"), "paid");
   assert.equal(field(order, "paymentMethod"), "mada");
@@ -91,20 +91,20 @@ test("جلسة الدفع لا تنشئ طلباً، والإشعار المطا
 
   // تكرار الإشعار لا ينشئ طلباً ثانياً
   assert.equal((await (await webhook(checkoutId)).json()).duplicate, true);
-  assert.deepEqual(await ordersOf("p_a"), [checkoutId]);
+  assert.deepEqual(await ordersOf("c_966500000101"), [checkoutId]);
 });
 
 test("مبلغ غير مطابق: لا طلب", async () => {
-  const { checkoutId } = await (await checkoutFor("p_b")).json();
+  const { checkoutId } = await (await checkoutFor("c_966500000102")).json();
   const hook = await webhook(checkoutId, {}, { amount: 100 });
   assert.equal((await hook.json()).result, "mismatch");
-  assert.deepEqual(await ordersOf("p_b"), []);
+  assert.deepEqual(await ordersOf("c_966500000102"), []);
   assert.equal(field(await getDoc(`checkouts/${checkoutId}`), "state"), "mismatch");
 });
 
 test("العودة قبل الإشعار: طلب بانتظار التأكيد، ثم يصبح مدفوعاً بالإشعار", async () => {
-  const { checkoutId } = await (await checkoutFor("p_c", "applePay")).json();
-  const back = await call("/checkouts/return", { checkoutId, status: "paid" }, "p_c");
+  const { checkoutId } = await (await checkoutFor("c_966500000103", "applePay")).json();
+  const back = await call("/checkouts/return", { checkoutId, status: "paid" }, "c_966500000103");
   assert.equal(back.status, 200);
   assert.equal((await back.json()).paymentStatus, "pending");
   assert.equal(field(await getDoc(`orders/${checkoutId}`), "paymentStatus"), "pending");
@@ -112,14 +112,14 @@ test("العودة قبل الإشعار: طلب بانتظار التأكيد،
   const hook = await webhook(checkoutId, {}, { source: { type: "applepay", company: "mada" } });
   assert.equal((await hook.json()).result, "paid");
   assert.equal(field(await getDoc(`orders/${checkoutId}`), "paymentStatus"), "paid");
-  assert.deepEqual(await ordersOf("p_c"), [checkoutId]);
+  assert.deepEqual(await ordersOf("c_966500000103"), [checkoutId]);
 });
 
 test("عميل آخر لا يستطيع العودة بجلسة غيره", async () => {
-  const { checkoutId } = await (await checkoutFor("p_d")).json();
-  const back = await call("/checkouts/return", { checkoutId, status: "paid" }, "p_e");
+  const { checkoutId } = await (await checkoutFor("c_966500000104")).json();
+  const back = await call("/checkouts/return", { checkoutId, status: "paid" }, "c_966500000105");
   assert.equal(back.status, 404);
-  assert.deepEqual(await ordersOf("p_d"), []);
+  assert.deepEqual(await ordersOf("c_966500000104"), []);
 });
 
 test("مفتاح الإيقاف مطفأ: لا جلسة دفع، والطلب النقدي يعمل", async () => {
@@ -128,13 +128,13 @@ test("مفتاح الإيقاف مطفأ: لا جلسة دفع، والطلب ا
     deliveryFee: 10, deliveryEnabled: false, useDeliveryZones: false, cashPaymentPolicy: "both",
     bankTransferEnabled: false, onlinePaymentEnabled: false,
   });
-  const res = await checkoutFor("p_e");
+  const res = await checkoutFor("c_966500000105");
   assert.equal(res.status, 403);
   assert.equal((await res.json()).error, "online-payment-disabled");
   const cash = await call("/orders", {
     items: [{ itemId: "plain", quantity: 1, options: [] }], combos: [], orderType: "pickup",
     paymentMethod: "cash", expectedTotal: 8,
-  }, "p_e");
+  }, "c_966500000105");
   assert.equal(cash.status, 200);
 });
 
@@ -143,7 +143,7 @@ test("مسار الطلبات العادي لا يقبل مدى ولا Apple Pay
     const res = await call("/orders", {
       items: [{ itemId: "plain", quantity: 1, options: [] }], combos: [], orderType: "pickup",
       paymentMethod, expectedTotal: 8,
-    }, "p_e");
+    }, "c_966500000105");
     assert.equal(res.status, 400);
   }
 });

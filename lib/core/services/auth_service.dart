@@ -60,7 +60,9 @@ class AuthService {
 
     // بلا جلسة Firebase حقيقية لا نستعيد المستخدم من الكاش: كانت الواجهة تظهر
     // كمدير مسجّل بينما ترفض قاعدة البيانات كل حفظ (جلسة انتهت أو أُبطلت)
-    if (firebaseUser == null) {
+    // وجلسة الضيف القديمة (قبل الدخول برمز التحقق) لا تُعامل كدخول: يُطلب رقمه
+    // ورمزه عند الطلب، وتبقى جلسة Firebase حتى تنتقل طلباته القديمة لحسابه
+    if (firebaseUser == null || firebaseUser.isAnonymous) {
       await clearSessionCache();
       return null;
     }
@@ -148,17 +150,6 @@ class AuthService {
     );
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('user_name', name);
-  }
-
-  // العميل يعدّل اسمه ورقمه من السلة، والخادم يقرأهما من هنا عند إنشاء الطلب
-  static Future<void> updateContactInfo(String userId, String name, String phone) async {
-    await _db.collection(_colUsers).doc(userId).set(
-      {'name': name, 'phone': phone},
-      SetOptions(merge: true),
-    );
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('user_name', name);
-    await prefs.setString('user_phone', phone);
   }
 
   // يحفظ موقع التوصيل الافتراضي للعميل — يُستخدم تلقائياً في المرات القادمة حتى يغيّره

@@ -31,11 +31,24 @@ const cleanText = (v, max) => {
   return t.length ? t : null;
 };
 
-// الاسم والرقم يأتيان من ملف يعدّله صاحبه، ويظهران في شاشة المطبخ والفاتورة
-export function customerContact(profile) {
+// معرّف العميل c_<رقمه الدولي> يصدره الخادم بعد رمز التحقق، فهو الرقم الموثَّق
+export function verifiedPhone(uid) {
+  const m = /^c_(\d{9,15})$/.exec(typeof uid === "string" ? uid : "");
+  if (!m) return null;
+  const e164 = `+${m[1]}`;
+  return e164.startsWith("+9665") && e164.length === 13 ? `0${e164.slice(4)}` : e164;
+}
+
+// رقم الطلب هو رقم الدخول برمز التحقق، لا ما في الملف. الاسم من الملف.
+// عميل بلا رقم موثَّق (جلسة ضيف قديمة) يُطلب منه الدخول برقمه أولاً
+export function customerContact(profile, uid) {
+  const phone = verifiedPhone(uid);
+  if (!phone && profile?.role === "customer") {
+    throw new OrderRejected("login-required", "سجّل دخولك برقم جوالك ثم أعد الطلب", 401);
+  }
   return {
     customerName: cleanText(profile?.name, MAX_NAME) ?? "",
-    customerPhone: cleanText(profile?.phone, MAX_PHONE) ?? "",
+    customerPhone: phone ?? cleanText(profile?.phone, MAX_PHONE) ?? "",
   };
 }
 

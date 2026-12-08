@@ -93,7 +93,7 @@ test("صلاحيات: لا أحد يرقّي نفسه، ويعدّل بيانا�
   await assertFails(updateDoc(doc(db, "users/guest1"), { role: "admin" }));
   await assertFails(updateDoc(doc(db, "users/guest1"), { permissions: { menu: true } }));
   await assertFails(updateDoc(doc(db, "users/guest1"), { systemRole: "assistantAdmin" }));
-  await assertSucceeds(updateDoc(doc(db, "users/guest1"), { name: "اسم جديد", phone: "0522222222" }));
+  await assertSucceeds(updateDoc(doc(db, "users/guest1"), { name: "اسم جديد" }));
   await assertFails(updateDoc(doc(db, "users/guest2"), { name: "تخريب" }));
   await assertFails(updateDoc(doc(staff("kitchen1"), "users/kitchen1"), { role: "admin" }));
   await assertSucceeds(updateDoc(doc(staff("admin1"), "users/guest1"), { role: "driver" }));
@@ -375,10 +375,8 @@ test("ملخصات التقارير: لمن له صلاحية التقارير �
 test("حدود الطول: الملف الشخصي ورسائل الدعم", async () => {
   const long = (n) => "ا".repeat(n);
   const me = doc(guest("guest1"), "users/guest1");
-  await assertSucceeds(updateDoc(me, { name: long(60), phone: "5".repeat(20) }));
+  await assertSucceeds(updateDoc(me, { name: long(60) }));
   await assertFails(updateDoc(me, { name: long(61) }));
-  await assertFails(updateDoc(me, { phone: "5".repeat(21) }));
-  await assertSucceeds(updateDoc(me, { phone: null }));
 
   const plain = { role: "customer", extraRoles: [], systemRole: "none", permissions: {} };
   await assertFails(setDoc(doc(guest("new1"), "users/new1"), { ...plain, name: long(61) }));
@@ -436,10 +434,13 @@ test("صلاحيات المدراء: حماية المدير الأعلى ومس
   await assertSucceeds(updateDoc(doc(top, "menu_items/m1"), { price: 9 }));
 });
 
-test("الموظف لا يغيّر رقمه ولا يأخذ أحد رقم المدير الأعلى، والعميل يعدّل رقمه", async () => {
+test("لا أحد يغيّر رقمه بنفسه، موظفاً كان أو عميلاً، ولا يأخذ أحد رقم المدير الأعلى", async () => {
   await assertFails(updateDoc(doc(staff("kitchen1"), "users/kitchen1"), { phone: "0599999999" }));
   await assertSucceeds(updateDoc(doc(staff("kitchen1"), "users/kitchen1"), { name: "اسم جديد" }));
-  await assertSucceeds(updateDoc(doc(guest("guest1"), "users/guest1"), { phone: "0522222222" }));
+  // العميل: رقمه هو رقم الدخول برمز التحقق، فلا يغيّره ولا يمسحه
+  await assertFails(updateDoc(doc(guest("guest1"), "users/guest1"), { phone: "0522222222" }));
+  await assertFails(updateDoc(doc(guest("guest1"), "users/guest1"), { phone: null }));
+  await assertSucceeds(updateDoc(doc(guest("guest1"), "users/guest1"), { name: "اسم آخر" }));
   await assertFails(updateDoc(doc(guest("guest1"), "users/guest1"), { phone: "0531131125" }));
 });
 

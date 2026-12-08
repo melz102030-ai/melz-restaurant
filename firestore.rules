@@ -138,7 +138,8 @@ service cloud.firestore {
 
       // تعديل الحساب: صاحب صلاحية الأعضاء يعدّل غيره ضمن canManageUser، ولا يرفع
       // صلاحيات نفسه إلا مدير النظام. ودرجة مدير النظام يمنحها المدير الأعلى فقط.
-      // ولا يأخذ أحد رقم المدير الأعلى، ولا يغيّر الموظف رقمه لأنه اسم دخوله.
+      // ولا يأخذ أحد رقم المدير الأعلى. ولا يغيّر أحد رقمه بنفسه: الموظف لأنه اسم
+      // دخوله، والعميل لأنه الرقم الذي تحقق منه بالرمز (والخادم يأخذ رقم الطلب منه).
       // والمستخدم نفسه يعدّل بياناته (الاسم، التوفّر، الموقع المحفوظ...) فقط.
       allow update: if isSignedIn() &&
         (request.resource.data.get('phone', '') == resource.data.get('phone', '') ||
@@ -148,8 +149,7 @@ service cloud.firestore {
             request.resource.data.get('systemRole', 'none') == resource.data.get('systemRole', 'none')) &&
           (request.auth.uid != userId || isSystemAdmin() || privilegedFieldsUnchanged())) ||
         (request.auth.uid == userId && privilegedFieldsUnchanged() && profileTextOk() &&
-          (resource.data.role == 'customer' ||
-            !request.resource.data.diff(resource.data).affectedKeys().hasAny(['phone'])))
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['phone']))
       );
 
       allow delete: if hasPerm('users') && canManageUser(userId, resource.data);

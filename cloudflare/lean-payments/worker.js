@@ -441,7 +441,7 @@ async function handleCreateOrder(request, env) {
     const { orderId, orderNumber, existing } = await commitOrder(
       env,
       adminToken,
-      buildNewOrder({ ...priced, customerId: uid, ...customerContact(profile) }, now),
+      buildNewOrder({ ...priced, customerId: uid, ...customerContact(profile, uid) }, now),
       fixedId,
     );
     if (existing) return sameOrder(existing, orderId);
@@ -560,7 +560,7 @@ async function handleCreateCheckout(request, env) {
       method: body.paymentMethod,
       amountHalalas,
       total: priced.total,
-      order: { ...priced, customerId: uid, ...customerContact(profile) },
+      order: { ...priced, customerId: uid, ...customerContact(profile, uid) },
       state: "initiated",
       createdAt: now,
       updatedAt: now,

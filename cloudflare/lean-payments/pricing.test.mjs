@@ -9,6 +9,7 @@ import {
   setOptionAvailability,
   OrderRejected,
   customerContact,
+  verifiedPhone,
 } from "./pricing.js";
 
 const OPEN_SETTINGS = { minOrderAmount: 5, deliveryFee: 10, openTime: "", closeTime: "" };
@@ -170,6 +171,21 @@ test("اسم العميل ورقمه يُقصَّان قبل وصولهما لل
   assert.equal(customerPhone.length, 20);
   assert.deepEqual(customerContact({ name: " علي ", phone: "05" }), { customerName: "علي", customerPhone: "05" });
   assert.deepEqual(customerContact(null), { customerName: "", customerPhone: "" });
+});
+
+test("رقم الطلب هو رقم الدخول برمز التحقق، لا الرقم المكتوب في الملف", () => {
+  const profile = { name: "سارة", phone: "0599999999", role: "customer" };
+  assert.deepEqual(customerContact(profile, "c_966512345678"), { customerName: "سارة", customerPhone: "0512345678" });
+  // رقم دولي من خارج السعودية يبقى بصيغته الدولية
+  assert.equal(customerContact(profile, "c_201001234567").customerPhone, "+201001234567");
+  // جلسة ضيف قديمة بلا رقم موثَّق: يُطلب الدخول
+  assert.throws(() => customerContact(profile, "AnonGuestUid123"),
+    (e) => e instanceof OrderRejected && e.code === "login-required" && e.status === 401);
+  assert.throws(() => customerContact(profile, "c_12"), (e) => e.code === "login-required");
+  // الموظف يطلب برقمه المسجّل من الإدارة
+  assert.equal(customerContact({ name: "مدير", phone: "0500000002", role: "admin" }, "staffUid").customerPhone, "0500000002");
+  assert.equal(verifiedPhone("c_966512345678"), "0512345678");
+  assert.equal(verifiedPhone(undefined), null);
 });
 
 test("الحد الأدنى وطرق الدفع", () => {

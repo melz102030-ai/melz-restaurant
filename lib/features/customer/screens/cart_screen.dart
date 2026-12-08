@@ -30,7 +30,6 @@ import '../../../core/models/user_model.dart';
 import '../../../core/services/order_service.dart';
 import '../../../core/services/online_payment.dart';
 import '../../../core/services/delivery_zone_service.dart';
-import '../../../core/services/auth_service.dart';
 import '../../../shared/widgets/app_button.dart';
 import '../../../shared/widgets/gradient_container.dart';
 import '../../../shared/widgets/loading_widget.dart';
@@ -504,23 +503,6 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     );
   }
 
-  Future<void> _editContact(UserModel user) async {
-    final updatedPhone = await showGuestCheckoutSheet(
-      context,
-      initialPhone: user.phone,
-    );
-    if (updatedPhone == null) return;
-    try {
-      await AuthService.updateContactInfo(user.id, updatedPhone, updatedPhone);
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('تعذّر حفظ بياناتك، حاول مجدداً'),
-        backgroundColor: AppColors.error,
-      ));
-    }
-  }
-
   void _syncCartWithMenu(List<MenuItemModel> menu) {
     // قائمة فارغة قد تعني عدم الاتصال بعد، ولا تبرر تفريغ سلة العميل
     if (menu.isEmpty) return;
@@ -652,7 +634,6 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                         _ContactCard(
                           name: contact.name,
                           phone: contact.phone,
-                          onEdit: () => _editContact(contact),
                         ),
                       ],
 
@@ -1164,13 +1145,12 @@ class _QtyButton extends StatelessWidget {
 class _ContactCard extends StatelessWidget {
   final String name;
   final String phone;
-  final VoidCallback onEdit;
-  const _ContactCard({required this.name, required this.phone, required this.onEdit});
+  const _ContactCard({required this.name, required this.phone});
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
       decoration: BoxDecoration(
         color: AppColors.cardBackground,
         borderRadius: BorderRadius.circular(12),
@@ -1195,7 +1175,6 @@ class _ContactCard extends StatelessWidget {
               ],
             ),
           ),
-          TextButton(onPressed: onEdit, child: const Text('تعديل')),
         ],
       ),
     );
