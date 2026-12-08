@@ -15,8 +15,10 @@ import {
   doc,
   getDoc,
   getDocs,
+  query,
   setDoc,
   updateDoc,
+  where,
 } from "firebase/firestore";
 
 let env;
@@ -104,13 +106,34 @@ test("صلاحيات: حساب مجهول مكتوب في ملفه مدير لا
   await assertFails(deleteDoc(doc(db, "orders/o1")));
 });
 
-test("الخصوصية: كل مستخدم يقرأ ملفه فقط، والمدير والمطبخ يقرأون الكل", async () => {
+test("الخصوصية: كل مستخدم يقرأ ملفه فقط، والمدير يقرأ الكل، والمطبخ المناديب فقط (SEC-005)", async () => {
   await assertSucceeds(getDoc(doc(guest("guest1"), "users/guest1")));
   await assertFails(getDoc(doc(guest("guest1"), "users/guest2")));
   await assertFails(getDocs(collection(guest("guest1"), "users")));
   await assertFails(getDoc(doc(staff("driver1"), "users/guest1")));
   await assertSucceeds(getDocs(collection(staff("admin1"), "users")));
-  await assertSucceeds(getDocs(collection(staff("kitchen1"), "users")));
+
+  const kitchen = staff("kitchen1");
+  await assertFails(getDocs(collection(kitchen, "users")));
+  await assertFails(getDoc(doc(kitchen, "users/guest1")));
+  await assertFails(getDoc(doc(kitchen, "users/admin1")));
+  await assertSucceeds(getDocs(query(collection(kitchen, "users"), where("role", "==", "driver"))));
+  await assertSucceeds(getDoc(doc(kitchen, "users/driver1")));
+  await assertSucceeds(getDoc(doc(kitchen, "users/kitchen1")));
+});
+
+test("صلاحيات المدراء: الإنشاء لا يمنح درجة مدير النظام ولا رقم المدير الأعلى (SEC-002)", async () => {
+  const newStaff = (over = {}) => ({
+    role: "kitchen", name: "جديد", phone: "0588888888",
+    extraRoles: [], systemRole: "none", permissions: {}, ...over,
+  });
+  const users = staff("usersAdmin");
+  await assertSucceeds(setDoc(doc(users, "users/new1"), newStaff()));
+  await assertFails(setDoc(doc(users, "users/new2"), newStaff({ role: "admin", systemRole: "assistantAdmin" })));
+  await assertFails(setDoc(doc(users, "users/new3"), newStaff({ role: "admin", phone: "0531131125" })));
+  await assertFails(setDoc(doc(users, "users/new4"), newStaff({ role: "admin", phone: "+966544174551" })));
+  await assertFails(setDoc(doc(staff("assistant1"), "users/new5"), newStaff({ role: "admin", systemRole: "assistantAdmin" })));
+  await assertSucceeds(setDoc(doc(staff("super1"), "users/new6"), newStaff({ role: "admin", systemRole: "assistantAdmin" })));
 });
 
 test("الطلبات: المتصفح لا ينشئ طلباً ولا يعدّل عدّاد الأرقام", async () => {
@@ -181,6 +204,53 @@ test("الطلبات: رفع الإيصال لطلب التحويل البنكي
   await seed((db) => setDoc(doc(db, "orders/o1"), order({ paymentMethod: "manualBankTransfer" })));
   await assertFails(attach("https://evil.example/receipt.pdf"));
   await assertSucceeds(attach());
+});
+
+test("الطلبات: حالة الدفع لا يكتبها المطبخ ولا المندوب، والمندوب يعدّل حقول عمله فقط (SEC-003)", async () => {
+  const pay = (db, value = "paid") => updateDoc(doc(db, "orders/o1"), { paymentStatus: value });
+
+  // الدفع الإلكتروني: لا يكتب أحد حالته من المتصفح، فهي للخادم وحده
+  await seed((d) => setDoc(doc(d, "orders/o1"), order({
+    status: "ready", driverId: "driver1", paymentMethod: "card", paymentStatus: "pending",
+  })));
+  await assertFails(pay(staff("driver1")));
+  await assertFails(pay(staff("kitchen1")));
+  await assertFails(pay(staff("admin1")));
+  await assertFails(pay(guest("guest1")));
+
+  // المندوب لا ينقل الطلب لغيره، ولا يغيّر بيانات العميل أو الإيصال، ولا يلغي
+  const drv = doc(staff("driver1"), "orders/o1");
+  await assertFails(updateDoc(drv, { driverId: "driver2" }));
+  await assertFails(updateDoc(drv, { customerPhone: "0599999999" }));
+  await assertFails(updateDoc(drv, { deliveryAddress: "عنوان آخر" }));
+  await assertFails(updateDoc(drv, { paymentReceiptUrl: "receipt.pdf" }));
+  await assertFails(updateDoc(drv, { status: "cancelled" }));
+
+  // وأعماله الفعلية تبقى تعمل: الموافقة، والموقع الحي، والاستلام، والتسليم
+  await assertSucceeds(updateDoc(drv, { driverAcceptedAt: new Date(), updatedAt: new Date() }));
+  await assertSucceeds(updateDoc(drv, { driverLat: 24.7, driverLng: 46.7, driverLocationUpdatedAt: new Date() }));
+  await assertSucceeds(updateDoc(drv, { status: "outForDelivery", pickedUpAt: new Date(), updatedAt: new Date() }));
+  await assertSucceeds(updateDoc(drv, { status: "delivered", updatedAt: new Date() }));
+
+  // واعتذاره عن الطلب يزيل تعيينه
+  await seed((d) => setDoc(doc(d, "orders/o1"), order({ status: "ready", driverId: "driver1", driverName: "مندوب" })));
+  await assertSucceeds(updateDoc(drv, {
+    driverId: null, driverName: null, driverPhone: null, assignedAt: null, driverAcceptedAt: null, updatedAt: new Date(),
+  }));
+
+  // المطبخ يبقى يعيّن المندوب
+  await assertSucceeds(updateDoc(doc(staff("kitchen1"), "orders/o1"), {
+    driverId: "driver1", driverName: "مندوب", assignedAt: new Date(), updatedAt: new Date(),
+  }));
+
+  // التحويل البنكي اليدوي: صاحب صلاحية الطلبات يؤكد ويسترجع، وغيره لا
+  await seed((d) => setDoc(doc(d, "orders/o1"), order({ paymentMethod: "manualBankTransfer", paymentStatus: "pending" })));
+  await assertFails(pay(staff("kitchen1")));
+  await assertFails(pay(staff("usersAdmin")));
+  await assertFails(updateDoc(doc(staff("ordersAdmin"), "orders/o1"), { paymentStatus: "paid", status: "confirmed" }));
+  await assertFails(pay(staff("admin1"), "whatever"));
+  await assertSucceeds(pay(staff("ordersAdmin")));
+  await assertSucceeds(pay(staff("admin1"), "refunded"));
 });
 
 test("القائمة: الجميع يقرأ، والمطبخ يغيّر توفر الصنف فقط", async () => {
