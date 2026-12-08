@@ -709,7 +709,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                                     : pricePendingLocation
                                         ? 'بعد تحديد الموقع'
                                         : outsideServiceArea
-                                            ? '—'
+                                            ? 'خارج النطاق'
                                             : '${deliveryFee.toStringAsFixed(2)} ${AppStrings.sar}',
                                 valueColor: pricePendingLocation ? AppColors.textHint : null),
                             Divider(color: AppColors.surfaceLight),
@@ -1503,7 +1503,7 @@ class _BankTransferSheetState extends ConsumerState<_BankTransferSheet> {
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(
-                    'بيانات الحساب البنكي غير مُعدَّة بعد من المطعم — تواصل معنا مباشرة لإتمام التحويل',
+                    'بيانات الحساب البنكي غير مُعدَّة بعد من المطعم، تواصل معنا مباشرة لإتمام التحويل',
                     style: TextStyle(color: AppColors.error, fontSize: 12.5),
                   ),
                 ),
