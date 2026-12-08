@@ -151,10 +151,13 @@ async function tapPlusInRow(page, rowPattern) {
 
 // نافذة "الاستلام من المطعم فقط" تظهر بعد تحميل الإعدادات، وقد تتأخر على جهاز بطيء فتأتي
 // بعد ظهور القائمة، فتمنع الضغط على الصنف أو تبتلع الضغطة. لذلك: تُغلق متى ظهرت، ويُعاد
-// الضغط على الصنف حتى تظهر خياراته
+// الضغط على الصنف حتى تظهر خياراته. والضغط يتناوب بين العنصر نفسه والإحداثيات، لأن الضغط
+// بالإحداثيات لم يفتح الصنف في متصفح CI
 async function openItemPastNotice(page, itemPattern, insidePattern, timeout = 90000) {
   const end = Date.now() + timeout;
   let lastTap = 0;
+  let attempts = 0;
+  let underPoint = "";
   while (Date.now() < end) {
     const texts = (await semantics(page)).map((n) => n.text);
     if (texts.some((t) => insidePattern.test(t))) return;
@@ -164,12 +167,22 @@ async function openItemPastNotice(page, itemPattern, insidePattern, timeout = 90
       continue;
     }
     if (Date.now() - lastTap > 4000 && texts.some((t) => itemPattern.test(t))) {
-      await tap(page, itemPattern);
+      if (attempts % 2 === 0) {
+        await tapElement(page, itemPattern);
+      } else {
+        const hit = await waitForLabel(page, itemPattern);
+        underPoint = await page.evaluate(([x, y]) => {
+          const el = document.elementFromPoint(x, y);
+          return el ? `${el.tagName} ${(el.getAttribute("aria-label") || "").slice(0, 40)}` : "لا شيء";
+        }, [hit.x, hit.y]);
+        await press(page, hit.x, hit.y);
+      }
+      attempts++;
       lastTap = Date.now();
     }
     await page.waitForTimeout(250);
   }
-  throw new Error(`لم يظهر: ${insidePattern}`);
+  throw new Error(`لم يظهر: ${insidePattern} (محاولات الضغط: ${attempts}، تحت نقطة الضغط: ${underPoint})`);
 }
 
 // يدخل رمز التحقق الثابت في خانات الرمز الأربع (آخر أربعة حقول في الشاشة). على جهاز بطيء
