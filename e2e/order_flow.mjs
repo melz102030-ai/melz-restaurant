@@ -65,11 +65,6 @@ async function press(page, x, y) {
   await page.waitForTimeout(350);
 }
 
-async function tap(page, pattern) {
-  const hit = await waitForLabel(page, pattern);
-  await press(page, hit.x, hit.y);
-}
-
 // حقول الإدخال عناصر input داخل شجرة أدوات الوصول، وليست نصوصاً فيها
 async function textFields(page) {
   return page.evaluate(() =>
@@ -233,9 +228,9 @@ async function customerPlacesOrder(browser, phone) {
   await openItemPastNotice(page, /صوصات/, /صوص كوكتيل/);
 
   step = "العميل: اختيار ٥ كوكتيل و٣ كاتشب";
-  await tap(page, /صوص كوكتيل/);
+  await tapElement(page, /صوص كوكتيل/);
   for (let i = 0; i < 4; i++) await tapPlusInRow(page, /صوص كوكتيل/);
-  await tap(page, /صوص كاتشب/);
+  await tapElement(page, /صوص كاتشب/);
   for (let i = 0; i < 2; i++) await tapPlusInRow(page, /صوص كاتشب/);
 
   step = "العميل: زر الإضافة بالسعر الصحيح وبلا عدّاد كمية عام";
