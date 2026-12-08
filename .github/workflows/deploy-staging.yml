@@ -40,12 +40,12 @@ jobs:
           flutter pub get
           flutter build web --release --dart-define-from-file=staging/melz.json
           # شاشة التحميل تقرأ إعدادات المظهر مباشرة من Firestore: نوجّهها للمشروع التجريبي
-          shell_files=$(find build/web -maxdepth 1 \( -name '*.html' -o -name '*.js' \) ! -name 'main.dart.js')
+          shell_files=$(find build/web -maxdepth 1 \( -name '*.html' -o -name '*.js' \) ! -name 'main.dart.js*')
           sed -i \
             -e 's#projects/melz-restaurant/#projects/melz-staging/#g' \
             -e "s#$(jq -r .FIREBASE_API_KEY tenants/melz/tenant.json)#$(jq -r .FIREBASE_API_KEY staging/melz.json)#g" \
             $shell_files
-          if grep -l "melz-restaurant" $shell_files; then
+          if grep -l "projects/melz-restaurant/" build/web/*.html build/web/*.js; then
             echo "::error::staging build still points at production"; exit 1
           fi
 
