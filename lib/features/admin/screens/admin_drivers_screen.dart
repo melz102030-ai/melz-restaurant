@@ -110,7 +110,7 @@ class _DriverTile extends StatelessWidget {
                   !driver.isAvailable
                       ? 'غير متصل'
                       : activeCount > 0
-                          ? 'مشغول · $activeCount طلب حالي'
+                          ? 'مشغول، $activeCount طلب حالي'
                           : 'متاح الآن',
                   style: TextStyle(color: statusColor, fontSize: 12, fontWeight: FontWeight.w600),
                 ),

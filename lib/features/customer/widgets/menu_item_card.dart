@@ -1416,10 +1416,17 @@ class _ItemOptionsViewState extends ConsumerState<ItemOptionsView> {
                 style: d.modern ? null : ElevatedButton.styleFrom(
                   backgroundColor: AppColors.purple,
                 ),
-                child: Text(
-                  'أضف للسلة · ${_totalPrice.toStringAsFixed(0)} ${AppStrings.sar}',
-                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-                  overflow: TextOverflow.ellipsis,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Flexible(
+                      child: Text('أضف للسلة', overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+                    ),
+                    const SizedBox(width: 14),
+                    Text('${_totalPrice.toStringAsFixed(0)} ${AppStrings.sar}',
+                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+                  ],
                 ),
               ),
             ),

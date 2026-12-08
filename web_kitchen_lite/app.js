@@ -1055,7 +1055,7 @@ function openAssignDriverModal(order) {
       var count = activeCounts[d.id] || 0;
       var isBusy = count > 0;
       var statusColor = d.isAvailable === false ? 'var(--text-hint)' : isBusy ? 'var(--warning)' : 'var(--success)';
-      var statusText = d.isAvailable === false ? 'غير متصل' : isBusy ? 'مشغول · ' + count + ' طلب حالي' : 'متاح الآن';
+      var statusText = d.isAvailable === false ? 'غير متصل' : isBusy ? 'مشغول، ' + count + ' طلب حالي' : 'متاح الآن';
       var row = el('div', { class: 'driver-row' }, [
         el('div', { class: 'driver-avatar' }, ['🛵']),
         el('div', { style: 'flex:1' }, [

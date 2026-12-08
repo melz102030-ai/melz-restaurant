@@ -236,7 +236,7 @@ async function customerPlacesOrder(browser, phone) {
   step = "العميل: زر الإضافة بالسعر الصحيح وبلا عدّاد كمية عام";
   const labels = (await semantics(page)).map((n) => n.text);
   assert.ok(!labels.includes("زيادة الكمية"), "صنف غير محتسب السعر لا يعرض عداد كمية عام");
-  await tapElement(page, /أضف للسلة.*8/);
+  await tapElement(page, /أضف للسلة[\s\S]*8/);
 
   step = "العميل: السلة";
   await page.waitForTimeout(800);
