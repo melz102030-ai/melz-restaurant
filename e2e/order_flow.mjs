@@ -149,33 +149,64 @@ async function tapPlusInRow(page, rowPattern) {
   await page.waitForTimeout(350);
 }
 
-// نافذة تظهر مرة واحدة لكل زائر (مثل "الاستلام من المطعم فقط" حين يكون التوصيل
-// مغلقاً): تُغلق إن ظهرت، ولا يفشل الاختبار إن لم تظهر
-async function dismissIfShown(page, pattern, timeout = 8000) {
-  try {
-    await waitForLabel(page, pattern, timeout);
-  } catch {
-    return false;
+// نافذة "الاستلام من المطعم فقط" تظهر بعد تحميل الإعدادات، وقد تتأخر على جهاز بطيء فتأتي
+// بعد ظهور القائمة، فتمنع الضغط على الصنف أو تبتلع الضغطة. لذلك: تُغلق متى ظهرت، ويُعاد
+// الضغط على الصنف حتى تظهر خياراته
+async function openItemPastNotice(page, itemPattern, insidePattern, timeout = 90000) {
+  const end = Date.now() + timeout;
+  let lastTap = 0;
+  while (Date.now() < end) {
+    const texts = (await semantics(page)).map((n) => n.text);
+    if (texts.some((t) => insidePattern.test(t))) return;
+    if (texts.some((t) => /حسناً، فهمت/.test(t))) {
+      await tapElement(page, /حسناً، فهمت/);
+      await page.waitForTimeout(800);
+      continue;
+    }
+    if (Date.now() - lastTap > 4000 && texts.some((t) => itemPattern.test(t))) {
+      await tap(page, itemPattern);
+      lastTap = Date.now();
+    }
+    await page.waitForTimeout(250);
   }
-  await tapElement(page, pattern);
-  return true;
+  throw new Error(`لم يظهر: ${insidePattern}`);
 }
 
-// يدخل رمز التحقق الثابت في خانات الرمز الأربع (آخر أربعة حقول في الشاشة)
+// يدخل رمز التحقق الثابت في خانات الرمز الأربع (آخر أربعة حقول في الشاشة). على جهاز بطيء
+// قد تضيع بعض الأرقام قبل أن تنتقل الخانة، فتُعاد تعبئة الفارغ منها ويُضغط "تحقق" حتى تُغلق النافذة
 async function enterOtp(page) {
   await waitForLabel(page, /^تحقق$/);
-  const count = await page.evaluate(() => document.querySelectorAll("flt-semantics input").length);
-  assert.ok(count >= 4, "لا توجد خانات رمز التحقق");
-  for (let i = 0; i < 4; i++) {
-    await page.evaluate((index) => {
-      const field = document.querySelectorAll("flt-semantics input")[index];
-      field.focus();
-      field.click();
-    }, count - 4 + i);
-    await page.waitForTimeout(250);
-    await page.keyboard.insertText(E2E_OTP[i]);
-    await page.waitForTimeout(250);
+  const end = Date.now() + 60000;
+  while (Date.now() < end) {
+    const open = (await semantics(page)).some((n) => /^تحقق$/.test(n.text));
+    if (!open) return;
+    const values = await page.evaluate(() =>
+      [...document.querySelectorAll("flt-semantics input")].slice(-4).map((f) => f.value)
+    );
+    assert.ok(values.length === 4, "لا توجد خانات رمز التحقق");
+    for (let i = 0; i < 4; i++) {
+      if (values[i]) continue;
+      await page.evaluate((index) => {
+        const fields = document.querySelectorAll("flt-semantics input");
+        const field = fields[fields.length - 4 + index];
+        field.focus();
+        field.click();
+      }, i);
+      await page.waitForTimeout(400);
+      await page.keyboard.insertText(E2E_OTP[i]);
+      await page.waitForTimeout(400);
+    }
+    await page.waitForTimeout(1500);
+    await page.evaluate(() => {
+      const own = (n) => [...n.childNodes].filter((c) => c.nodeType === 3).map((c) => c.textContent).join(" ");
+      const button = [...document.querySelectorAll("flt-semantics")].find(
+        (n) => (n.getAttribute("aria-label") || own(n) || "").trim() === "تحقق"
+      );
+      button?.click();
+    });
+    await page.waitForTimeout(1500);
   }
+  throw new Error("لم يُقبل رمز التحقق");
 }
 
 // العميل يطلب ٥ كوكتيل و٣ كاتشب (٨ ر.س) من الموقع، ويدخل برقم جواله ورمز التحقق
@@ -186,9 +217,7 @@ async function customerPlacesOrder(browser, phone) {
   activePage = page;
   watch(page);
   await page.goto(`${BASE}/#/home`);
-  await dismissIfShown(page, /حسناً، فهمت/);
-  await tap(page, /صوصات/);
-  await waitForLabel(page, /صوص كوكتيل/);
+  await openItemPastNotice(page, /صوصات/, /صوص كوكتيل/);
 
   step = "العميل: اختيار ٥ كوكتيل و٣ كاتشب";
   await tap(page, /صوص كوكتيل/);
