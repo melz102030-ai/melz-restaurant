@@ -51,8 +51,9 @@
     <p class="note" id="note"></p>
   </main>
 
-  <script src="https://cdn.jsdelivr.net/npm/moyasar-payment-form@2.3.1/dist/moyasar.umd.min.js"
-    integrity="sha384-SJHUuVj7pmyeVT68nHU0CJPPR67MK8GI+ty3Be8zfyntScpYjbwc3PbC9pmZyvNd"
+  <!-- الملف الأصلي من الحزمة، لا النسخة المصغّرة التي يولّدها jsDelivr (بصمتها قد تتغير) -->
+  <script src="https://cdn.jsdelivr.net/npm/moyasar-payment-form@2.3.1/dist/moyasar.umd.js"
+    integrity="sha384-Yw0SJJLPRrlQhtpLguEnZJDCfn0+hFBJ1cj1ZYGC8iUx4bZUd+qCJazzvE6lI2kw"
     crossorigin="anonymous"></script>
   <script>
     (function () {
@@ -76,7 +77,7 @@
       var valid = p && ID.test(p.checkoutId) && Number.isInteger(p.amount) && p.amount > 0 &&
         (p.method === "mada" || p.method === "applePay") &&
         typeof p.key === "string" && p.key.indexOf("pk_test_") === 0 &&
-        typeof p.project === "string" && typeof window.Moyasar === "object";
+        typeof p.project === "string" && window.Moyasar && typeof window.Moyasar.init === "function";
       if (!valid) {
         note.textContent = "تعذّر فتح صفحة الدفع. ارجع للسلة وحاول مجدداً";
         note.className = "note error";
