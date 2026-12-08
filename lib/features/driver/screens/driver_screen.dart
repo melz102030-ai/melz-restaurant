@@ -464,7 +464,9 @@ class _CurrentOrderCardState extends ConsumerState<_CurrentOrderCard> {
             const SizedBox(height: 8),
             _LocationBroadcastBadge(status: widget.broadcastStatus),
           ],
-          if (order.estimatedMinutes != null && order.remainingTime != null) ...[
+          // العدّاد قبل الجاهزية فقط؛ بعدها يختفي
+          if (const [OrderStatus.pending, OrderStatus.confirmed, OrderStatus.preparing].contains(order.status) &&
+              order.estimatedMinutes != null && order.remainingTime != null) ...[
             const SizedBox(height: 10),
             Builder(builder: (_) {
               final remaining = order.remainingTime!;

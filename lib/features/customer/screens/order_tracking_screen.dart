@@ -358,7 +358,9 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
                     fontWeight: FontWeight.bold,
                   ),
                 ).animate().fadeIn(),
-                if (order.estimatedMinutes != null && order.remainingTime != null) ...[
+                // العدّاد قبل الجاهزية فقط؛ بعدها يختفي
+                if (const [OrderStatus.pending, OrderStatus.confirmed, OrderStatus.preparing].contains(order.status) &&
+                    order.estimatedMinutes != null && order.remainingTime != null) ...[
                   const SizedBox(height: 12),
                   Builder(builder: (_) {
                     final remaining = order.remainingTime!;
