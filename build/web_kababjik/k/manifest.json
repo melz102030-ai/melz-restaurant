@@ -7,7 +7,7 @@
     "display": "standalone",
     "background_color": "#6A0DAD",
     "theme_color": "#6A0DAD",
-    "description": "شاشة المطبخ — نسخة خفيفة",
+    "description": "شاشة المطبخ، نسخة خفيفة",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

@@ -995,7 +995,7 @@ function buildDriverPanel(order) {
     var copyBtn = el('button', { class: 'driver-assign-btn' }, ['نسخ بيانات الطلب']);
     copyBtn.addEventListener('click', function () {
       copyToClipboard(buildDriverCopyText(order)).then(function () {
-        toast('تم نسخ بيانات الطلب — الصقها لمندوب واتساب');
+        toast('تم نسخ بيانات الطلب، الصقها لمندوب واتساب');
       });
     });
     wrap.appendChild(copyBtn);
@@ -1046,7 +1046,7 @@ function openAssignDriverModal(order) {
     var drivers = snap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
     if (!drivers.length) {
       body.innerHTML = '';
-      body.appendChild(el('div', { class: 'empty-msg', style: 'padding:24px 0;text-align:center' }, ['لا يوجد مناديب مسجّلين بعد — أضفهم من لوحة الإدارة']));
+      body.appendChild(el('div', { class: 'empty-msg', style: 'padding:24px 0;text-align:center' }, ['لا يوجد مناديب مسجّلين بعد، أضفهم من لوحة الإدارة']));
       return;
     }
     drivers.sort(function (a, b) { return (activeCounts[a.id] || 0) - (activeCounts[b.id] || 0); });
@@ -1055,7 +1055,7 @@ function openAssignDriverModal(order) {
       var count = activeCounts[d.id] || 0;
       var isBusy = count > 0;
       var statusColor = d.isAvailable === false ? 'var(--text-hint)' : isBusy ? 'var(--warning)' : 'var(--success)';
-      var statusText = d.isAvailable === false ? 'غير متصل' : isBusy ? 'مشغول — ' + count + ' طلب حالي' : 'متاح الآن';
+      var statusText = d.isAvailable === false ? 'غير متصل' : isBusy ? 'مشغول · ' + count + ' طلب حالي' : 'متاح الآن';
       var row = el('div', { class: 'driver-row' }, [
         el('div', { class: 'driver-avatar' }, ['🛵']),
         el('div', { style: 'flex:1' }, [
