@@ -280,6 +280,8 @@ class OrderModel {
   final String? paymentId;
   final String? paymentIssue;
   final double? paidAmount;
+  // ما استرجعه المدير من لوحة ميسر حتى الآن (يكتبه الخادم من إشعار ميسر)
+  final double? refundedAmount;
   // معرّفات أصناف القائمة (menuItemId) التي أبلغ المطبخ بعدم توفرها —
   // تُكتَب من المطبخ، يقرأها تطبيق العميل ليعرض تنبيهاً ويحذف الأصناف
   // المعنية من الطلب ثم يُصفّرها بعد أن يوافق العميل
@@ -324,6 +326,7 @@ class OrderModel {
     this.paymentId,
     this.paymentIssue,
     this.paidAmount,
+    this.refundedAmount,
     this.unavailableItemIds = const [],
   });
 
@@ -413,6 +416,7 @@ class OrderModel {
       paymentId: map['paymentId'] as String?,
       paymentIssue: map['paymentIssue'] as String?,
       paidAmount: (map['paidAmount'] as num?)?.toDouble(),
+      refundedAmount: (map['refundedAmount'] as num?)?.toDouble(),
       unavailableItemIds: List<String>.from(map['unavailableItemIds'] ?? []),
     );
   }
@@ -518,6 +522,7 @@ class OrderModel {
       paymentId: this.paymentId,
       paymentIssue: this.paymentIssue,
       paidAmount: this.paidAmount,
+      refundedAmount: this.refundedAmount,
     );
   }
 }

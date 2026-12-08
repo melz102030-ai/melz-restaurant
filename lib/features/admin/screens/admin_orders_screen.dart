@@ -327,12 +327,18 @@ class _OnlinePaymentRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final status = order.paymentStatus;
     final paid = status == PaymentStatus.paid;
-    final refundDue = paid && order.status == OrderStatus.cancelled;
-    // نقص الطلب بعد الدفع (أصناف غير متوفرة): الفرق يُسترد من لوحة ميسر
+    final cancelled = order.status == OrderStatus.cancelled;
     final paidAmount = order.paidAmount;
-    final partialRefund = paid && !refundDue && paidAmount != null && paidAmount - order.total > 0.009
-        ? paidAmount - order.total
-        : null;
+    // ما استرجعه المدير من ميسر حتى الآن يُطرح من المستحق
+    final refundedSoFar = order.refundedAmount ?? 0;
+    // ملغى بعد الدفع: يُسترد الباقي من المبلغ كله
+    final cancelledDue = paid && cancelled ? (paidAmount ?? order.total) - refundedSoFar : 0.0;
+    final refundDue = cancelledDue > 0.009;
+    // نقص الطلب بعد الدفع (أصناف غير متوفرة): الفرق يُسترد من لوحة ميسر
+    final partialDue = paid && !cancelled && paidAmount != null
+        ? paidAmount - order.total - refundedSoFar
+        : 0.0;
+    final partialRefund = partialDue > 0.009 ? partialDue : null;
     final label = paid
         ? 'مدفوع'
         : status == PaymentStatus.refunded
@@ -386,8 +392,15 @@ class _OnlinePaymentRow extends StatelessWidget {
         if (refundDue)
           Padding(
             padding: const EdgeInsets.only(top: 6),
-            child: Text('ملغى بعد الدفع: يلزم استرداد المبلغ من لوحة ميسر',
+            child: Text(
+                'ملغى بعد الدفع: يلزم استرداد ${cancelledDue.toStringAsFixed(2)} ${AppStrings.sar} من لوحة ميسر',
                 style: TextStyle(color: AppColors.error, fontSize: 12.5, fontWeight: FontWeight.w600)),
+          ),
+        if (paid && refundedSoFar > 0)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text('استُرجع ${refundedSoFar.toStringAsFixed(2)} ${AppStrings.sar}',
+                style: TextStyle(color: AppColors.success, fontSize: 12.5, fontWeight: FontWeight.w600)),
           ),
         if (partialRefund != null)
           Padding(

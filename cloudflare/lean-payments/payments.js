@@ -129,8 +129,15 @@ async function applyEvent(event, { env, store, now }) {
   if (type === "payment_refunded") {
     const order = await store.getOrder(checkout.id);
     if (!order || !paymentId || order.paymentId !== paymentId) return "refund-unmatched";
-    await store.patchOrder(checkout.id, { paymentStatus: "refunded", refundedAt: now, updatedAt: now });
-    return "refunded";
+    // ميسر ترسل المبلغ المسترجع حتى الآن (بالهللة) في refunded. الاسترجاع الجزئي (ثمن
+    // أصناف ناقصة) يبقي الطلب "مدفوعاً" فيُسلَّم، ويُسجَّل مبلغه فقط. بلا الحقل: كامل
+    const refunded = Number.isInteger(payment.refunded) && payment.refunded > 0 ? payment.refunded : null;
+    const partial = refunded !== null && Number.isInteger(payment.amount) && refunded < payment.amount;
+    const refundedAmount = (refunded ?? payment.amount) / 100;
+    await store.patchOrder(checkout.id, partial
+      ? { refundedAmount, refundedAt: now, updatedAt: now }
+      : { paymentStatus: "refunded", refundedAmount, refundedAt: now, updatedAt: now });
+    return partial ? "partially-refunded" : "refunded";
   }
 
   return "ignored-type";

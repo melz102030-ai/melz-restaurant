@@ -268,6 +268,23 @@ test("الاسترداد: يحدّث الطلب المطابق فقط", async ()
   assert.equal(store.s.orders.get("chk_0123456789abcdef").paymentStatus, "paid");
   await run(event({ id: "evt_3", type: "payment_refunded", data: payment({ status: "refunded" }) }), store);
   assert.equal(store.s.orders.get("chk_0123456789abcdef").paymentStatus, "refunded");
+  assert.equal(store.s.orders.get("chk_0123456789abcdef").refundedAmount, 57.5);
+});
+
+test("الاسترداد الجزئي (أصناف ناقصة): الطلب يبقى مدفوعاً فيُسلَّم، ويُسجَّل المبلغ، ثم الكامل", async () => {
+  const store = memoryStore({ checkouts: [checkout()] });
+  await run(event(), store);
+  const part = await run(event({ id: "evt_2", type: "payment_refunded", data: payment({ status: "refunded", refunded: 1250 }) }), store);
+  assert.equal(part.body.result, "partially-refunded");
+  let order = store.s.orders.get("chk_0123456789abcdef");
+  assert.equal(order.paymentStatus, "paid");
+  assert.equal(order.refundedAmount, 12.5);
+  // استرجاع الباقي لاحقاً: كامل
+  const full = await run(event({ id: "evt_3", type: "payment_refunded", data: payment({ status: "refunded", refunded: 5750 }) }), store);
+  assert.equal(full.body.result, "refunded");
+  order = store.s.orders.get("chk_0123456789abcdef");
+  assert.equal(order.paymentStatus, "refunded");
+  assert.equal(order.refundedAmount, 57.5);
 });
 
 test("حدث التحقق من الإشعار: يُحفظ بلا أثر (رمزه يظهر للمالك في السجل)", async () => {

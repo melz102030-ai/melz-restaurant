@@ -294,7 +294,7 @@ test("الدفع الإلكتروني (مدى، Apple Pay): لا تسليم قب
     await assertSucceeds(updateDoc(doc(staff("kitchen1"), "orders/o1"), { status: "preparing", updatedAt: new Date() }));
 
     // حقول الدفع للخادم وحده، حتى للمدير
-    for (const field of ["paymentStatus", "paymentId", "paidAt", "paidAmount", "paymentConfirmedBy", "paymentIssue", "checkoutId", "refundedAt"]) {
+    for (const field of ["paymentStatus", "paymentId", "paidAt", "paidAmount", "paymentConfirmedBy", "paymentIssue", "checkoutId", "refundedAt", "refundedAmount"]) {
       await assertFails(updateDoc(doc(staff("admin1"), "orders/o1"), { [field]: "x" }));
       await assertFails(updateDoc(doc(staff("ordersAdmin"), "orders/o1"), { [field]: "x" }));
     }
@@ -305,6 +305,15 @@ test("الدفع الإلكتروني (مدى، Apple Pay): لا تسليم قب
 
     // العميل لا يلغي طلبه المدفوع إلكترونياً بنفسه (الاسترداد عبر المطعم)
     await seed((d) => setDoc(doc(d, "orders/o1"), order({ status: "pending", paymentMethod: method, paymentStatus: "paid" })));
+    await assertFails(updateDoc(doc(guest("guest1"), "orders/o1"), { status: "cancelled", updatedAt: new Date() }));
+
+    // إلا عند نفاد أصناف حدّدها المدير: يلغي ويسترجع المدير المبلغ
+    for (const status of ["pending", "preparing", "ready"]) {
+      await seed((d) => setDoc(doc(d, "orders/o1"), order({ status, paymentMethod: method, paymentStatus: "paid", unavailableItemIds: ["a"] })));
+      await assertFails(updateDoc(doc(guest("guest2"), "orders/o1"), { status: "cancelled", updatedAt: new Date() }));
+      await assertSucceeds(updateDoc(doc(guest("guest1"), "orders/o1"), { status: "cancelled", updatedAt: new Date() }));
+    }
+    await seed((d) => setDoc(doc(d, "orders/o1"), order({ status: "outForDelivery", driverId: "driver1", paymentMethod: method, paymentStatus: "paid", unavailableItemIds: ["a"] })));
     await assertFails(updateDoc(doc(guest("guest1"), "orders/o1"), { status: "cancelled", updatedAt: new Date() }));
   }
 

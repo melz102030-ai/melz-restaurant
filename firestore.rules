@@ -179,14 +179,14 @@ service cloud.firestore {
         //    بث الموقع الحي، تسليم)، وبحقول هذه الأعمال وحدها (SEC-003).
         (isDriver() && resource.data.driverId == request.auth.uid && _driverUpdateOk()) ||
         // 3) العميل: إلغاء طلبه الخاص فقط، طالما لا يزال قيد الانتظار، أو إن
-        //    أبلغه المطبخ بنفاد أصنافه ولم يخرج الطلب للتوصيل بعد.
-        //    الطلب المدفوع إلكترونياً لا يلغيه العميل بنفسه: إلغاؤه يعني استرداداً
-        //    يتم من لوحة ميسر، فيكون عبر المطعم (التصميم، المرحلة 2).
+        //    أبلغه المطعم بنفاد أصنافه ولم يخرج الطلب للتوصيل بعد.
+        //    الطلب المدفوع إلكترونياً لا يلغيه العميل إلا عند نفاد أصنافه: حدّدها
+        //    المدير وحده (_staffCancelOk)، فهو من يرى الإلغاء ويسترجع من لوحة ميسر.
         (resource.data.customerId == request.auth.uid &&
-          !(resource.data.paymentMethod in ['mada', 'applePay']) &&
-          (resource.data.status == 'pending' ||
+          ((resource.data.status == 'pending' &&
+              !(resource.data.paymentMethod in ['mada', 'applePay'])) ||
             (resource.data.get('unavailableItemIds', []).size() > 0 &&
-              resource.data.status in ['confirmed', 'preparing', 'ready'])) &&
+              resource.data.status in ['pending', 'confirmed', 'preparing', 'ready'])) &&
           request.resource.data.status == 'cancelled' &&
           request.resource.data.diff(resource.data).affectedKeys()
             .hasOnly(['status', 'updatedAt'])) ||
@@ -240,7 +240,7 @@ service cloud.firestore {
       function _paymentFieldsOk() {
         let changed = request.resource.data.diff(resource.data).affectedKeys();
         return !changed.hasAny(['paymentStatus', 'paymentReceiptUrl', 'leanPaymentIntentId',
-            'paymentId', 'paidAt', 'paidAmount', 'paymentConfirmedBy', 'paymentIssue', 'checkoutId', 'refundedAt']) ||
+            'paymentId', 'paidAt', 'paidAmount', 'paymentConfirmedBy', 'paymentIssue', 'checkoutId', 'refundedAt', 'refundedAmount']) ||
           (hasPerm('orders') && resource.data.paymentMethod == 'manualBankTransfer' &&
             changed.hasOnly(['paymentStatus', 'updatedAt']) &&
             request.resource.data.paymentStatus in ['pending', 'paid', 'refunded']);

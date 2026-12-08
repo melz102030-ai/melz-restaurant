@@ -150,7 +150,7 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
     final remaining = order.items
         .where((i) => !removedIds.contains(i.menuItemId))
         .length;
-    // الطلب المدفوع إلكترونياً لا يلغيه العميل (القواعد): يعتمد الباقي، والمطعم يسترد الفرق
+    // المدفوع إلكترونياً له نفس الخيارات، والمدير الذي حدّد الناقص يسترجع ما يلزم من ميسر
     final paidOnline = order.paymentMethod == PaymentMethod.mada ||
         order.paymentMethod == PaymentMethod.applePay;
 
@@ -180,8 +180,13 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
                   ]),
                 )),
             const SizedBox(height: 12),
-            Text(paidOnline ? 'سيعيد المطعم قيمتها إلى بطاقتك' : 'كيف تحب نكمل؟',
-                style: TextStyle(color: Colors.grey[700])),
+            Text('كيف تحب نكمل؟', style: TextStyle(color: Colors.grey[700])),
+            if (paidOnline)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text('أي مبلغ زائد يرجع لبطاقتك',
+                    style: TextStyle(color: Colors.grey[700], fontWeight: FontWeight.w600)),
+              ),
           ],
         ),
         actionsOverflowDirection: VerticalDirection.down,
@@ -197,24 +202,20 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
               },
               child: const Text('اعتمد الطلب بدونها'),
             ),
-          if (paidOnline && remaining == 0)
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('حسناً')),
-          if (!paidOnline) ...[
-            OutlinedButton(
-              onPressed: () {
-                Navigator.pop(ctx);
-                _chooseAlternatives(order);
-              },
-              child: const Text('اختر أصنافاً بديلة'),
-            ),
-            TextButton(
-              onPressed: () {
-                Navigator.pop(ctx);
-                _resolveUnavailable(order, () => OrderService.cancelOrder(order.id));
-              },
-              child: const Text('إلغاء الطلب', style: TextStyle(color: Colors.red)),
-            ),
-          ],
+          OutlinedButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              _chooseAlternatives(order);
+            },
+            child: const Text('اختر أصنافاً بديلة'),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              _resolveUnavailable(order, () => OrderService.cancelOrder(order.id));
+            },
+            child: const Text('إلغاء الطلب', style: TextStyle(color: Colors.red)),
+          ),
         ],
       ),
     ).whenComplete(() {
@@ -238,10 +239,14 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
     }
     await addOrderToCart(ref, order, skipIds: order.unavailableItemIds.toSet());
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-      content: Text('أبقينا باقي طلبك في السلة، اختر البديل ثم أرسل الطلب'),
+    final paidOnline = order.paymentMethod == PaymentMethod.mada ||
+        order.paymentMethod == PaymentMethod.applePay;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(paidOnline
+          ? 'أبقينا باقي طلبك في السلة، اختر البديل ثم ادفع. مبلغ طلبك السابق يرجع لبطاقتك'
+          : 'أبقينا باقي طلبك في السلة، اختر البديل ثم أرسل الطلب'),
       backgroundColor: AppColors.success,
-      duration: Duration(seconds: 5),
+      duration: const Duration(seconds: 5),
     ));
     context.go('/home');
   }
@@ -712,7 +717,11 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
                       Text(order.paymentMethod.label, style: TextStyle(color: AppColors.textSecondary)),
                       Text(
                         order.paymentStatus == PaymentStatus.paid
-                            ? 'مدفوع'
+                            ? order.status == OrderStatus.cancelled
+                                ? 'يرجع المبلغ لبطاقتك'
+                                : (order.refundedAmount ?? 0) > 0
+                                    ? 'مدفوع · استُرجع ${order.refundedAmount!.toStringAsFixed(2)} ${AppStrings.sar}'
+                                    : 'مدفوع'
                             : order.paymentStatus == PaymentStatus.refunded
                                 ? order.paymentStatus.label
                                 : 'بانتظار تأكيد الدفع',
