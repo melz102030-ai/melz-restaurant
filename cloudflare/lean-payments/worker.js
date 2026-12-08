@@ -299,6 +299,28 @@ async function commitOrder(env, token, fields, fixedId = null) {
   throw new Error("commit-contention");
 }
 
+// حد الطلبات المفتوحة (لم تُسلَّم ولم تُلغَ) لكل عميل في الوقت نفسه (SEC-010، بقرار المالك)
+const MAX_OPEN_ORDERS = 3;
+const CLOSED_STATUSES = new Set(["delivered", "cancelled"]);
+
+async function openOrdersCount(env, token, uid) {
+  const res = await fsFetch(env, token, ":runQuery", {
+    method: "POST",
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{ collectionId: "orders" }],
+        select: { fields: [{ fieldPath: "status" }] },
+        where: {
+          fieldFilter: { field: { fieldPath: "customerId" }, op: "EQUAL", value: { stringValue: uid } },
+        },
+      },
+    }),
+  });
+  if (!res.ok) throw new Error(`open-orders-read-failed: ${res.status}`);
+  const rows = await res.json();
+  return rows.filter((r) => r.document && !CLOSED_STATUSES.has(docFields(r.document.fields).status)).length;
+}
+
 async function handleCreateOrder(request, env) {
   const authHeader = request.headers.get("Authorization") || "";
   const idToken = authHeader.replace(/^Bearer\s+/i, "").trim();
@@ -345,6 +367,13 @@ async function handleCreateOrder(request, env) {
       const prior = await fsFetch(env, adminToken, `/orders/${fixedId}`);
       if (prior.ok) return sameOrder(docFields((await prior.json()).fields), fixedId);
       if (prior.status !== 404) throw new Error(`idempotency-read-failed: ${prior.status}`);
+    }
+
+    if (body.dryRun !== true && (await openOrdersCount(env, adminToken, uid)) >= MAX_OPEN_ORDERS) {
+      return json({
+        error: "too-many-open-orders",
+        message: `لديك ${MAX_OPEN_ORDERS} طلبات قيد التنفيذ، اطلب مجدداً بعد استلام أحدها`,
+      }, 429);
     }
 
     const context = await loadOrderContext(env, adminToken, body);
