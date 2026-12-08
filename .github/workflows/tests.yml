@@ -43,7 +43,7 @@ jobs:
           java-version: "21"
       - run: npm install --prefix firestore_tests --no-audit --no-fund
       - run: |
-          if ! npx firebase-tools@15.37.0 emulators:exec --only firestore --project demo-melz "npm --prefix firestore_tests test" > "$RUNNER_TEMP/out.log" 2>&1; then
+          if ! npx firebase-tools@15.37.0 emulators:exec --only firestore --project demo-melz "npm --prefix firestore_tests test && node --test tool/backup/firestore-backup.test.mjs" > "$RUNNER_TEMP/out.log" 2>&1; then
             grep -E "✖" "$RUNNER_TEMP/out.log" | sort -u | head -n 12 | sed 's/^/::error::/'
             exit 1
           fi
