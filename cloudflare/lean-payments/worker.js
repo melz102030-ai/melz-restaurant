@@ -61,6 +61,28 @@ const firestoreOrigin = (env) => env.FIRESTORE_EMULATOR_ORIGIN || "https://fires
 // تقبل رمزاً ثابتاً. لا يوجد في النشر، فالخادم المنشور يتصل بـ Authentica دائماً.
 const authenticaOrigin = (env) => env.AUTHENTICA_ORIGIN || "https://api.authentica.sa";
 
+// النسخة التجريبية (melz-staging) لا ترسل رسائل حقيقية: تقبل الرمز الثابت STAGING_FIXED_OTP.
+// يعمل فقط إذا اجتمع الشرطان: المتغير مضبوط، ومشروع Firebase ينتهي بـ -staging. خوادم
+// الإنتاج لا تضبط المتغير، ومشاريعها لا تنتهي بـ -staging، فلا يمكن تفعيله عليها خطأً.
+export const stagingOtp = (env) =>
+  /^\d{4,8}$/.test(env.STAGING_FIXED_OTP || "") && /-staging$/.test(env.FIREBASE_PROJECT_ID || "")
+    ? env.STAGING_FIXED_OTP
+    : null;
+
+const otpConfigured = (env) => Boolean(env.AUTHENTICA_KEY || stagingOtp(env));
+
+async function authenticaFetch(env, path, init) {
+  const fixed = stagingOtp(env);
+  if (fixed) {
+    const body = JSON.parse(init.body || "{}");
+    const reply = path.endsWith("/send-otp")
+      ? { success: true }
+      : { status: String(body.otp ?? "").trim() === fixed };
+    return new Response(JSON.stringify(reply), { headers: { "Content-Type": "application/json" } });
+  }
+  return fetch(`${authenticaOrigin(env)}${path}`, init);
+}
+
 async function signServiceJwt(sa, claims) {
   const header = { alg: "RS256", typ: "JWT" };
   const unsigned = `${base64url(JSON.stringify(header))}.${base64url(JSON.stringify(claims))}`;
@@ -816,7 +838,7 @@ const STAFF_LOOKUP_ERRORS = {
 };
 
 async function verifyOtpServerSide(env, e164, otp) {
-  const res = await fetch(`${authenticaOrigin(env)}/api/v2/verify-otp`, {
+  const res = await authenticaFetch(env, "/api/v2/verify-otp", {
     method: "POST",
     headers: {
       "X-Authorization": env.AUTHENTICA_KEY,
@@ -864,7 +886,7 @@ async function handleCustomerLoginOtp(request, env) {
   if (typeof otp !== "string" || otp.trim().length < 4) {
     return json({ error: "invalid-body", message: "رمز التحقق مطلوب" }, 400);
   }
-  if (!env.AUTHENTICA_KEY) return json({ error: "otp-not-configured" }, 503);
+  if (!otpConfigured(env)) return json({ error: "otp-not-configured" }, 503);
 
   const e164 = normalizePhone(phone.trim());
   if (!/^\+\d{9,15}$/.test(e164)) {
@@ -971,7 +993,7 @@ async function handleVerifyResetOtp(request, env) {
   if (typeof otp !== "string" || otp.trim().length < 4) {
     return json({ error: "invalid-body", message: "رمز التحقق مطلوب" }, 400);
   }
-  if (!env.AUTHENTICA_KEY || !env.OTP_RATE) return json({ error: "otp-not-configured" }, 503);
+  if (!otpConfigured(env) || !env.OTP_RATE) return json({ error: "otp-not-configured" }, 503);
 
   const e164 = normalizePhone(phone.trim());
   const check = await verifyOtpLimited(env, e164, () => verifyOtpServerSide(env, e164, otp));
@@ -1007,7 +1029,7 @@ async function handleResetPasswordByOtp(request, env) {
   if (typeof newPassword !== "string" || newPassword.length < 6 || newPassword.length > 128) {
     return json({ error: "weak-password", message: "كلمة المرور يجب أن تكون 6 أحرف على الأقل" }, 400);
   }
-  if (!env.AUTHENTICA_KEY) return json({ error: "otp-not-configured" }, 503);
+  if (!otpConfigured(env)) return json({ error: "otp-not-configured" }, 503);
 
   const e164 = normalizePhone(phone.trim());
   if (byToken) {
@@ -1096,7 +1118,7 @@ async function sendOtpLimited(request, env, e164, deliver = true) {
   }
 
   if (deliver) {
-    const res = await fetch(`${authenticaOrigin(env)}/api/v2/send-otp`, {
+    const res = await authenticaFetch(env, "/api/v2/send-otp", {
       method: "POST",
       headers: {
         "X-Authorization": env.AUTHENTICA_KEY,
@@ -1128,7 +1150,7 @@ async function sendOtpLimited(request, env, e164, deliver = true) {
 async function handleOtpSend(request, env) {
   const { e164, error } = await readOtpPhone(request);
   if (error) return error;
-  if (!env.AUTHENTICA_KEY) return json({ error: "otp-not-configured" }, 503);
+  if (!otpConfigured(env)) return json({ error: "otp-not-configured" }, 503);
   return sendOtpLimited(request, env, e164);
 }
 
@@ -1136,7 +1158,7 @@ async function handleOtpSend(request, env) {
 async function handleStaffOtpSend(request, env) {
   const { e164, error } = await readOtpPhone(request);
   if (error) return error;
-  if (!env.AUTHENTICA_KEY) return json({ error: "otp-not-configured" }, 503);
+  if (!otpConfigured(env)) return json({ error: "otp-not-configured" }, 503);
   const staff = await findStaffByPhone(env, e164);
   return sendOtpLimited(request, env, e164, !staff.error);
 }
@@ -1151,14 +1173,14 @@ async function handleOtpVerify(request, env) {
   if (typeof phone !== "string" || typeof otp !== "string") {
     return json({ error: "phone-and-otp-required" }, 400);
   }
-  if (!env.AUTHENTICA_KEY) return json({ error: "otp-not-configured" }, 503);
+  if (!otpConfigured(env)) return json({ error: "otp-not-configured" }, 503);
 
   // رفض Authentica لمفتاحنا ليس خطأ من المستخدم، فلا يُعدّ عليه
   const serviceAuthFailed = new Error("otp-service-auth-failed");
   let check;
   try {
     check = await verifyOtpLimited(env, normalizePhone(phone.trim()), async () => {
-      const res = await fetch(`${authenticaOrigin(env)}/api/v2/verify-otp`, {
+      const res = await authenticaFetch(env, "/api/v2/verify-otp", {
         method: "POST",
         headers: {
           "X-Authorization": env.AUTHENTICA_KEY,

@@ -27,3 +27,17 @@ FIRST_ORDER_NUMBER = "1001"
 # الأسرار FIREBASE_SERVICE_ACCOUNT_JSON و AUTHENTICA_KEY تُضبط من GitHub Actions
 # (راجع .github/workflows/deploy-cloudflare-lean-worker.yml)، ولا تُكتب هنا لأن
 # المستودع عام.
+
+# النسخة التجريبية لميلز (المرحلة 2): مشروع Firebase منفصل، ورمز تحقق ثابت بلا رسائل حقيقية.
+# تُنشر فقط عبر .github/workflows/deploy-staging.yml بموافقة المالك (بيئة Staging).
+# الرمز الثابت لا يعمل إلا لأن المشروع ينتهي بـ -staging (راجع stagingOtp في worker.js).
+[env.staging]
+name = "melz-staging-payments"
+
+[[env.staging.kv_namespaces]]
+binding = "OTP_RATE"
+id = "STAGING_KV_ID_PENDING"
+
+[env.staging.vars]
+FIREBASE_PROJECT_ID = "melz-staging"
+STAGING_FIXED_OTP = "1111"

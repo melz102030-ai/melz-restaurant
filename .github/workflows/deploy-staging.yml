@@ -1,0 +1,76 @@
+name: Deploy Staging (melz-staging)
+
+# النسخة التجريبية لميلز (المرحلة 2): موقع وقواعد على مشروع melz-staging، وخادم melz-staging-payments.
+# لا تمس الإنتاج: مشروع Firebase مختلف، وخادم باسم مختلف، وسر مختلف (STAGING_FIREBASE_SA).
+# كل تشغيل ينتظر موافقة المالك في بيئة Staging، فالوكيل لا ينشر شيئاً بنفسه.
+on:
+  push:
+    branches: ["payments/phase-2/**"]
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: Staging
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f2c696a8b2d0d61 # v2.23.0
+        with:
+          channel: 'stable'
+          cache: true
+
+      # حاجز أول: لا يُكمل إن لم يكن السر لمشروع تجريبي
+      - name: Check staging key
+        run: |
+          node -e 'const p=JSON.parse(process.env.SA).project_id; if(!/-staging$/.test(p)){console.error("not a staging project: "+p);process.exit(1)}'
+        env:
+          SA: ${{ secrets.STAGING_FIREBASE_SA }}
+
+      - name: Build web (staging)
+        run: |
+          flutter pub get
+          flutter build web --release --dart-define-from-file=staging/melz.json
+          # شاشة التحميل تقرأ إعدادات المظهر مباشرة من Firestore: نوجّهها للمشروع التجريبي
+          shell_files=$(find build/web -maxdepth 1 \( -name '*.html' -o -name '*.js' \) ! -name 'main.dart.js')
+          sed -i \
+            -e 's#projects/melz-restaurant/#projects/melz-staging/#g' \
+            -e "s#$(jq -r .FIREBASE_API_KEY tenants/melz/tenant.json)#$(jq -r .FIREBASE_API_KEY staging/melz.json)#g" \
+            $shell_files
+          if grep -l "melz-restaurant" $shell_files; then
+            echo "::error::staging build still points at production"; exit 1
+          fi
+
+      - name: Deploy hosting and Firestore rules (staging)
+        run: |
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          cp staging/firebase.json firebase.json
+          npx --yes firebase-tools@15.37.0 deploy --only hosting,firestore:rules --project melz-staging --non-interactive
+          rm -f "$RUNNER_TEMP/sa.json"
+        env:
+          SA: ${{ secrets.STAGING_FIREBASE_SA }}
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/sa.json
+
+      - name: Deploy worker (staging)
+        working-directory: cloudflare/lean-payments
+        run: |
+          npx wrangler@4.167.0 deploy --env staging
+          printf '%s' "$SA" | npx wrangler@4.167.0 secret put FIREBASE_SERVICE_ACCOUNT_JSON --env staging
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SA: ${{ secrets.STAGING_FIREBASE_SA }}
+
+      # مرة واحدة فقط: لا يكتب شيئاً إن كانت البيانات موجودة
+      - name: Seed staging data
+        run: node tool/staging/seed.mjs
+        env:
+          STAGING_SA: ${{ secrets.STAGING_FIREBASE_SA }}

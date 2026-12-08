@@ -1,0 +1,17 @@
+{
+  "TENANT": "melz",
+  "BRAND_NAME": "Meals",
+  "BRAND_NAME_AR": "ميلز (تجريبي)",
+  "BRAND_TAGLINE": "نسخة تجريبية",
+  "CITY": "جدة",
+  "SHARE_IMAGE_URL": "https://res.cloudinary.com/dwbzohzt9/image/upload/v1782271051/melz_restaurant/1782271049909_logo.jpg",
+  "FIREBASE_API_KEY": "AIzaSyA3KMPyYQHkn43xppyN86re_xLxFEOHTbY",
+  "FIREBASE_APP_ID": "1:1315845337:web:d233ef04d46f7c5cb87ac8",
+  "FIREBASE_SENDER_ID": "1315845337",
+  "FIREBASE_PROJECT_ID": "melz-staging",
+  "FIREBASE_AUTH_DOMAIN": "melz-staging.firebaseapp.com",
+  "FIREBASE_STORAGE_BUCKET": "melz-staging.firebasestorage.app",
+  "WORKER_URL": "https://melz-staging-payments.melz102030.workers.dev",
+  "IMAGE_WORKER_URL": "",
+  "FEATURES": ""
+}
