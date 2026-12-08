@@ -301,6 +301,11 @@ class _AdminOrderCardState extends State<_AdminOrderCard> {
                     Divider(color: AppColors.surfaceLight),
                     _PaymentReceiptRow(order: order),
                   ],
+                  if (order.paymentMethod == PaymentMethod.mada ||
+                      order.paymentMethod == PaymentMethod.applePay) ...[
+                    Divider(color: AppColors.surfaceLight),
+                    _OnlinePaymentRow(order: order),
+                  ],
                 ],
               ),
             ),
@@ -312,6 +317,69 @@ class _AdminOrderCardState extends State<_AdminOrderCard> {
 }
 
 // صف مراجعة التحويل البنكي اليدوي — يظهر فقط لطلبات هذه الطريقة تحديداً
+// الدفع الإلكتروني (ميسر): حالته من الخادم وحده. الاسترداد يتم يدوياً من لوحة ميسر
+class _OnlinePaymentRow extends StatelessWidget {
+  final OrderModel order;
+  const _OnlinePaymentRow({required this.order});
+
+  @override
+  Widget build(BuildContext context) {
+    final status = order.paymentStatus;
+    final paid = status == PaymentStatus.paid;
+    final refundDue = paid && order.status == OrderStatus.cancelled;
+    // نقص الطلب بعد الدفع (أصناف غير متوفرة): الفرق يُسترد من لوحة ميسر
+    final paidAmount = order.paidAmount;
+    final partialRefund = paid && !refundDue && paidAmount != null && paidAmount - order.total > 0.009
+        ? paidAmount - order.total
+        : null;
+    final label = paid
+        ? 'مدفوع'
+        : status == PaymentStatus.refunded
+            ? status.label
+            : order.paymentIssue != null
+                ? 'دفعة غير مطابقة'
+                : 'بانتظار تأكيد الدفع';
+    final color = paid
+        ? AppColors.success
+        : order.paymentIssue != null
+            ? AppColors.error
+            : AppColors.warning;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Icon(Icons.credit_card, color: AppColors.textHint, size: 16),
+            const SizedBox(width: 8),
+            Text('${order.paymentMethod.label} · ',
+                style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
+            Text(label, style: TextStyle(color: color, fontWeight: FontWeight.w600, fontSize: 13)),
+          ],
+        ),
+        if (order.paymentId != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: SelectableText(order.paymentId!,
+                style: TextStyle(color: AppColors.textHint, fontSize: 11.5)),
+          ),
+        if (refundDue)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text('ملغى بعد الدفع: يلزم استرداد المبلغ من لوحة ميسر',
+                style: TextStyle(color: AppColors.error, fontSize: 12.5, fontWeight: FontWeight.w600)),
+          ),
+        if (partialRefund != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+                'يلزم استرداد ${partialRefund.toStringAsFixed(2)} ${AppStrings.sar} من لوحة ميسر',
+                style: TextStyle(color: AppColors.error, fontSize: 12.5, fontWeight: FontWeight.w600)),
+          ),
+      ],
+    );
+  }
+}
+
 class _PaymentReceiptRow extends StatelessWidget {
   final OrderModel order;
   const _PaymentReceiptRow({required this.order});

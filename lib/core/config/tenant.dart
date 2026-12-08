@@ -24,6 +24,11 @@ abstract class Tenant {
   // لغة تصميم موقع العميل: soft (ميلز) أو modern (حديث أنيق، راجع k_design.dart)
   static const String design = String.fromEnvironment('DESIGN', defaultValue: 'soft');
 
+  // المفتاح العام لميسر (pk_test_ في النسخة التجريبية فقط، المرحلة 2). مقيّد بإنشاء الدفعات،
+  // ويُمرَّر عند البناء من مخزن GitHub. فارغ في الإنتاج، فلا يظهر الدفع الإلكتروني فيه.
+  static const String moyasarPublishableKey = String.fromEnvironment('MOYASAR_PUBLISHABLE_KEY');
+  static bool get onlinePaymentsAvailable => moyasarPublishableKey.startsWith('pk_test_');
+
   // ميزات خاصة بمطعم دون الآخر، مفصولة بفواصل في FEATURES
   static const String _features = String.fromEnvironment('FEATURES');
   static bool has(String feature) => _features.split(',').map((f) => f.trim()).contains(feature);

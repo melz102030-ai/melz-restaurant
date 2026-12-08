@@ -276,6 +276,10 @@ class OrderModel {
   // receipt.pdf، والملف خاص (الطلبات القديمة قد تحوي رابطاً كاملاً) —
   // يراجعه الأدمن يدوياً قبل تأكيد الدفع، لا تحقّق تلقائي
   final String? paymentReceiptUrl;
+  // الدفع الإلكتروني (ميسر): رقم الدفعة، وسبب عدم المطابقة إن وُجد. يكتبهما الخادم وحده
+  final String? paymentId;
+  final String? paymentIssue;
+  final double? paidAmount;
   // معرّفات أصناف القائمة (menuItemId) التي أبلغ المطبخ بعدم توفرها —
   // تُكتَب من المطبخ، يقرأها تطبيق العميل ليعرض تنبيهاً ويحذف الأصناف
   // المعنية من الطلب ثم يُصفّرها بعد أن يوافق العميل
@@ -317,6 +321,9 @@ class OrderModel {
     this.paymentMethod = PaymentMethod.cash,
     this.paymentStatus = PaymentStatus.pending,
     this.paymentReceiptUrl,
+    this.paymentId,
+    this.paymentIssue,
+    this.paidAmount,
     this.unavailableItemIds = const [],
   });
 
@@ -403,6 +410,9 @@ class OrderModel {
         orElse: () => PaymentStatus.pending,
       ),
       paymentReceiptUrl: map['paymentReceiptUrl'],
+      paymentId: map['paymentId'] as String?,
+      paymentIssue: map['paymentIssue'] as String?,
+      paidAmount: (map['paidAmount'] as num?)?.toDouble(),
       unavailableItemIds: List<String>.from(map['unavailableItemIds'] ?? []),
     );
   }
@@ -505,6 +515,9 @@ class OrderModel {
       paymentMethod: paymentMethod,
       paymentStatus: paymentStatus ?? this.paymentStatus,
       paymentReceiptUrl: paymentReceiptUrl ?? this.paymentReceiptUrl,
+      paymentId: this.paymentId,
+      paymentIssue: this.paymentIssue,
+      paidAmount: this.paidAmount,
     );
   }
 }

@@ -441,6 +441,7 @@ function orderFromDoc(doc) {
     kitchenNotes: m.kitchenNotes || null,
     orderType: m.orderType || 'delivery',
     paymentMethod: m.paymentMethod || 'cash',
+    paymentStatus: m.paymentStatus || 'pending',
     deliveryAddress: m.deliveryAddress || null,
     driverId: m.driverId || null,
     driverName: m.driverName || null,
@@ -539,6 +540,9 @@ var PAYMENT_LABEL = {
   cash: 'نقداً عند الاستلام', card: 'بطاقة بنكية', applePay: 'Apple Pay', mada: 'مدى',
   manualBankTransfer: 'تحويل بنكي',
 };
+function isOnlinePayment(order) {
+  return order.paymentMethod === 'mada' || order.paymentMethod === 'applePay';
+}
 var STATUS_COLOR = {
   pending: 'var(--st-pending)', confirmed: 'var(--st-confirmed)', preparing: 'var(--st-preparing)',
   ready: 'var(--st-ready)', outForDelivery: 'var(--st-delivery)', delivered: 'var(--st-delivered)', cancelled: 'var(--error)',
@@ -720,6 +724,12 @@ function buildOrderCard(order, index) {
   if (order.status === 'confirmed' || order.status === 'preparing') {
     badges.push(el('span', { class: 'badge accent' }, [STATUS_LABEL[order.status]]));
   }
+  // الدفع الإلكتروني: لا يُسلَّم قبل تأكيد ميسر (القواعد ترفض التسليم أيضاً)
+  if (isOnlinePayment(order)) {
+    badges.push(el('span', { class: 'badge' + (order.paymentStatus === 'paid' ? '' : ' warn') }, [
+      order.paymentStatus === 'paid' ? 'مدفوع · ' + PAYMENT_LABEL[order.paymentMethod] : 'بانتظار تأكيد الدفع',
+    ]));
+  }
 
   var isVerified = !!state.verifiedPhones[order.customerPhone];
 
@@ -900,7 +910,8 @@ function buildOrderCard(order, index) {
   if (order.status === 'preparing') {
     actionsRow.appendChild(actionBtn('جاهز', 'primary', function (btnEl) { doUpdate('ready', btnEl); }));
   }
-  if (order.status === 'ready' && order.orderType === 'pickup') {
+  var handoffBlocked = isOnlinePayment(order) && order.paymentStatus !== 'paid';
+  if (order.status === 'ready' && order.orderType === 'pickup' && !handoffBlocked) {
     actionsRow.appendChild(actionBtn('تم التسليم', 'primary', function (btnEl) { doUpdate('delivered', btnEl); }));
   }
   if (order.status === 'outForDelivery') {

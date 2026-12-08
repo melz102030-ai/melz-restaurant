@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../core/config/tenant.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/models/settings_model.dart';
 import '../../../core/providers/auth_provider.dart';
@@ -34,6 +35,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
   final _supportWhatsappCtrl = TextEditingController();
   CashPaymentPolicy _cashPolicy = CashPaymentPolicy.both;
   bool _bankTransferEnabled = true;
+  bool _onlinePaymentEnabled = false;
   String _driverSystemMode = 'full';
   String _supportMode = 'app';
   bool _isSaving = false;
@@ -58,6 +60,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
         _addressCtrl.text = settings.address ?? '';
         _welcomeMsgCtrl.text = settings.welcomeMessage ?? '';
         _bankTransferEnabled = settings.bankTransferEnabled;
+        _onlinePaymentEnabled = settings.onlinePaymentEnabled;
         _bankIbanCtrl.text = settings.bankIban ?? '';
         _bankHolderCtrl.text = settings.bankAccountHolderName ?? '';
         _bankNameCtrl.text = settings.bankName ?? '';
@@ -121,6 +124,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
         address: _addressCtrl.text.trim(),
         welcomeMessage: _welcomeMsgCtrl.text.trim(),
         bankTransferEnabled: _bankTransferEnabled,
+        onlinePaymentEnabled: _onlinePaymentEnabled,
         bankIban: _bankIbanCtrl.text.trim().toUpperCase().replaceAll(' ', ''),
         bankAccountHolderName: _bankHolderCtrl.text.trim(),
         bankName: _bankNameCtrl.text.trim(),
@@ -308,6 +312,23 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
                 ),
               ],
             ),
+            if (Tenant.onlinePaymentsAvailable) ...[
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'الدفع بمدى وApple Pay',
+                      style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.w600, fontSize: 13.5),
+                    ),
+                  ),
+                  Switch(
+                    value: _onlinePaymentEnabled,
+                    onChanged: (v) => setState(() => _onlinePaymentEnabled = v),
+                  ),
+                ],
+              ),
+            ],
             const SizedBox(height: 10),
             _Field(
               controller: _bankIbanCtrl,

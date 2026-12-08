@@ -150,6 +150,9 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
     final remaining = order.items
         .where((i) => !removedIds.contains(i.menuItemId))
         .length;
+    // الطلب المدفوع إلكترونياً لا يلغيه العميل (القواعد): يعتمد الباقي، والمطعم يسترد الفرق
+    final paidOnline = order.paymentMethod == PaymentMethod.mada ||
+        order.paymentMethod == PaymentMethod.applePay;
 
     showDialog(
       context: context,
@@ -177,7 +180,8 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
                   ]),
                 )),
             const SizedBox(height: 12),
-            Text('كيف تحب نكمل؟', style: TextStyle(color: Colors.grey[700])),
+            Text(paidOnline ? 'سيعيد المطعم قيمتها إلى بطاقتك' : 'كيف تحب نكمل؟',
+                style: TextStyle(color: Colors.grey[700])),
           ],
         ),
         actionsOverflowDirection: VerticalDirection.down,
@@ -193,20 +197,24 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
               },
               child: const Text('اعتمد الطلب بدونها'),
             ),
-          OutlinedButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              _chooseAlternatives(order);
-            },
-            child: const Text('اختر أصنافاً بديلة'),
-          ),
-          TextButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              _resolveUnavailable(order, () => OrderService.cancelOrder(order.id));
-            },
-            child: const Text('إلغاء الطلب', style: TextStyle(color: Colors.red)),
-          ),
+          if (paidOnline && remaining == 0)
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('حسناً')),
+          if (!paidOnline) ...[
+            OutlinedButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                _chooseAlternatives(order);
+              },
+              child: const Text('اختر أصنافاً بديلة'),
+            ),
+            TextButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                _resolveUnavailable(order, () => OrderService.cancelOrder(order.id));
+              },
+              child: const Text('إلغاء الطلب', style: TextStyle(color: Colors.red)),
+            ),
+          ],
         ],
       ),
     ).whenComplete(() {
@@ -694,6 +702,30 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
                     ),
                   ],
                 ),
+                // الدفع الإلكتروني: حالته كما أكدها الخادم من إشعار ميسر
+                if (order.paymentMethod == PaymentMethod.mada ||
+                    order.paymentMethod == PaymentMethod.applePay) ...[
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(order.paymentMethod.label, style: TextStyle(color: AppColors.textSecondary)),
+                      Text(
+                        order.paymentStatus == PaymentStatus.paid
+                            ? 'مدفوع'
+                            : order.paymentStatus == PaymentStatus.refunded
+                                ? order.paymentStatus.label
+                                : 'بانتظار تأكيد الدفع',
+                        style: TextStyle(
+                          color: order.paymentStatus == PaymentStatus.paid
+                              ? AppColors.success
+                              : AppColors.warning,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),

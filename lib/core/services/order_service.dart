@@ -62,6 +62,32 @@ class OrderService {
     );
   }
 
+  // الدفع الإلكتروني (مدى، Apple Pay): الخادم يسعّر السلة ويحفظ جلسة دفع، ولا يُنشأ
+  // الطلب إلا بعد الدفع (docs/payments/PHASE2_DESIGN.md)
+  static Future<({String checkoutId, int amountHalalas, String project})> createCheckout(
+      Map<String, dynamic> request) async {
+    final data = await _postToServer('$kWorkerUrl/checkouts', request);
+    if (data['checkoutId'] == null || data['amountHalalas'] is! num) {
+      throw const OrderRejectedException(_serverFailure);
+    }
+    return (
+      checkoutId: data['checkoutId'] as String,
+      amountHalalas: (data['amountHalalas'] as num).toInt(),
+      project: data['project'] as String,
+    );
+  }
+
+  // عودة العميل من صفحة الدفع. orderId فارغ يعني أن الدفع لم يكتمل
+  static Future<({String? orderId, String? paymentStatus})> returnFromCheckout(
+      String checkoutId, String? status) async {
+    final data = await _postToServer(
+        '$kWorkerUrl/checkouts/return', {'checkoutId': checkoutId, 'status': status});
+    return (
+      orderId: data['orderId'] as String?,
+      paymentStatus: data['paymentStatus'] as String?,
+    );
+  }
+
   // Stream customer orders — sort in Dart to avoid composite index
   static Stream<List<OrderModel>> streamCustomerOrders(String customerId) {
     return _db

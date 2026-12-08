@@ -38,7 +38,12 @@ jobs:
       - name: Build web (staging)
         run: |
           flutter pub get
-          flutter build web --release --dart-define-from-file=staging/melz.json
+          # المفتاح العام التجريبي لميسر (متغير بيئة Staging يضعه المالك). غير التجريبي يُرفض
+          if [ -n "$MOYASAR_PK" ] && [ "${MOYASAR_PK#pk_test_}" = "$MOYASAR_PK" ]; then
+            echo "::error::MOYASAR_PUBLISHABLE_KEY must be a pk_test_ key"; exit 1
+          fi
+          flutter build web --release --dart-define-from-file=staging/melz.json \
+            --dart-define=MOYASAR_PUBLISHABLE_KEY="$MOYASAR_PK"
           # شاشة التحميل تقرأ إعدادات المظهر مباشرة من Firestore: نوجّهها للمشروع التجريبي
           shell_files=$(find build/web -maxdepth 1 \( -name '*.html' -o -name '*.js' \) ! -name 'main.dart.js*')
           sed -i \
@@ -48,6 +53,8 @@ jobs:
           if grep -l "projects/melz-restaurant/" build/web/*.html build/web/*.js; then
             echo "::error::staging build still points at production"; exit 1
           fi
+        env:
+          MOYASAR_PK: ${{ vars.MOYASAR_PUBLISHABLE_KEY }}
 
       - name: Deploy hosting and Firestore rules (staging)
         run: |

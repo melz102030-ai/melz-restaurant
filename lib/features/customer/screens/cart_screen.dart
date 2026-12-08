@@ -28,6 +28,7 @@ import '../../../core/services/cloudinary_service.dart';
 import '../../../core/models/menu_item_model.dart';
 import '../../../core/models/user_model.dart';
 import '../../../core/services/order_service.dart';
+import '../../../core/services/online_payment.dart';
 import '../../../core/services/delivery_zone_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../shared/widgets/app_button.dart';
@@ -370,6 +371,20 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         // الخادم يرفض الطلب إن اختلف إجماليه عمّا رآه العميل على الشاشة
         'expectedTotal': cartTotal + deliveryFee,
       };
+
+      // مدى وApple Pay: لا طلب قبل الدفع. السلة تبقى حتى يعود العميل من صفحة الدفع بطلب
+      if (OnlinePayment.isOnline(_paymentMethod)) {
+        final checkout = await OrderService.createCheckout(request);
+        if (!mounted) return;
+        OnlinePayment.open(
+          checkoutId: checkout.checkoutId,
+          amountHalalas: checkout.amountHalalas,
+          method: _paymentMethod,
+          project: checkout.project,
+        );
+        return;
+      }
+
       final requestJson = jsonEncode(request);
       if (_orderKeyFor != requestJson) {
         _orderKey = const Uuid().v4();
@@ -553,6 +568,11 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     // إذا أوقف الأدمن التحويل البنكي وكان مختاراً، نعود للنقد تلقائياً
     if (_paymentMethod == PaymentMethod.manualBankTransfer &&
         !(settings.bankTransferEnabled && settings.hasBankTransferInfo)) {
+      WidgetsBinding.instance.addPostFrameCallback(
+          (_) => setState(() => _paymentMethod = PaymentMethod.cash));
+    }
+    // وكذلك إن أُطفئ الدفع الإلكتروني
+    if (OnlinePayment.isOnline(_paymentMethod) && !OnlinePayment.enabledFor(settings)) {
       WidgetsBinding.instance.addPostFrameCallback(
           (_) => setState(() => _paymentMethod = PaymentMethod.cash));
     }
@@ -778,6 +798,8 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                       method: _paymentMethod,
                       onChanged: (m) => setState(() => _paymentMethod = m),
                       showBankTransfer: settings.bankTransferEnabled && settings.hasBankTransferInfo,
+                      showMada: OnlinePayment.enabledFor(settings),
+                      showApplePay: OnlinePayment.enabledFor(settings) && OnlinePayment.applePaySupported,
                       cashLabel: (!settings.deliveryEnabled &&
                               !(settings.bankTransferEnabled && settings.hasBankTransferInfo))
                           ? 'الاستلام والدفع من المطعم'
@@ -1578,12 +1600,16 @@ class _PaymentMethodToggle extends StatelessWidget {
   final PaymentMethod method;
   final ValueChanged<PaymentMethod> onChanged;
   final bool showBankTransfer;
+  final bool showMada;
+  final bool showApplePay;
   final String cashLabel;
 
   const _PaymentMethodToggle({
     required this.method,
     required this.onChanged,
     this.showBankTransfer = true,
+    this.showMada = false,
+    this.showApplePay = false,
     this.cashLabel = 'نقداً',
   });
 
@@ -1608,10 +1634,28 @@ class _PaymentMethodToggle extends StatelessWidget {
           if (showBankTransfer)
             Expanded(
               child: _ToggleOption(
-                label: 'تحويل بنكي',
+                label: showMada || showApplePay ? 'تحويل' : 'تحويل بنكي',
                 icon: Icons.account_balance_outlined,
                 isSelected: method == PaymentMethod.manualBankTransfer,
                 onTap: () => onChanged(PaymentMethod.manualBankTransfer),
+              ),
+            ),
+          if (showMada)
+            Expanded(
+              child: _ToggleOption(
+                label: 'مدى',
+                icon: Icons.credit_card_outlined,
+                isSelected: method == PaymentMethod.mada,
+                onTap: () => onChanged(PaymentMethod.mada),
+              ),
+            ),
+          if (showApplePay)
+            Expanded(
+              child: _ToggleOption(
+                label: 'Apple Pay',
+                icon: Icons.apple,
+                isSelected: method == PaymentMethod.applePay,
+                onTap: () => onChanged(PaymentMethod.applePay),
               ),
             ),
         ],
@@ -1651,12 +1695,16 @@ class _ToggleOption extends StatelessWidget {
                 size: 16,
                 color: isSelected ? Colors.white : AppColors.textSecondary),
             const SizedBox(width: 6),
-            Text(
-              label,
-              style: TextStyle(
-                color: isSelected ? Colors.white : AppColors.textSecondary,
-                fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                fontSize: 13,
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: isSelected ? Colors.white : AppColors.textSecondary,
+                  fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                  fontSize: 13,
+                ),
               ),
             ),
           ],

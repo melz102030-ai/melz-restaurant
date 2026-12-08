@@ -58,6 +58,8 @@ class RestaurantSettings {
   final String? gameObstacleImageUrl;
   // بيانات التحويل البنكي اليدوي — تُعرض للعميل عند اختيار "تحويل بنكي"
   final bool bankTransferEnabled;
+  // مفتاح إيقاف الدفع الإلكتروني (مدى، Apple Pay). الخادم يرفض الجلسات الجديدة عند إطفائه
+  final bool onlinePaymentEnabled;
   final String? bankIban;
   final String? bankAccountHolderName;
   final String? bankName;
@@ -99,6 +101,7 @@ class RestaurantSettings {
     this.gameHeartImageUrl,
     this.gameObstacleImageUrl,
     this.bankTransferEnabled = true,
+    this.onlinePaymentEnabled = false,
     this.bankIban,
     this.bankAccountHolderName,
     this.bankName,
@@ -351,6 +354,7 @@ class RestaurantSettings {
       gameHeartImageUrl: map['gameHeartImageUrl'],
       gameObstacleImageUrl: map['gameObstacleImageUrl'],
       bankTransferEnabled: map['bankTransferEnabled'] ?? true,
+      onlinePaymentEnabled: map['onlinePaymentEnabled'] == true,
       bankIban: map['bankIban'],
       bankAccountHolderName: map['bankAccountHolderName'],
       bankName: map['bankName'],
@@ -387,6 +391,7 @@ class RestaurantSettings {
       'gameHeartImageUrl': gameHeartImageUrl,
       'gameObstacleImageUrl': gameObstacleImageUrl,
       'bankTransferEnabled': bankTransferEnabled,
+      'onlinePaymentEnabled': onlinePaymentEnabled,
       'bankIban': bankIban,
       'bankAccountHolderName': bankAccountHolderName,
       'bankName': bankName,
@@ -428,6 +433,7 @@ class RestaurantSettings {
     String? gameHeartImageUrl,
     String? gameObstacleImageUrl,
     bool? bankTransferEnabled,
+    bool? onlinePaymentEnabled,
     String? bankIban,
     String? bankAccountHolderName,
     String? bankName,
@@ -461,6 +467,7 @@ class RestaurantSettings {
       gameHeartImageUrl: gameHeartImageUrl ?? this.gameHeartImageUrl,
       gameObstacleImageUrl: gameObstacleImageUrl ?? this.gameObstacleImageUrl,
       bankTransferEnabled: bankTransferEnabled ?? this.bankTransferEnabled,
+      onlinePaymentEnabled: onlinePaymentEnabled ?? this.onlinePaymentEnabled,
       bankIban: _keepOrClear(bankIban, this.bankIban),
       bankAccountHolderName: _keepOrClear(bankAccountHolderName, this.bankAccountHolderName),
       bankName: _keepOrClear(bankName, this.bankName),

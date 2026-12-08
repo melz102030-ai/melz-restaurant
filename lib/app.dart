@@ -20,6 +20,7 @@ import 'features/customer/screens/cart_screen.dart';
 import 'features/customer/screens/item_detail_screen.dart';
 import 'features/customer/screens/order_tracking_screen.dart' deferred as tracking;
 import 'features/customer/screens/order_history_screen.dart';
+import 'features/customer/screens/payment_return_screen.dart';
 import 'features/customer/screens/profile_screen.dart';
 import 'features/customer/screens/support_screen.dart' deferred as support;
 import 'features/customer/screens/support_ticket_screen.dart' deferred as support_ticket;
@@ -68,6 +69,7 @@ final _routerProvider = Provider<GoRouter>((ref) {
           loc.startsWith('/support') ||
           loc.startsWith('/game') ||
           loc.startsWith('/legal') ||
+          loc.startsWith('/payment-return') ||
           loc == '/order-type';
 
       if (user == null) {
@@ -155,6 +157,16 @@ final _routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/orders',
         builder: (_, __) => const CustomerDesignScope(child: OrderHistoryScreen()),
+      ),
+      // العودة من صفحة دفع ميسر (web/pay.html)
+      GoRoute(
+        path: '/payment-return/:checkoutId',
+        builder: (_, state) => CustomerDesignScope(
+          child: PaymentReturnScreen(
+            checkoutId: state.pathParameters['checkoutId']!,
+            status: state.uri.queryParameters['status'],
+          ),
+        ),
       ),
       GoRoute(
         path: '/profile',
