@@ -20,10 +20,9 @@ extension OrderTypeExt on OrderType {
 
 // طريقة الدفع — بطاقة/آبل باي/مدى غير مفعّلة حالياً في الواجهة (لا توجد
 // بوابة دفع مربوطة بعد)، والحقول جاهزة لتفعيلها لاحقاً دون تعديل بنية
-// الطلب. leanBankTransfer مبنية لكن مؤجَّلة مؤقتاً (راجع cloudflare/lean-payments)
-// — الخيار الفعلي الحالي بجانب النقد هو manualBankTransfer (تحويل يدوي +
+// الطلب. الخيار الفعلي الحالي بجانب النقد هو manualBankTransfer (تحويل يدوي +
 // رفع إيصال يراجعه الأدمن يدوياً، بلا أي ربط API خارجي)
-enum PaymentMethod { cash, card, applePay, mada, leanBankTransfer, manualBankTransfer }
+enum PaymentMethod { cash, card, applePay, mada, manualBankTransfer }
 
 extension PaymentMethodExt on PaymentMethod {
   String get label {
@@ -36,8 +35,6 @@ extension PaymentMethodExt on PaymentMethod {
         return 'Apple Pay';
       case PaymentMethod.mada:
         return 'مدى';
-      case PaymentMethod.leanBankTransfer:
-        return 'دفع مباشر من حسابك البنكي';
       case PaymentMethod.manualBankTransfer:
         return 'تحويل بنكي';
     }
@@ -275,10 +272,6 @@ class OrderModel {
   final DateTime? driverLocationUpdatedAt;
   final PaymentMethod paymentMethod;
   final PaymentStatus paymentStatus;
-  // معرّف "نية الدفع" عند لين (Lean) لطلبات الدفع المباشر من الحساب البنكي —
-  // تكتبه الدالة الخلفية (Cloudflare Worker) عند فتح نافذة الدفع، وتقرأه عند
-  // وصول إشعار نتيجة الدفع (webhook) لمطابقته بالطلب الصحيح
-  final String? leanPaymentIntentId;
   // إيصال التحويل البنكي اليدوي الذي يرفعه العميل (صورة أو PDF): صيغته فقط مثل
   // receipt.pdf، والملف خاص (الطلبات القديمة قد تحوي رابطاً كاملاً) —
   // يراجعه الأدمن يدوياً قبل تأكيد الدفع، لا تحقّق تلقائي
@@ -323,7 +316,6 @@ class OrderModel {
     this.driverLocationUpdatedAt,
     this.paymentMethod = PaymentMethod.cash,
     this.paymentStatus = PaymentStatus.pending,
-    this.leanPaymentIntentId,
     this.paymentReceiptUrl,
     this.unavailableItemIds = const [],
   });
@@ -410,7 +402,6 @@ class OrderModel {
         (s) => s.name == (map['paymentStatus'] ?? 'pending'),
         orElse: () => PaymentStatus.pending,
       ),
-      leanPaymentIntentId: map['leanPaymentIntentId'],
       paymentReceiptUrl: map['paymentReceiptUrl'],
       unavailableItemIds: List<String>.from(map['unavailableItemIds'] ?? []),
     );
@@ -456,7 +447,6 @@ class OrderModel {
           : null,
       'paymentMethod': paymentMethod.name,
       'paymentStatus': paymentStatus.name,
-      'leanPaymentIntentId': leanPaymentIntentId,
       'paymentReceiptUrl': paymentReceiptUrl,
       'unavailableItemIds': unavailableItemIds,
     };
@@ -478,7 +468,6 @@ class OrderModel {
     double? driverLat,
     double? driverLng,
     DateTime? driverLocationUpdatedAt,
-    String? leanPaymentIntentId,
     String? paymentReceiptUrl,
   }) {
     return OrderModel(
@@ -515,7 +504,6 @@ class OrderModel {
       driverLocationUpdatedAt: driverLocationUpdatedAt ?? this.driverLocationUpdatedAt,
       paymentMethod: paymentMethod,
       paymentStatus: paymentStatus ?? this.paymentStatus,
-      leanPaymentIntentId: leanPaymentIntentId ?? this.leanPaymentIntentId,
       paymentReceiptUrl: paymentReceiptUrl ?? this.paymentReceiptUrl,
     );
   }

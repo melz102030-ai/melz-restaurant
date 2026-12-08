@@ -27,7 +27,6 @@ import '../../../core/models/menu_item_model.dart';
 import '../../../core/models/user_model.dart';
 import '../../../core/services/order_service.dart';
 import '../../../core/services/delivery_zone_service.dart';
-import '../../../core/services/lean_payment_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../shared/widgets/app_button.dart';
 import '../../../shared/widgets/gradient_container.dart';
@@ -475,77 +474,6 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       backgroundColor: Colors.transparent,
       builder: (_) => _BankTransferSheet(orderId: orderId, total: total),
     );
-  }
-
-  // ── لين (Lean) — مؤجَّل مؤقتاً، الكود جاهز ولم يُحذف لإعادة التفعيل لاحقاً ──
-  //
-  // يفتح واجهة لين لدفع الطلب المُنشأ للتو مباشرة من حساب العميل البنكي.
-  // نكمل لشاشة التتبع دائماً بعد هذه الدالة (نجاح أو إلغاء أو فشل) —
-  // الطلب موجود أصلاً بحالة "بانتظار الدفع"، والتأكيد الحقيقي يصل لاحقاً
-  // عبر webhook من لين لا من رد الواجهة هنا (راجع cloudflare/lean-payments).
-  //
-  // عند إعادة التفعيل: حمّل سكربت لين قبل استدعاء هذه الدالة، لأنه أُزيل من
-  // web/index.html حتى لا يحمّله كل زائر (1.7MB وخدمات خارجية):
-  // https://cdn.leantech.me/link/loader/prod/sa/latest/lean-link-loader.min.js
-  //
-  // نستخدم حزمة الويب الرسمية للين عبر dart:js — وليس حزمة lean_sdk_flutter لـ Flutter، لأنها مخصَّصة
-  // فقط لأندرويد/iOS عبر WebView أصلي ولا تعمل إطلاقاً على تطبيق ويب
-  // (وهذا سبب فشل أول محاولة تجريبية: "تعذّر فتح الدفع البنكي")
-  // ignore: unused_element
-  Future<void> _startLeanPayment(String orderId) async {
-    try {
-      final intent = await LeanPaymentService.createPaymentIntent(orderId);
-      final completer = Completer<void>();
-
-      final config = js.JsObject.jsify({
-        'app_token': intent.appToken,
-        'payment_intent_id': intent.paymentIntentId,
-        // TODO: اربطها بإعداد فعلي عند الانتقال لحساب لين الإنتاجي لاحقاً
-        'sandbox': true,
-        'access_token': '',
-        'callback': js.JsFunction.withThis((dynamic _, dynamic data) {
-          String? status;
-          try {
-            status = (data as js.JsObject)['status'] as String?;
-          } catch (_) {}
-          if (mounted) {
-            final succeeded = status?.toUpperCase() == 'SUCCESS';
-            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-              content: Text(succeeded
-                  ? 'أُرسل طلب الدفع، بانتظار تأكيد البنك'
-                  : 'لم يكتمل الدفع — يمكنك المحاولة مجدداً من صفحة تتبع الطلب'),
-              backgroundColor: succeeded ? AppColors.success : AppColors.warning,
-            ));
-          }
-          if (!completer.isCompleted) completer.complete();
-        }),
-      });
-
-      final lean = js.context['Lean'];
-      if (lean is js.JsObject) {
-        lean.callMethod('pay', [config]);
-      } else {
-        throw Exception('lean-sdk-not-loaded');
-      }
-
-      // احتياط: لو ما استُدعي أي رد فعل (مثلاً السكربت فشل بصمت)، لا نُبقي
-      // العميل معلَّقاً إلى الأبد بانتظار مربّع دفع لن يظهر
-      unawaited(Future.delayed(const Duration(seconds: 45), () {
-        if (!completer.isCompleted) completer.complete();
-      }));
-
-      await completer.future;
-    } catch (e) {
-      // TODO: مؤقت للتشخيص — إظهار نص الخطأ الفعلي بدل رسالة عامة، حتى
-      // نعرف السبب الحقيقي وراء "تعذّر فتح الدفع البنكي" من أول محاولة
-      debugPrint('Lean payment error: $e');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('تعذّر فتح الدفع البنكي: $e'),
-          backgroundColor: AppColors.error,
-        ));
-      }
-    }
   }
 
   Future<void> _editContact(UserModel user) async {

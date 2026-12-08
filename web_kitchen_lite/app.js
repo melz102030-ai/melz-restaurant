@@ -537,7 +537,7 @@ var STATUS_LABEL = {
 };
 var PAYMENT_LABEL = {
   cash: 'نقداً عند الاستلام', card: 'بطاقة بنكية', applePay: 'Apple Pay', mada: 'مدى',
-  leanBankTransfer: 'دفع مباشر من حسابك البنكي', manualBankTransfer: 'تحويل بنكي',
+  manualBankTransfer: 'تحويل بنكي',
 };
 var STATUS_COLOR = {
   pending: 'var(--st-pending)', confirmed: 'var(--st-confirmed)', preparing: 'var(--st-preparing)',
