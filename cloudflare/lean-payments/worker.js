@@ -952,12 +952,16 @@ async function migrateGuestOrders(env, adminToken, idToken, e164, newUid) {
   }
 }
 
-// إعادة تعيين كلمة مرور موظف بعد التحقق من رمز OTP من جهة الخادم — بلا جلسة Firebase،
-// فيُستخدَم عند نسيان كلمة المرور قبل تسجيل الدخول. OTP يُتحقق منه هنا لا من المتصفح.
-async function handleResetPasswordByOtp(request, env) {
-  let phone, otp, newPassword;
+// استعادة كلمة مرور الموظف على خطوتين، بلا جلسة Firebase:
+// 1) /staff/verify-reset-otp يتحقق من الرمز مرة واحدة (بعدّاد الأخطاء والقفل)، ويعطي تصريحاً
+//    لمرة واحدة صالحاً 10 دقائق، فلا تُطلب كلمة مرور جديدة قبل صحة الرمز.
+// 2) /staff/reset-password-otp يغيّر كلمة المرور بالتصريح. ويقبل الرمز مباشرة للنسخ القديمة من التطبيق.
+const RESET_TOKEN_TTL = 600;
+
+async function handleVerifyResetOtp(request, env) {
+  let phone, otp;
   try {
-    ({ phone, otp, newPassword } = await request.json());
+    ({ phone, otp } = await request.json());
   } catch {
     return json({ error: "invalid-body" }, 400);
   }
@@ -967,21 +971,62 @@ async function handleResetPasswordByOtp(request, env) {
   if (typeof otp !== "string" || otp.trim().length < 4) {
     return json({ error: "invalid-body", message: "رمز التحقق مطلوب" }, 400);
   }
-  if (typeof newPassword !== "string" || newPassword.length < 6 || newPassword.length > 128) {
-    return json({ error: "weak-password", message: "كلمة المرور يجب أن تكون 6 أحرف على الأقل" }, 400);
-  }
-  if (!env.AUTHENTICA_KEY) return json({ error: "otp-not-configured" }, 503);
+  if (!env.AUTHENTICA_KEY || !env.OTP_RATE) return json({ error: "otp-not-configured" }, 503);
 
-  phone = phone.trim();
-
-  const e164 = normalizePhone(phone);
+  const e164 = normalizePhone(phone.trim());
   const check = await verifyOtpLimited(env, e164, () => verifyOtpServerSide(env, e164, otp));
   if (!check.ok) {
     if (check.locked) return otpLockedResponse(check.retryAfter);
     return json({ error: "otp-invalid", message: "رمز التحقق غير صحيح" }, 401);
   }
+  // الرمز لا يصل إلا لرقم موظف (/staff/otp/send)، فهذا تحقق إضافي فقط بالإجابة نفسها
+  const staff = await findStaffByPhone(env, e164);
+  if (staff.error) return json({ error: "otp-invalid", message: "رمز التحقق غير صحيح" }, 401);
 
-  const staff = await findStaffByPhone(env, phone);
+  const resetToken = [...crypto.getRandomValues(new Uint8Array(32))]
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+  await env.OTP_RATE.put(`reset:${resetToken}`, JSON.stringify({ e164 }), { expirationTtl: RESET_TOKEN_TTL });
+  return json({ ok: true, resetToken, expiresIn: RESET_TOKEN_TTL });
+}
+
+async function handleResetPasswordByOtp(request, env) {
+  let phone, otp, resetToken, newPassword;
+  try {
+    ({ phone, otp, resetToken, newPassword } = await request.json());
+  } catch {
+    return json({ error: "invalid-body" }, 400);
+  }
+  if (typeof phone !== "string" || phone.trim().length < 7) {
+    return json({ error: "invalid-body", message: "رقم الجوال مطلوب" }, 400);
+  }
+  const byToken = typeof resetToken === "string" && /^[0-9a-f]{64}$/.test(resetToken);
+  if (!byToken && (typeof otp !== "string" || otp.trim().length < 4)) {
+    return json({ error: "invalid-body", message: "رمز التحقق مطلوب" }, 400);
+  }
+  if (typeof newPassword !== "string" || newPassword.length < 6 || newPassword.length > 128) {
+    return json({ error: "weak-password", message: "كلمة المرور يجب أن تكون 6 أحرف على الأقل" }, 400);
+  }
+  if (!env.AUTHENTICA_KEY) return json({ error: "otp-not-configured" }, 503);
+
+  const e164 = normalizePhone(phone.trim());
+  if (byToken) {
+    // التصريح لمرة واحدة ولرقمه فقط: يُحذف قبل أي تغيير
+    const key = `reset:${resetToken}`;
+    const grant = env.OTP_RATE ? await env.OTP_RATE.get(key, { type: "json" }).catch(() => null) : null;
+    if (!grant || grant.e164 !== e164) {
+      return json({ error: "reset-expired", message: "انتهت صلاحية التحقق، اطلب رمزاً جديداً" }, 401);
+    }
+    await env.OTP_RATE.delete(key);
+  } else {
+    const check = await verifyOtpLimited(env, e164, () => verifyOtpServerSide(env, e164, otp));
+    if (!check.ok) {
+      if (check.locked) return otpLockedResponse(check.retryAfter);
+      return json({ error: "otp-invalid", message: "رمز التحقق غير صحيح" }, 401);
+    }
+  }
+
+  const staff = await findStaffByPhone(env, e164);
   if (staff.error) return json(...STAFF_LOOKUP_ERRORS[staff.error]);
 
   // إعادة تعيين كلمة المرور وإبطال الجلسات المفتوحة
@@ -1147,6 +1192,7 @@ export default {
     if (url.pathname === "/orders") return handleCreateOrder(request, env);
     if (url.pathname === "/menu/option-availability") return handleOptionAvailability(request, env);
     if (url.pathname === "/staff/reset-password") return handleResetStaffPassword(request, env);
+    if (url.pathname === "/staff/verify-reset-otp") return handleVerifyResetOtp(request, env);
     if (url.pathname === "/staff/reset-password-otp") return handleResetPasswordByOtp(request, env);
     if (url.pathname === "/staff/check-phone") return handleCheckStaffPhone(request, env);
     if (url.pathname === "/customer/login-otp") return handleCustomerLoginOtp(request, env);

@@ -229,7 +229,7 @@ class _ForgotPasswordSheetState extends State<_ForgotPasswordSheet> {
   bool _isBusy = false;
   String? _error;
   String? _verifiedPhone;
-  String? _verifiedOtp;
+  String? _resetToken;
 
   @override
   void dispose() {
@@ -253,21 +253,24 @@ class _ForgotPasswordSheetState extends State<_ForgotPasswordSheet> {
     if (!mounted) return;
     setState(() => _isBusy = false);
 
-    // عرض ورقة OTP والانتظار حتى يتحقق المستخدم
-    // skipVerification=true: الـ Worker هو من يتحقق من الكود مع Authentica
-    // لمنع استهلاكه مرتين (مرة هنا ومرة في الخادم)
+    // الخادم يتحقق من الرمز داخل الورقة نفسها، فالرمز الخاطئ يبقى فيها برسالته، ولا
+    // تُطلب كلمة المرور إلا بعد تصريح صحيح منه
+    String? token;
     final otpCode = await showOtpVerifySheet(
       context,
       phone: phone,
       initialRetryAfter: retryAfter,
-      skipVerification: true,
       staffOnly: true,
+      verifier: (code) async {
+        token = await AuthService.verifyResetOtp(phone, code);
+        return token != null;
+      },
     );
-    if (!mounted || otpCode == null) return;
+    if (!mounted || otpCode == null || token == null) return;
 
     setState(() {
       _verifiedPhone = AuthenticaService.normalizePhone(phone);
-      _verifiedOtp = otpCode;
+      _resetToken = token;
       _step = 1;
     });
   }
@@ -287,7 +290,7 @@ class _ForgotPasswordSheetState extends State<_ForgotPasswordSheet> {
     try {
       await AuthService.resetPasswordByOtp(
         phone: _verifiedPhone!,
-        otp: _verifiedOtp!,
+        resetToken: _resetToken!,
         newPassword: pass,
       );
       if (!mounted) return;
@@ -298,15 +301,15 @@ class _ForgotPasswordSheetState extends State<_ForgotPasswordSheet> {
       ));
     } catch (e) {
       final message = e.toString().replaceAll('Exception: ', '');
-      // الرمز يُتحقق منه في الخادم عند الحفظ: إن رُفض أو قُفل الرقم نعود لخطوة الرمز
-      final codeRejected = message.contains('رمز التحقق') || message.contains('محاولات');
+      // انتهت صلاحية التصريح (10 دقائق): نعود لخطوة الرمز
+      final codeRejected = message.contains('انتهت صلاحية');
       if (mounted) {
         setState(() {
           _error = message;
           _isBusy = false;
           if (codeRejected) {
             _step = 0;
-            _verifiedOtp = null;
+            _resetToken = null;
             _passCtrl.clear();
             _pass2Ctrl.clear();
           }
