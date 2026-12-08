@@ -16,11 +16,17 @@ const TYPES = {
   ".txt": "text/plain; charset=utf-8",
 };
 
+// ترويسات الحماية العامة للموقع الحي (SEC-019) تُطبَّق هنا أيضاً، فيكشف الاختبار أي ترويسة تكسر الموقع
+const hosting = JSON.parse(readFileSync(new URL("../vercel.json", import.meta.url), "utf8"));
+const SITE_HEADERS = Object.fromEntries(
+  (hosting.headers.find((h) => h.source === "/(.*)")?.headers ?? []).map((h) => [h.key, h.value])
+);
+
 createServer((req, res) => {
   const path = normalize(decodeURIComponent(new URL(req.url, "http://x").pathname));
   let file = join(ROOT, path);
   if (existsSync(file) && statSync(file).isDirectory()) file = join(file, "index.html");
   if (!existsSync(file)) file = join(ROOT, "index.html");
-  res.writeHead(200, { "Content-Type": TYPES[extname(file)] ?? "application/octet-stream" });
+  res.writeHead(200, { ...SITE_HEADERS, "Content-Type": TYPES[extname(file)] ?? "application/octet-stream" });
   res.end(readFileSync(file));
 }).listen(PORT, "127.0.0.1");
