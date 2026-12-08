@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:js' as js;
 
 import 'package:file_picker/file_picker.dart';
@@ -10,6 +11,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:uuid/uuid.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/providers/auth_provider.dart';
@@ -46,6 +48,9 @@ class CartScreen extends ConsumerStatefulWidget {
 class _CartScreenState extends ConsumerState<CartScreen> {
   final _notesController = TextEditingController();
   bool _isPlacingOrder = false;
+  // مفتاح منع التكرار (SEC-009): يبقى نفسه عند إعادة إرسال الطلب نفسه، ويتجدد إن تغيّر
+  String? _orderKey;
+  String? _orderKeyFor;
   OrderType _orderType = OrderType.pickup;
   PaymentMethod _paymentMethod = PaymentMethod.cash;
   double? _deliveryLat;
@@ -351,7 +356,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       final deliveryFee = isDelivery ? pricing.fee : 0.0;
 
       final notes = _notesController.text.trim();
-      final placed = await OrderService.submitOrder({
+      final request = <String, dynamic>{
         'items': ref.read(cartProvider).map((c) => c.toOrderRequest()).toList(),
         'combos': ref.read(comboCartProvider).map((e) => e.toOrderRequest()).toList(),
         'orderType': (isDelivery ? OrderType.delivery : OrderType.pickup).name,
@@ -364,7 +369,15 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         'paymentMethod': _paymentMethod.name,
         // الخادم يرفض الطلب إن اختلف إجماليه عمّا رآه العميل على الشاشة
         'expectedTotal': cartTotal + deliveryFee,
-      });
+      };
+      final requestJson = jsonEncode(request);
+      if (_orderKeyFor != requestJson) {
+        _orderKey = const Uuid().v4();
+        _orderKeyFor = requestJson;
+      }
+      final placed = await OrderService.submitOrder({...request, 'idempotencyKey': _orderKey});
+      _orderKey = null;
+      _orderKeyFor = null;
       final orderId = placed.orderId;
       ref.read(cartProvider.notifier).clear();
       ref.read(comboCartProvider.notifier).clear();
