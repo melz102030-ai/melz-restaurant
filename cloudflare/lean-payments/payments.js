@@ -22,6 +22,11 @@ export const onlinePaymentsMode = (env) =>
 
 const EXPECTED_LIVE = false;
 
+// رسالة التحقق من الإشعار تصل بلا حقل live (ثبت 2026-12-08)، والتوثيق لا يحسم وجوده في إشعارات
+// الدفع. خادم الاختبار يرفض الصريح live: true فقط. خادم الإنتاج (المرحلة 4) يجب أن يشترط
+// live === true صراحةً، فلا تُقبل دفعة تجريبية على طلب حقيقي إن غاب الحقل.
+export const modeMatches = (event) => (EXPECTED_LIVE ? event.live === true : event.live !== true);
+
 // الجلسة صالحة لإنشاء طلب "بانتظار التأكيد" عند العودة خلال هذه المدة فقط.
 // الإشعار الموثَّق ينشئ الطلب في أي وقت، فالعميل دفع فعلاً.
 export const RETURN_WINDOW_MS = 2 * 60 * 60 * 1000;
@@ -82,14 +87,14 @@ export async function processWebhook(event, { env, store, now = new Date() }) {
     const { secret_token: _omit, ...rest } = event;
     await store.saveEvent(eventId, {
       type: String(event.type ?? ""),
-      live: event.live === true,
+      live: typeof event.live === "boolean" ? event.live : null,
       receivedAt: now,
       raw: JSON.stringify(rest).slice(0, 20000),
       processed: false,
     });
   }
 
-  const outcome = event.live === EXPECTED_LIVE ? await applyEvent(event, { env, store, now }) : "mode-mismatch";
+  const outcome = modeMatches(event) ? await applyEvent(event, { env, store, now }) : "mode-mismatch";
   await store.markEventProcessed(eventId, { result: outcome, processedAt: now });
   return reply(200, { ok: true, result: outcome });
 }

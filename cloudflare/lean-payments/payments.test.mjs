@@ -78,6 +78,20 @@ const event = (over = {}) => ({
 
 const run = (ev, store, e = env) => processWebhook(ev, { env: e, store, now: NOW });
 
+test("إشعار دفع بلا حقل live على خادم الاختبار: يُطبَّق (رسالة التحقق الحقيقية جاءت بلا live)", async () => {
+  const store = memoryStore({ checkouts: [checkout()] });
+  const { live: _drop, ...noLive } = event();
+  assert.equal((await run(noLive, store)).body.result, "paid");
+  const verification = await run({ id: "evt_v", type: "webhook_verification", secret_token: SECRET, data: {} }, store);
+  assert.equal(verification.body.result, "verification");
+  assert.equal(store.s.events.get("evt_v").live, null);
+});
+
+test("live بصيغة غير منطقية لا تُعامل كحية: النص \"true\" ليس true", async () => {
+  const store = memoryStore({ checkouts: [checkout()] });
+  assert.equal((await run(event({ live: "true" }), store)).body.result, "paid");
+});
+
 test("مبلغ الهللة دقيق", () => {
   assert.equal(toHalalas(57.5), 5750);
   assert.equal(toHalalas(0.1 + 0.2), 30);
