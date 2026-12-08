@@ -234,9 +234,18 @@ const firstOrderNumber = (env) => Number(env.FIRST_ORDER_NUMBER) || 1448;
 
 // يأخذ رقم الطلب التالي من العدّاد ويكتب الطلب في معاملة واحدة، فلا يضيع رقم
 // ولا يتكرر. Firestore يعيد ABORTED عند تزاحم طلبات متزامنة فتُعاد المحاولة.
-async function commitOrder(env, token, fields) {
+// مفتاح منع التكرار (SEC-009): معرّف الطلب مشتق من الحساب والمفتاح، فإعادة إرسال الطلب نفسه
+// (كانقطاع الشبكة بعد الحفظ ثم إعادة المحاولة) تُرجع الطلب المحفوظ ولا تنشئ طلباً ثانياً
+async function idempotentOrderId(uid, key) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${uid}:${key}`));
+  return `k${[...new Uint8Array(digest)].slice(0, 12).map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+}
+
+// fixedId: معرّف مفتاح منع التكرار. إن وُجد طلب به أُرجع كما هو ({ existing }) بلا أي كتابة
+async function commitOrder(env, token, fields, fixedId = null) {
   const docRoot = `projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents`;
   const counterName = `${docRoot}/counters/orderSequence`;
+  const fixedName = fixedId ? `${docRoot}/orders/${fixedId}` : null;
 
   for (let attempt = 0; attempt < 6; attempt++) {
     if (attempt > 0) {
@@ -248,15 +257,20 @@ async function commitOrder(env, token, fields) {
 
     const getRes = await fsFetch(env, token, ":batchGet", {
       method: "POST",
-      body: JSON.stringify({ documents: [counterName], transaction }),
+      body: JSON.stringify({ documents: fixedName ? [counterName, fixedName] : [counterName], transaction }),
     });
     if (!getRes.ok) throw new Error(`counter-read-failed: ${await getRes.text()}`);
     const rows = await getRes.json();
-    const found = rows.find((r) => r.found)?.found;
+    const existing = fixedName && rows.find((r) => r.found?.name === fixedName)?.found;
+    if (existing) {
+      await fsFetch(env, token, ":rollback", { method: "POST", body: JSON.stringify({ transaction }) }).catch(() => {});
+      return { existing: docFields(existing.fields), orderId: fixedId };
+    }
+    const found = rows.find((r) => r.found?.name === counterName)?.found;
     const counter = found ? docFields(found.fields) : {};
     const orderNumber = Number.isInteger(counter.next) ? counter.next : firstOrderNumber(env);
 
-    const orderId = newDocId();
+    const orderId = fixedId ?? newDocId();
     const orderFields = { ...fields, orderNumber };
     const commitRes = await fsFetch(env, token, ":commit", {
       method: "POST",
@@ -277,7 +291,10 @@ async function commitOrder(env, token, fields) {
       }),
     });
     if (commitRes.ok) return { orderId, orderNumber };
-    if (commitRes.status !== 409) throw new Error(`commit-failed: ${await commitRes.text()}`);
+    const failure = await commitRes.text();
+    // طلب مكرر سبقه في اللحظة نفسها: المحاولة التالية تجده فتُرجعه
+    const duplicate = fixedId && /FAILED_PRECONDITION|ALREADY_EXISTS/.test(failure);
+    if (commitRes.status !== 409 && !duplicate) throw new Error(`commit-failed: ${failure}`);
   }
   throw new Error("commit-contention");
 }
@@ -293,6 +310,11 @@ async function handleCreateOrder(request, env) {
     body = await request.json();
   } catch {
     return json({ error: "invalid-body" }, 400);
+  }
+
+  const key = body.idempotencyKey;
+  if (key !== undefined && (typeof key !== "string" || !/^[\w-]{16,64}$/.test(key))) {
+    return json({ error: "invalid-idempotency-key" }, 400);
   }
 
   // كتابة الطلب تتم بصلاحية إدارية، فيجب التأكد من صحة هوية المتصل قبلها:
@@ -312,13 +334,26 @@ async function handleCreateOrder(request, env) {
 
   try {
     const adminToken = await getFirestoreAdminToken(env);
+    const fixedId = key && body.dryRun !== true ? await idempotentOrderId(uid, key) : null;
+    const sameOrder = (order, orderId) =>
+      order.customerId === uid
+        ? json({ orderId, orderNumber: order.orderNumber, total: order.total, duplicate: true })
+        : json({ error: "idempotency-conflict" }, 409);
+
+    // الطلب نفسه محفوظ من قبل: يُرجع قبل إعادة التسعير، فتغيّر الأسعار بعده لا يرفض إعادة المحاولة
+    if (fixedId) {
+      const prior = await fsFetch(env, adminToken, `/orders/${fixedId}`);
+      if (prior.ok) return sameOrder(docFields((await prior.json()).fields), fixedId);
+      if (prior.status !== 404) throw new Error(`idempotency-read-failed: ${prior.status}`);
+    }
+
     const context = await loadOrderContext(env, adminToken, body);
     const priced = priceOrder({ request: body, ...context });
 
     if (body.dryRun === true) return json({ dryRun: true, ...priced });
 
     const now = new Date();
-    const { orderId, orderNumber } = await commitOrder(env, adminToken, {
+    const { orderId, orderNumber, existing } = await commitOrder(env, adminToken, {
       ...priced,
       customerId: uid,
       ...customerContact(profile),
@@ -341,7 +376,8 @@ async function handleCreateOrder(request, env) {
       paymentStatus: "pending",
       paymentReceiptUrl: null,
       unavailableItemIds: [],
-    });
+    }, fixedId);
+    if (existing) return sameOrder(existing, orderId);
     return json({ orderId, orderNumber, total: priced.total });
   } catch (e) {
     if (e instanceof OrderRejected) {
