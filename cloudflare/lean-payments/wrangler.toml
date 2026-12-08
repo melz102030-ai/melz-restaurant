@@ -36,7 +36,7 @@ name = "melz-staging-payments"
 
 [[env.staging.kv_namespaces]]
 binding = "OTP_RATE"
-id = "STAGING_KV_ID_PENDING"
+id = "b4a78b4daf0543489a624daf3d1f5fec"
 
 [env.staging.vars]
 FIREBASE_PROJECT_ID = "melz-staging"
