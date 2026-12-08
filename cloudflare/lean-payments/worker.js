@@ -6,6 +6,14 @@
 import { priceOrder, removeUnavailableItems, setOptionAvailability, OrderRejected, customerContact } from "./pricing.js";
 import { canDeleteUser, canReclaimStaffAccount, canResetStaffPassword } from "./staff.js";
 import { checkOtpLock, recordOtpResult, otpLockedMessage } from "./otp-guard.js";
+import {
+  isOnlineMethod,
+  onlinePaymentFields,
+  onlinePaymentsMode,
+  processReturn,
+  processWebhook,
+  toHalalas,
+} from "./payments.js";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -343,6 +351,32 @@ async function openOrdersCount(env, token, uid) {
   return rows.filter((r) => r.document && !CLOSED_STATUSES.has(docFields(r.document.fields).status)).length;
 }
 
+// حقول الطلب الجديد الثابتة. base: الطلب المسعَّر مع العميل وبيانات تواصله
+function buildNewOrder(base, now, payment = { paymentStatus: "pending" }) {
+  return {
+    ...base,
+    status: "pending",
+    createdAt: now,
+    updatedAt: now,
+    estimatedTime: null,
+    kitchenNotes: null,
+    estimatedMinutes: null,
+    estimatedSetAt: null,
+    driverId: null,
+    driverName: null,
+    driverPhone: null,
+    assignedAt: null,
+    driverAcceptedAt: null,
+    pickedUpAt: null,
+    driverLat: null,
+    driverLng: null,
+    driverLocationUpdatedAt: null,
+    paymentReceiptUrl: null,
+    unavailableItemIds: [],
+    ...payment,
+  };
+}
+
 async function handleCreateOrder(request, env) {
   const authHeader = request.headers.get("Authorization") || "";
   const idToken = authHeader.replace(/^Bearer\s+/i, "").trim();
@@ -404,30 +438,12 @@ async function handleCreateOrder(request, env) {
     if (body.dryRun === true) return json({ dryRun: true, ...priced });
 
     const now = new Date();
-    const { orderId, orderNumber, existing } = await commitOrder(env, adminToken, {
-      ...priced,
-      customerId: uid,
-      ...customerContact(profile),
-      status: "pending",
-      createdAt: now,
-      updatedAt: now,
-      estimatedTime: null,
-      kitchenNotes: null,
-      estimatedMinutes: null,
-      estimatedSetAt: null,
-      driverId: null,
-      driverName: null,
-      driverPhone: null,
-      assignedAt: null,
-      driverAcceptedAt: null,
-      pickedUpAt: null,
-      driverLat: null,
-      driverLng: null,
-      driverLocationUpdatedAt: null,
-      paymentStatus: "pending",
-      paymentReceiptUrl: null,
-      unavailableItemIds: [],
-    }, fixedId);
+    const { orderId, orderNumber, existing } = await commitOrder(
+      env,
+      adminToken,
+      buildNewOrder({ ...priced, customerId: uid, ...customerContact(profile) }, now),
+      fixedId,
+    );
     if (existing) return sameOrder(existing, orderId);
     return json({ orderId, orderNumber, total: priced.total });
   } catch (e) {
@@ -440,6 +456,174 @@ async function handleCreateOrder(request, env) {
 }
 
 // العميل يوافق على إزالة ما نفد من طلبه — القواعد تمنع أي متصفح من تعديل الأسعار
+// ─── الدفع الإلكتروني (ميسر، المرحلة 2) ─────────────────────────────────────
+// المنطق في payments.js. هنا ربطه بـ Firestore وبهوية العميل فقط.
+
+function firestoreStore(env, tokenPromise) {
+  const token = () => tokenPromise;
+  const docRoot = `projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents`;
+
+  const getDoc = async (path) => {
+    const res = await fsFetch(env, await token(), path);
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`firestore-get-failed ${path}: ${res.status}`);
+    const doc = await res.json();
+    return { id: doc.name.split("/").pop(), ...docFields(doc.fields) };
+  };
+  // إنشاء بشرط عدم الوجود: false إن كان موجوداً
+  const createDoc = async (path, fields) => {
+    const res = await fsFetch(env, await token(), ":commit", {
+      method: "POST",
+      body: JSON.stringify({
+        writes: [{ update: { name: `${docRoot}/${path}`, fields: toFsFields(fields) }, currentDocument: { exists: false } }],
+      }),
+    });
+    if (res.ok) return true;
+    const failure = await res.text();
+    if (/FAILED_PRECONDITION|ALREADY_EXISTS/.test(failure)) return false;
+    throw new Error(`firestore-create-failed ${path}: ${failure}`);
+  };
+  // تعديل حقول محددة لمستند موجود فقط، فلا يُنشأ مستند ناقص خطأً
+  const patchDoc = async (path, fields) => {
+    const mask = Object.keys(fields).map((f) => `updateMask.fieldPaths=${encodeURIComponent(f)}`).join("&");
+    const res = await fsFetch(env, await token(), `${path}?${mask}&currentDocument.exists=true`, {
+      method: "PATCH",
+      body: JSON.stringify({ fields: toFsFields(fields) }),
+    });
+    if (!res.ok) throw new Error(`firestore-patch-failed ${path}: ${await res.text()}`);
+  };
+
+  return {
+    getEvent: (id) => getDoc(`/payment_events/${id}`),
+    saveEvent: (id, fields) => createDoc(`payment_events/${id}`, fields),
+    markEventProcessed: (id, fields) => patchDoc(`/payment_events/${id}`, { ...fields, processed: true }),
+    getCheckout: (id) => getDoc(`/checkouts/${id}`),
+    updateCheckout: (id, fields) => patchDoc(`/checkouts/${id}`, fields),
+    getOrder: (id) => getDoc(`/orders/${id}`),
+    patchOrder: (id, fields) => patchDoc(`/orders/${id}`, fields),
+    createOrder: async (checkout, pay, now) => {
+      const fields = buildNewOrder(checkout.order, now, onlinePaymentFields(checkout, pay));
+      const { existing } = await commitOrder(env, await token(), fields, checkout.id);
+      return !existing;
+    },
+    createCheckout: (id, fields) => createDoc(`checkouts/${id}`, fields),
+  };
+}
+
+// هوية العميل: قراءة ملفه بتوكنه تجعل Firestore تتحقق من التوقيع (كما في handleCreateOrder)
+async function verifiedCustomer(request, env) {
+  const idToken = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "").trim();
+  const uid = idToken ? decodeUid(idToken) : null;
+  if (!uid || !/^[\w-]+$/.test(uid)) return { error: json({ error: "unauthenticated" }, 401) };
+  const res = await fsFetch(env, idToken, `/users/${uid}`);
+  if (res.status === 401 || res.status === 403) return { error: json({ error: "unauthenticated" }, 401) };
+  if (res.status === 404) {
+    return { error: json({ error: "profile-missing", message: "تعذّر بدء الدفع، أعد تحميل الصفحة وحاول مجدداً" }, 403) };
+  }
+  if (!res.ok) return { error: json({ error: "profile-read-failed", message: "تعذّر بدء الدفع، حاول مجدداً" }, 502) };
+  return { uid, profile: docFields((await res.json()).fields) };
+}
+
+const onlineDisabled = () =>
+  json({ error: "online-payment-disabled", message: "الدفع الإلكتروني غير متاح حالياً" }, 403);
+
+async function handleCreateCheckout(request, env) {
+  if (!onlinePaymentsMode(env)) return onlineDisabled();
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: "invalid-body" }, 400);
+  }
+  if (!isOnlineMethod(body?.paymentMethod)) return json({ error: "invalid-payment-method" }, 400);
+
+  const caller = await verifiedCustomer(request, env);
+  if (caller.error) return caller.error;
+  const { uid, profile } = caller;
+
+  try {
+    const adminToken = await getFirestoreAdminToken(env);
+    if ((await openOrdersCount(env, adminToken, uid)) >= MAX_OPEN_ORDERS) {
+      return json({
+        error: "too-many-open-orders",
+        message: `لديك ${MAX_OPEN_ORDERS} طلبات قيد التنفيذ، اطلب مجدداً بعد استلام أحدها`,
+      }, 429);
+    }
+    const context = await loadOrderContext(env, adminToken, body);
+    const priced = priceOrder({ request: body, ...context, allowOnline: true });
+    const amountHalalas = toHalalas(priced.total);
+    const now = new Date();
+    const checkoutId = newDocId();
+    const store = firestoreStore(env, Promise.resolve(adminToken));
+    await store.createCheckout(checkoutId, {
+      customerId: uid,
+      method: body.paymentMethod,
+      amountHalalas,
+      total: priced.total,
+      order: { ...priced, customerId: uid, ...customerContact(profile) },
+      state: "initiated",
+      createdAt: now,
+      updatedAt: now,
+    });
+    return json({ checkoutId, amountHalalas, total: priced.total, project: env.FIREBASE_PROJECT_ID });
+  } catch (e) {
+    if (e instanceof OrderRejected) return json({ error: e.code, message: e.message }, e.status);
+    console.error("create-checkout-failed", String(e));
+    return json({ error: "checkout-failed", message: "تعذّر بدء الدفع، حاول مجدداً" }, 502);
+  }
+}
+
+async function handleCheckoutReturn(request, env) {
+  if (!onlinePaymentsMode(env)) return onlineDisabled();
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: "invalid-body" }, 400);
+  }
+  const caller = await verifiedCustomer(request, env);
+  if (caller.error) return caller.error;
+  try {
+    const store = firestoreStore(env, getFirestoreAdminToken(env));
+    const { status, body: out } = await processReturn(
+      { uid: caller.uid, checkoutId: body?.checkoutId, status: body?.status },
+      { store },
+    );
+    return json(out, status);
+  } catch (e) {
+    console.error("checkout-return-failed", String(e));
+    return json({ error: "return-failed", message: "تعذّر التحقق من الدفع، حدّث الصفحة" }, 502);
+  }
+}
+
+const MAX_WEBHOOK_BYTES = 64 * 1024;
+
+async function handleMoyasarWebhook(request, env) {
+  if (Number(request.headers.get("Content-Length") || 0) > MAX_WEBHOOK_BYTES) {
+    return json({ error: "too-large" }, 413);
+  }
+  let event;
+  try {
+    const text = await request.text();
+    if (text.length > MAX_WEBHOOK_BYTES) return json({ error: "too-large" }, 413);
+    event = JSON.parse(text);
+  } catch {
+    return json({ error: "invalid-body" }, 400);
+  }
+  try {
+    // التوكن يُطلب عند أول قراءة فقط، أي بعد التحقق من السر
+    let tokenPromise;
+    const lazyToken = { then: (ok, fail) => (tokenPromise ??= getFirestoreAdminToken(env)).then(ok, fail) };
+    const store = firestoreStore(env, lazyToken);
+    const { status, body } = await processWebhook(event, { env, store });
+    return json(body, status);
+  } catch (e) {
+    // 500 لتعيد ميسر الإرسال (حتى 5 مرات)؛ المعالجة آمنة للتكرار
+    console.error("moyasar-webhook-failed", String(e));
+    return json({ error: "internal" }, 500);
+  }
+}
+
 async function handleAcknowledgeUnavailable(request, env) {
   const authHeader = request.headers.get("Authorization") || "";
   const idToken = authHeader.replace(/^Bearer\s+/i, "").trim();
@@ -1223,6 +1407,9 @@ export default {
     if (url.pathname === "/orders/acknowledge-unavailable") {
       return handleAcknowledgeUnavailable(request, env);
     }
+    if (url.pathname === "/checkouts") return handleCreateCheckout(request, env);
+    if (url.pathname === "/checkouts/return") return handleCheckoutReturn(request, env);
+    if (url.pathname === "/payments/moyasar/webhook") return handleMoyasarWebhook(request, env);
     return json({ error: "not-found" }, 404);
   },
 };

@@ -385,7 +385,7 @@ function cashAllowed(settings, isDelivery) {
   }
 }
 
-function checkPayment(method, settings, isDelivery) {
+function checkPayment(method, settings, isDelivery, allowOnline = false) {
   if (method === "cash") {
     if (!cashAllowed(settings, isDelivery)) {
       throw new OrderRejected(
@@ -402,13 +402,20 @@ function checkPayment(method, settings, isDelivery) {
     }
     return;
   }
-  // تُضاف هنا طرق الدفع الجديدة عند تفعيلها
+  // مدى وApple Pay (D-016): عبر جلسة الدفع وحدها (/checkouts)، التي تتحقق من مفتاح الإيقاف.
+  // مسار الطلبات العادي (/orders) لا يمرر allowOnline، فلا يُنشأ منه طلب إلكتروني بلا دفع.
+  if (allowOnline && (method === "mada" || method === "applePay")) {
+    if (settings.onlinePaymentEnabled !== true) {
+      throw new OrderRejected("online-payment-disabled", "الدفع الإلكتروني غير متاح حالياً", 403);
+    }
+    return;
+  }
   throw new OrderRejected("payment-not-allowed", "طريقة الدفع غير متاحة حالياً");
 }
 
 // يتحقق من كل شروط الطلب ويحسبه بالكامل. يعيد الحقول المالية وحقول التوصيل
 // الجاهزة للحفظ، أو يرمي OrderRejected برسالة تُعرض للعميل كما هي.
-export function priceOrder({ request, settings, zones, itemsById, combosById, nowMs = Date.now() }) {
+export function priceOrder({ request, settings, zones, itemsById, combosById, nowMs = Date.now(), allowOnline = false }) {
   if (!isRestaurantOpen(settings, nowMs)) {
     throw new OrderRejected("restaurant-closed", "المطعم مغلق حالياً، لا يمكن إرسال الطلب");
   }
@@ -435,7 +442,7 @@ export function priceOrder({ request, settings, zones, itemsById, combosById, no
     delivery = resolveDelivery(settings, zones, lat, lng);
   }
 
-  checkPayment(request.paymentMethod, settings, isDelivery);
+  checkPayment(request.paymentMethod, settings, isDelivery, allowOnline);
 
   const total = round2(subtotal + delivery.fee);
 

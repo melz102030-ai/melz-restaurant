@@ -1,0 +1,354 @@
+// اختبارات الدفع الإلكتروني (المرحلة 2، المعيار 2.2): الإشعار المزوّر أو غير المطابق والعودة
+// المزوّرة لا تجعل الطلب مدفوعاً أبداً. المخزن هنا بذاكرة، ولا اتصال بأي خدمة خارجية.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  onlinePaymentsMode,
+  paymentMismatch,
+  processReturn,
+  processWebhook,
+  safeEqual,
+  toHalalas,
+  RETURN_WINDOW_MS,
+} from "./payments.js";
+import worker from "./worker.js";
+
+const SECRET = "test-webhook-secret-0123456789";
+const env = { ONLINE_PAYMENTS: "test", FIREBASE_PROJECT_ID: "melz-staging", MOYASAR_WEBHOOK_SECRET: SECRET };
+const NOW = new Date("2026-12-08T12:00:00Z");
+
+function memoryStore({ checkouts = [], orders = [] } = {}) {
+  const s = {
+    events: new Map(),
+    checkouts: new Map(checkouts.map((c) => [c.id, { ...c }])),
+    orders: new Map(orders.map((o) => [o.id, { ...o }])),
+    created: 0,
+  };
+  return {
+    s,
+    getEvent: async (id) => s.events.get(id) ?? null,
+    saveEvent: async (id, f) => (s.events.has(id) ? false : (s.events.set(id, { ...f }), true)),
+    markEventProcessed: async (id, f) => s.events.set(id, { ...s.events.get(id), ...f, processed: true }),
+    getCheckout: async (id) => s.checkouts.get(id) ?? null,
+    updateCheckout: async (id, f) => s.checkouts.set(id, { ...s.checkouts.get(id), ...f }),
+    getOrder: async (id) => s.orders.get(id) ?? null,
+    patchOrder: async (id, f) => {
+      assert.ok(s.orders.has(id), "تعديل طلب غير موجود");
+      s.orders.set(id, { ...s.orders.get(id), ...f });
+    },
+    createOrder: async (checkout, pay) => {
+      if (s.orders.has(checkout.id)) return false;
+      s.created++;
+      s.orders.set(checkout.id, { id: checkout.id, ...checkout.order, ...pay, paymentId: pay.paymentId ?? null });
+      return true;
+    },
+  };
+}
+
+const checkout = (over = {}) => ({
+  id: "chk_0123456789abcdef",
+  customerId: "uid-1",
+  method: "mada",
+  amountHalalas: 5750,
+  total: 57.5,
+  order: { paymentMethod: "mada", total: 57.5, customerId: "uid-1" },
+  state: "initiated",
+  createdAt: new Date(NOW.getTime() - 60_000).toISOString(),
+  ...over,
+});
+
+const payment = (over = {}) => ({
+  id: "pay_111",
+  status: "paid",
+  amount: 5750,
+  currency: "SAR",
+  source: { type: "creditcard", company: "mada" },
+  metadata: { checkout_id: "chk_0123456789abcdef", project: "melz-staging" },
+  ...over,
+});
+
+const event = (over = {}) => ({
+  id: "evt_1",
+  type: "payment_paid",
+  live: false,
+  secret_token: SECRET,
+  data: payment(),
+  ...over,
+});
+
+const run = (ev, store, e = env) => processWebhook(ev, { env: e, store, now: NOW });
+
+test("مبلغ الهللة دقيق", () => {
+  assert.equal(toHalalas(57.5), 5750);
+  assert.equal(toHalalas(0.1 + 0.2), 30);
+  assert.equal(toHalalas(19.99), 1999);
+});
+
+test("مقارنة السر", async () => {
+  assert.equal(await safeEqual("abc", "abc"), true);
+  assert.equal(await safeEqual("abc", "abd"), false);
+  assert.equal(await safeEqual("abc", "abcd"), false);
+});
+
+test("الدفع الإلكتروني يعمل في الاختبار وعلى مشروع -staging فقط", () => {
+  assert.equal(onlinePaymentsMode(env), "test");
+  assert.equal(onlinePaymentsMode({ ...env, FIREBASE_PROJECT_ID: "melz-restaurant" }), null);
+  assert.equal(onlinePaymentsMode({ ...env, ONLINE_PAYMENTS: "live" }), null);
+  assert.equal(onlinePaymentsMode({ FIREBASE_PROJECT_ID: "melz-staging" }), null);
+});
+
+test("إشعار صحيح مطابق: يُنشأ الطلب مدفوعاً", async () => {
+  const store = memoryStore({ checkouts: [checkout()] });
+  const res = await run(event(), store);
+  assert.equal(res.status, 200);
+  assert.equal(res.body.result, "paid");
+  const order = store.s.orders.get("chk_0123456789abcdef");
+  assert.equal(order.paymentStatus, "paid");
+  assert.equal(order.paymentId, "pay_111");
+  assert.equal(order.paymentConfirmedBy, "webhook");
+  assert.equal(order.paidAmount, 57.5);
+  assert.equal(store.s.checkouts.get("chk_0123456789abcdef").state, "ordered");
+  const saved = store.s.events.get("evt_1");
+  assert.equal(saved.processed, true);
+  assert.ok(!saved.raw.includes(SECRET), "السر لا يُحفظ");
+});
+
+test("Apple Pay عبر مدى: مطابق", async () => {
+  const store = memoryStore({ checkouts: [checkout({ method: "applePay" })] });
+  const ev = event({ data: payment({ source: { type: "applepay", company: "mada" } }) });
+  assert.equal((await run(ev, store)).body.result, "paid");
+});
+
+test("سر خاطئ أو مفقود: 401 ولا شيء يُكتب", async () => {
+  for (const token of ["wrong-secret-0123456789", "", undefined, 123]) {
+    const store = memoryStore({ checkouts: [checkout()] });
+    const res = await run(event({ secret_token: token }), store);
+    assert.equal(res.status, 401);
+    assert.equal(store.s.events.size, 0);
+    assert.equal(store.s.orders.size, 0);
+  }
+});
+
+test("بلا سر مضبوط أو خارج النسخة التجريبية: 503 ولا شيء يُكتب", async () => {
+  for (const e of [
+    { ...env, MOYASAR_WEBHOOK_SECRET: undefined },
+    { ...env, MOYASAR_WEBHOOK_SECRET: "short" },
+    { ...env, FIREBASE_PROJECT_ID: "melz-restaurant" },
+    { ...env, ONLINE_PAYMENTS: undefined },
+  ]) {
+    const store = memoryStore({ checkouts: [checkout()] });
+    const res = await run(event(), store, e);
+    assert.equal(res.status, 503);
+    assert.equal(store.s.orders.size, 0);
+  }
+});
+
+test("إشعار حي على خادم الاختبار: يُسجَّل ولا يُطبَّق", async () => {
+  const store = memoryStore({ checkouts: [checkout()] });
+  const res = await run(event({ live: true }), store);
+  assert.equal(res.body.result, "mode-mismatch");
+  assert.equal(store.s.orders.size, 0);
+});
+
+for (const [name, data, reason] of [
+  ["مبلغ أقل", payment({ amount: 5749 }), "amount"],
+  ["مبلغ أكبر", payment({ amount: 5751 }), "amount"],
+  ["مبلغ كسري", payment({ amount: 5750.5 }), "amount"],
+  ["مبلغ نصي", payment({ amount: "5750" }), "amount"],
+  ["عملة أخرى", payment({ currency: "USD" }), "currency"],
+  ["شبكة فيزا", payment({ source: { type: "creditcard", company: "visa" } }), "network"],
+  ["شبكة ماستركارد", payment({ source: { type: "creditcard", company: "master" } }), "network"],
+  ["بلا مصدر", payment({ source: undefined }), "network"],
+  ["طريقة غير المختارة", payment({ source: { type: "applepay", company: "mada" } }), "method"],
+  ["حالة غير مدفوعة", payment({ status: "initiated" }), "status"],
+  ["حالة مصرّح بها فقط", payment({ status: "authorized" }), "status"],
+]) {
+  test(`لا مطابقة (${name}): الطلب لا يُنشأ ولا يصبح مدفوعاً`, async () => {
+    const store = memoryStore({ checkouts: [checkout()] });
+    const res = await run(event({ data }), store);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.result, "mismatch");
+    assert.equal(store.s.orders.size, 0);
+    const c = store.s.checkouts.get("chk_0123456789abcdef");
+    assert.equal(c.state, "mismatch");
+    assert.equal(c.mismatch, reason);
+  });
+}
+
+test("عدم مطابقة بعد عودة العميل: الطلب يبقى بانتظار التأكيد مع سبب المشكلة", async () => {
+  const store = memoryStore({ checkouts: [checkout()] });
+  await processReturn({ uid: "uid-1", checkoutId: "chk_0123456789abcdef", status: "paid" }, { store, now: NOW });
+  const res = await run(event({ data: payment({ amount: 1 }) }), store);
+  assert.equal(res.body.result, "mismatch");
+  const order = store.s.orders.get("chk_0123456789abcdef");
+  assert.equal(order.paymentStatus, "pending");
+  assert.equal(order.paymentIssue, "amount");
+});
+
+test("مشروع آخر (المطعم الثاني على حساب ميسر نفسه): يُتجاهل", async () => {
+  const store = memoryStore({ checkouts: [checkout()] });
+  const data = payment({ metadata: { checkout_id: "chk_0123456789abcdef", project: "kababjik" } });
+  assert.equal((await run(event({ data }), store)).body.result, "other-project");
+  assert.equal(store.s.orders.size, 0);
+});
+
+test("جلسة غير موجودة أو معرّف غير صالح: يُتجاهل", async () => {
+  const store = memoryStore({ checkouts: [checkout()] });
+  const unknown = payment({ metadata: { checkout_id: "chk_doesnotexist00", project: "melz-staging" } });
+  assert.equal((await run(event({ data: unknown }), store)).body.result, "unknown-checkout");
+  const bad = payment({ metadata: { checkout_id: "../orders/x", project: "melz-staging" } });
+  assert.equal((await run(event({ id: "evt_2", data: bad }), store)).body.result, "no-checkout");
+  assert.equal(store.s.orders.size, 0);
+});
+
+test("دفعة لجلسة أخرى بمعرّف metadata مختلف عن الجلسة: لا مطابقة", () => {
+  assert.equal(paymentMismatch(payment({ metadata: { checkout_id: "other" } }), checkout()), "checkout");
+});
+
+test("تكرار الإشعار نفسه: يُعالج مرة واحدة", async () => {
+  const store = memoryStore({ checkouts: [checkout()] });
+  await run(event(), store);
+  const again = await run(event(), store);
+  assert.equal(again.body.duplicate, true);
+  assert.equal(store.s.created, 1);
+});
+
+test("إشعار حُفظ ولم تكتمل معالجته (خطأ سابق): يُعاد معالجته عند إعادة الإرسال", async () => {
+  const store = memoryStore({ checkouts: [checkout()] });
+  store.s.events.set("evt_1", { processed: false });
+  const res = await run(event(), store);
+  assert.equal(res.body.result, "paid");
+  assert.equal(store.s.orders.get("chk_0123456789abcdef").paymentStatus, "paid");
+});
+
+test("دفعة ثانية مختلفة لجلسة مدفوعة: لا تُحتسب وتُسجَّل للاسترداد", async () => {
+  const store = memoryStore({ checkouts: [checkout()] });
+  await run(event(), store);
+  const res = await run(event({ id: "evt_2", data: payment({ id: "pay_222" }) }), store);
+  assert.equal(res.body.result, "duplicate-payment");
+  assert.equal(store.s.orders.get("chk_0123456789abcdef").paymentId, "pay_111");
+  assert.equal(store.s.checkouts.get("chk_0123456789abcdef").duplicatePaymentId, "pay_222");
+});
+
+test("فشل الدفع: تُسجَّل الجلسة فاشلة ولا طلب", async () => {
+  const store = memoryStore({ checkouts: [checkout()] });
+  const data = payment({ status: "failed", source: { type: "creditcard", company: "mada", message: "INSUFFICIENT_FUNDS" } });
+  const res = await run(event({ type: "payment_failed", data }), store);
+  assert.equal(res.body.result, "failed");
+  assert.equal(store.s.orders.size, 0);
+  assert.equal(store.s.checkouts.get("chk_0123456789abcdef").state, "failed");
+});
+
+test("فشل ثم نجاح بإعادة المحاولة: يُنشأ الطلب مدفوعاً", async () => {
+  const store = memoryStore({ checkouts: [checkout()] });
+  await run(event({ type: "payment_failed", data: payment({ id: "pay_000", status: "failed" }) }), store);
+  const res = await run(event({ id: "evt_2" }), store);
+  assert.equal(res.body.result, "paid");
+});
+
+test("الاسترداد: يحدّث الطلب المطابق فقط", async () => {
+  const store = memoryStore({ checkouts: [checkout()] });
+  await run(event(), store);
+  const other = await run(event({ id: "evt_2", type: "payment_refunded", data: payment({ id: "pay_999", status: "refunded" }) }), store);
+  assert.equal(other.body.result, "refund-unmatched");
+  assert.equal(store.s.orders.get("chk_0123456789abcdef").paymentStatus, "paid");
+  await run(event({ id: "evt_3", type: "payment_refunded", data: payment({ status: "refunded" }) }), store);
+  assert.equal(store.s.orders.get("chk_0123456789abcdef").paymentStatus, "refunded");
+});
+
+test("حدث التحقق من الإشعار: يُحفظ بلا أثر (رمزه يظهر للمالك في السجل)", async () => {
+  const store = memoryStore();
+  const res = await run(event({ type: "webhook_verification", data: { verification_code: "123456" } }), store);
+  assert.equal(res.body.result, "verification");
+  assert.ok(store.s.events.get("evt_1").raw.includes("123456"));
+});
+
+// ─── العودة ──────────────────────────────────────────────────────────────────
+
+const ret = (store, over = {}) =>
+  processReturn({ uid: "uid-1", checkoutId: "chk_0123456789abcdef", status: "paid", ...over }, { store, now: NOW });
+
+test("العودة قبل الإشعار: الطلب يُنشأ بانتظار التأكيد، لا مدفوعاً", async () => {
+  const store = memoryStore({ checkouts: [checkout()] });
+  const res = await ret(store);
+  assert.equal(res.status, 200);
+  assert.equal(res.body.paymentStatus, "pending");
+  assert.equal(store.s.orders.get("chk_0123456789abcdef").paymentStatus, "pending");
+});
+
+test("العودة ثم الإشعار: الطلب نفسه يصبح مدفوعاً، بلا طلب ثانٍ", async () => {
+  const store = memoryStore({ checkouts: [checkout()] });
+  await ret(store);
+  await run(event(), store);
+  assert.equal(store.s.created, 1);
+  assert.equal(store.s.orders.get("chk_0123456789abcdef").paymentStatus, "paid");
+});
+
+test("الإشعار ثم العودة: تُرجع الطلب المدفوع ولا تغيّره", async () => {
+  const store = memoryStore({ checkouts: [checkout()] });
+  await run(event(), store);
+  const res = await ret(store);
+  assert.equal(res.body.paymentStatus, "paid");
+  assert.equal(store.s.created, 1);
+});
+
+test("العودة بحالة غير paid: لا طلب", async () => {
+  for (const status of ["failed", "initiated", undefined, "PAID"]) {
+    const store = memoryStore({ checkouts: [checkout()] });
+    const res = await ret(store, { status });
+    assert.equal(res.body.orderId, null);
+    assert.equal(store.s.orders.size, 0);
+  }
+});
+
+test("العودة من عميل آخر: 404 ولا طلب", async () => {
+  const store = memoryStore({ checkouts: [checkout()] });
+  const res = await ret(store, { uid: "uid-2" });
+  assert.equal(res.status, 404);
+  assert.equal(store.s.orders.size, 0);
+});
+
+test("العودة لجلسة غير مطابقة أو قديمة: لا طلب", async () => {
+  const mismatch = memoryStore({ checkouts: [checkout({ state: "mismatch" })] });
+  assert.equal((await ret(mismatch)).body.orderId, null);
+  const old = memoryStore({
+    checkouts: [checkout({ createdAt: new Date(NOW.getTime() - RETURN_WINDOW_MS - 1000).toISOString() })],
+  });
+  assert.equal((await ret(old)).body.orderId, null);
+  assert.equal(old.s.orders.size, 0);
+});
+
+test("العودة بمعرّف غير صالح: 400", async () => {
+  const store = memoryStore();
+  assert.equal((await ret(store, { checkoutId: "../x" })).status, 400);
+});
+
+// ─── على مستوى الخادم: الإنتاج لا يقبل شيئاً من هذا ─────────────────────────
+
+const post = (path, body, e) =>
+  worker.fetch(
+    new Request(`https://worker.test${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+    e,
+  );
+
+test("خادم الإنتاج: جلسة الدفع والعودة مرفوضتان، والإشعار 503", async () => {
+  const prod = { FIREBASE_PROJECT_ID: "melz-restaurant", MOYASAR_WEBHOOK_SECRET: SECRET, ONLINE_PAYMENTS: "test" };
+  globalThis.fetch = async (u) => {
+    throw new Error(`اتصال غير متوقع: ${u}`);
+  };
+  assert.equal((await post("/checkouts", { paymentMethod: "mada" }, prod)).status, 403);
+  assert.equal((await post("/checkouts/return", { checkoutId: "chk_0123456789abcdef" }, prod)).status, 403);
+  assert.equal((await post("/payments/moyasar/webhook", event(), prod)).status, 503);
+});
+
+test("الإشعار بسر خاطئ عبر الخادم: 401 بلا أي اتصال بقاعدة البيانات", async () => {
+  globalThis.fetch = async (u) => {
+    throw new Error(`اتصال غير متوقع: ${u}`);
+  };
+  const res = await post("/payments/moyasar/webhook", event({ secret_token: "nope-nope-nope-nope" }), env);
+  assert.equal(res.status, 401);
+});

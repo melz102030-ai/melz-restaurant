@@ -182,6 +182,24 @@ test("الحد الأدنى وطرق الدفع", () => {
   assert.equal(r.paymentMethod, "manualBankTransfer");
 });
 
+test("مدى وApple Pay: عبر جلسة الدفع فقط، وبمفتاح الإيقاف مفعّلاً", () => {
+  const one = { items: [{ itemId: "burger", quantity: 1 }] };
+  const on = { ...OPEN_SETTINGS, onlinePaymentEnabled: true };
+  const online = (method, settings, allowOnline) =>
+    priceOrder({ request: { orderType: "pickup", ...one, paymentMethod: method }, settings, zones: [], itemsById, combosById, allowOnline });
+  // مسار الطلبات العادي لا يقبلهما أبداً
+  for (const m of ["mada", "applePay"]) rejectsWith(() => online(m, on, false), "payment-not-allowed");
+  // جلسة الدفع: مفتاح الإيقاف مطفأ أو غير مضبوط يرفض
+  rejectsWith(() => online("mada", OPEN_SETTINGS, true), "online-payment-disabled");
+  rejectsWith(() => online("mada", { ...on, onlinePaymentEnabled: "true" }, true), "online-payment-disabled");
+  assert.equal(online("mada", on, true).paymentMethod, "mada");
+  assert.equal(online("applePay", on, true).paymentMethod, "applePay");
+  // فيزا وماستركارد خارج القرار D-016
+  rejectsWith(() => online("card", on, true), "payment-not-allowed");
+  // الطلب النقدي لا يتأثر بالمفتاح
+  assert.equal(price(one, on).paymentMethod, "cash");
+});
+
 test("التوصيل: رسم ثابت، نطاقات، خارج النطاق، وتعطيل التوصيل يحوّل لاستلام", () => {
   const order = { orderType: "delivery", deliveryLat: 24.8, deliveryLng: 46.7, items: [{ itemId: "burger", quantity: 1 }] };
   assert.equal(price(order).total, 28);
