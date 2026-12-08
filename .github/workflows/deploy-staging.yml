@@ -53,6 +53,9 @@ jobs:
           if grep -l "projects/melz-restaurant/" build/web/*.html build/web/*.js; then
             echo "::error::staging build still points at production"; exit 1
           fi
+          # ملف تحقق نطاق Apple Pay من لوحة ميسر (عام، ليس سراً). للنطاق التجريبي فقط
+          mkdir -p build/web/.well-known
+          cp staging/apple-developer-merchantid-domain-association build/web/.well-known/
         env:
           MOYASAR_PK: ${{ vars.MOYASAR_PUBLISHABLE_KEY }}
 
