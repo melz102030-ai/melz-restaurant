@@ -1,0 +1,76 @@
+name: Firestore Backup
+
+# نسخة احتياطية مشفّرة لقاعدة Firestore (SEC-012)، مجانية بالكامل:
+# - يومياً 2:00 فجراً بتوقيت السعودية: الطلبات المتغيرة في آخر 3 أيام وباقي المجموعات كاملة،
+#   وكل جمعة نسخة كاملة. فلا تستهلك حصة القراءة المجانية مع تزايد الطلبات.
+# - القراءة بمفتاح حساب خدمة بصلاحية قراءة فقط (BACKUP_SA_<المطعم>)، ولا كتابة في القاعدة أبداً.
+# - النسخة تُشفَّر بكلمة سر المالك (BACKUP_PASSPHRASE) قبل حفظها، لأن المستودع عام.
+#   بلا كلمة السر لا تُحفظ أي نسخة. تُحفظ 90 يوماً ثم تُحذف تلقائياً.
+on:
+  schedule:
+    - cron: "0 23 * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "full أو recent"
+        default: "full"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: firestore-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      - name: Backup and encrypt
+        env:
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          BACKUP_SA_MELZ: ${{ secrets.BACKUP_SA_MELZ }}
+          BACKUP_SA_KABABJIK: ${{ secrets.BACKUP_SA_KABABJIK }}
+          INPUT_MODE: ${{ github.event.inputs.mode }}
+        run: |
+          set -euo pipefail
+          if [ -z "$BACKUP_PASSPHRASE" ]; then
+            echo "::error::BACKUP_PASSPHRASE غير مضبوط، فلا تُحفظ نسخة غير مشفّرة"
+            exit 1
+          fi
+          mode="${INPUT_MODE:-recent}"
+          # تشغيل الخميس 23:00 بتوقيت UTC هو فجر الجمعة بتوقيت السعودية: نسخة كاملة
+          [ "$(date -u +%u)" = "4" ] && [ -z "$INPUT_MODE" ] && mode=full
+          stamp="$(date -u +%Y-%m-%d)"
+          out="$RUNNER_TEMP/out"
+          mkdir -p "$out"
+          made=0
+          for tenant in melz kababjik; do
+            var="BACKUP_SA_$(echo "$tenant" | tr a-z A-Z)"
+            if [ -z "${!var}" ]; then
+              echo "::notice::لا مفتاح نسخ لـ $tenant، تُتخطى"
+              continue
+            fi
+            plain="$RUNNER_TEMP/$tenant.json"
+            BACKUP_SA="${!var}" node tool/backup/firestore-backup.mjs "$mode" "$plain"
+            gzip -9 -c "$plain" | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt \
+              -pass env:BACKUP_PASSPHRASE -out "$out/$tenant-$mode-$stamp.json.gz.enc"
+            rm -f "$plain"
+            made=$((made + 1))
+          done
+          [ "$made" -gt 0 ] || { echo "::error::لا يوجد أي مفتاح نسخ"; exit 1; }
+          echo "STAMP=$stamp" >> "$GITHUB_ENV"
+          echo "MODE=$mode" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: firestore-${{ env.MODE }}-${{ env.STAMP }}
+          path: ${{ runner.temp }}/out/*.enc
+          retention-days: 90
+          if-no-files-found: error

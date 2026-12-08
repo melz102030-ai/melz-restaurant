@@ -11,7 +11,7 @@ SA_JSON="$(node e2e/test-service-account.mjs)"
 rm -rf "$RUNNER_TEMP/worker-state"
 
 node e2e/fake-authentica.mjs 8788 &
-(cd cloudflare/lean-payments && npx --yes wrangler@latest dev --port 8787 --ip 127.0.0.1 \
+(cd cloudflare/lean-payments && npx --yes wrangler@4.167.0 dev --port 8787 --ip 127.0.0.1 \
   --var FIREBASE_PROJECT_ID:demo-melz \
   --var FIRESTORE_EMULATOR_ORIGIN:http://127.0.0.1:8080 \
   --var AUTHENTICA_ORIGIN:http://127.0.0.1:8788 \
