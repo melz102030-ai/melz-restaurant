@@ -1,11 +1,13 @@
-// رحلة طلب كاملة على المحاكي: العميل يطلب صوصات، والخادم يحسب، والمطبخ يجهّز ويطبع،
-// والإدارة ترى الإغلاق اليومي. لا يتصل بأي خدمة حقيقية.
+// رحلة طلب نقدي كاملة على المحاكي: العميل يدخل برقم جواله ورمز التحقق ويطلب صوصات، والخادم
+// يحسب، والمطبخ يجهّز ويطبع، والإدارة ترى الإغلاق اليومي. لا يتصل بأي خدمة حقيقية.
+// التحويل البنكي والمناديب غير مفعّلين حالياً، فلا تُختبر رحلتاهما حتى يُفعّلا.
 import assert from "node:assert/strict";
 import { appendFileSync } from "node:fs";
 import { chromium } from "playwright";
-import { ADMIN, KITCHEN, readDoc, seed } from "./seed.mjs";
+import { ADMIN, E2E_OTP, KITCHEN, readDoc, seed } from "./seed.mjs";
 
 const BASE = "http://127.0.0.1:5000";
+const CASH_PHONE = "0512345678";
 const ERRORS = process.env.E2E_ERRORS;
 
 let step = "البداية";
@@ -147,13 +149,44 @@ async function tapPlusInRow(page, rowPattern) {
   await page.waitForTimeout(350);
 }
 
-async function customerPlacesOrder(browser) {
+// نافذة تظهر مرة واحدة لكل زائر (مثل "الاستلام من المطعم فقط" حين يكون التوصيل
+// مغلقاً): تُغلق إن ظهرت، ولا يفشل الاختبار إن لم تظهر
+async function dismissIfShown(page, pattern, timeout = 8000) {
+  try {
+    await waitForLabel(page, pattern, timeout);
+  } catch {
+    return false;
+  }
+  await tapElement(page, pattern);
+  return true;
+}
+
+// يدخل رمز التحقق الثابت في خانات الرمز الأربع (آخر أربعة حقول في الشاشة)
+async function enterOtp(page) {
+  await waitForLabel(page, /^تحقق$/);
+  const count = await page.evaluate(() => document.querySelectorAll("flt-semantics input").length);
+  assert.ok(count >= 4, "لا توجد خانات رمز التحقق");
+  for (let i = 0; i < 4; i++) {
+    await page.evaluate((index) => {
+      const field = document.querySelectorAll("flt-semantics input")[index];
+      field.focus();
+      field.click();
+    }, count - 4 + i);
+    await page.waitForTimeout(250);
+    await page.keyboard.insertText(E2E_OTP[i]);
+    await page.waitForTimeout(250);
+  }
+}
+
+// العميل يطلب ٥ كوكتيل و٣ كاتشب (٨ ر.س) من الموقع، ويدخل برقم جواله ورمز التحقق
+async function customerPlacesOrder(browser, phone) {
   step = "العميل: فتح صنف الصوصات";
   const context = await browser.newContext({ viewport: { width: 430, height: 1400 }, locale: "ar" });
   const page = await context.newPage();
   activePage = page;
   watch(page);
   await page.goto(`${BASE}/#/home`);
+  await dismissIfShown(page, /حسناً، فهمت/);
   await tap(page, /صوصات/);
   await waitForLabel(page, /صوص كوكتيل/);
 
@@ -175,12 +208,12 @@ async function customerPlacesOrder(browser) {
   await waitForLabel(page, /×3 صوص كاتشب/);
   await waitForLabel(page, /الكمية: 8/);
 
-  step = "العميل: إرسال الطلب كضيف";
+  step = "العميل: الدخول برقم الجوال ورمز التحقق";
   await tapElement(page, /إتمام الطلب.*8\.00/);
-  await waitForLabel(page, /متابعة الطلب/);
-  await typeInto(page, /^الاسم/, "عميل الاختبار");
-  await typeInto(page, /رقم الجوال/, "0512345678");
-  await tapElement(page, /متابعة الطلب/);
+  await waitForLabel(page, /رقم جوالك/);
+  await typeInto(page, /رقم الجوال/, phone);
+  await tapElement(page, /^متابعة$/);
+  await enterOtp(page);
 
   step = "العميل: تأكيد استلام الطلب";
   await tapElement(page, /حسناً، تتبّع طلبي/);
@@ -193,7 +226,8 @@ async function customerPlacesOrder(browser) {
   assert.equal(order.subtotal, 8);
   assert.equal(order.status, "pending");
   assert.equal(order.paymentMethod, "cash");
-  assert.equal(order.customerName, "عميل الاختبار");
+  assert.equal(order.paymentStatus, "pending");
+  assert.equal(order.customerPhone, phone);
   assert.equal(order.items.length, 1);
   assert.equal(order.items[0].quantity, 1);
   assert.equal(order.items[0].displayQuantity, 8);
@@ -202,7 +236,8 @@ async function customerPlacesOrder(browser) {
   return { orderId, orderNumber: order.orderNumber, context };
 }
 
-async function kitchenPreparesOrder(browser, orderId) {
+// شاشة المطبخ: الدخول، ويُلتقط ما يُرسل للطابعة بدل الطباعة
+async function kitchenLogin(browser) {
   step = "المطبخ: الدخول";
   const context = await browser.newContext({ viewport: { width: 500, height: 1200 }, locale: "ar" });
   await context.addInitScript(() => { window.__E2E__ = { workerUrl: "http://127.0.0.1:8787" }; });
@@ -228,19 +263,40 @@ async function kitchenPreparesOrder(browser, orderId) {
   const audio = page.locator("#audioActivation .aa-btn");
   await page.waitForTimeout(900);
   if (await audio.isVisible()) await audio.click();
+  return { context, page, printed };
+}
+
+const kitchenCard = (page, orderId) => page.locator(`#ordersRoot .order-card[data-id="${orderId}"]`);
+
+// المطبخ يؤكد الطلب بوقت ١٥ دقيقة (ويُطبع)، ثم يفتحه لأنه ينطوي بعد التأكيد
+async function kitchenConfirm(page, orderId) {
+  const card = kitchenCard(page, orderId);
+  await card.waitFor({ timeout: 30000 });
+  await card.getByRole("button", { name: "تأكيد", exact: true }).click();
+  await page.getByRole("button", { name: "15 د", exact: true }).click();
+  await waitForDoc(`orders/${orderId}`, (o) => o.status === "preparing");
+  // ينتظر حتى تعرض الشاشة الحالة الجديدة، ثم يفتح الطلب إن بقي مطوياً
+  await card.getByRole("button", { name: "تأكيد", exact: true }).waitFor({ state: "detached", timeout: 15000 });
+  const ready = card.getByRole("button", { name: "جاهز", exact: true });
+  for (let i = 0; i < 3 && !(await ready.isVisible()); i++) {
+    await card.locator(".order-top").click();
+    await page.waitForTimeout(700);
+  }
+}
+
+async function kitchenPreparesOrder(browser, orderId, phone) {
+  const { context, page, printed } = await kitchenLogin(browser);
 
   step = "المطبخ: بطاقة الطلب";
-  const card = page.locator("#ordersRoot").getByText("عميل الاختبار");
+  const card = kitchenCard(page, orderId);
   await card.waitFor({ timeout: 30000 });
-  const text = await page.locator("#ordersRoot").innerText();
-  for (const expected of ["×8", "×5 صوص كوكتيل", "×3 صوص كاتشب"]) {
+  const text = await card.innerText();
+  for (const expected of [phone, "×8", "×5 صوص كوكتيل", "×3 صوص كاتشب"]) {
     assert.ok(text.includes(expected), `بطاقة المطبخ لا تعرض ${expected}`);
   }
 
   step = "المطبخ: التأكيد والطباعة";
-  await page.getByRole("button", { name: "تأكيد", exact: true }).click();
-  await page.getByRole("button", { name: "15 د", exact: true }).click();
-  await waitForDoc(`orders/${orderId}`, (o) => o.status === "preparing");
+  await kitchenConfirm(page, orderId);
   const end = Date.now() + 10000;
   while (!printed.length && Date.now() < end) await page.waitForTimeout(100);
   assert.equal(printed.length, 1, "الطباعة مرة واحدة عند التأكيد");
@@ -251,26 +307,30 @@ async function kitchenPreparesOrder(browser, orderId) {
   assert.equal(confirmed.estimatedMinutes, 15);
 
   step = "المطبخ: التجهيز والتسليم";
-  // بعد التأكيد ينطوي الطلب إلى رأسه، والضغط على الرأس يفتحه
-  await page.locator("#ordersRoot .order-top").first().click();
-  await page.getByRole("button", { name: "جاهز", exact: true }).click();
+  await card.getByRole("button", { name: "جاهز", exact: true }).click();
   await waitForDoc(`orders/${orderId}`, (o) => o.status === "ready");
-  await page.getByRole("button", { name: "تم التسليم", exact: true }).click();
+  await card.getByRole("button", { name: "تم التسليم", exact: true }).click();
   await waitForDoc(`orders/${orderId}`, (o) => o.status === "delivered");
   await context.close();
 }
 
-async function adminSeesClosingReport(browser) {
-  step = "الإدارة: الدخول من شاشة الموظفين";
+async function staffLogin(browser, { phone, password }, landing) {
   const context = await browser.newContext({ viewport: { width: 1200, height: 1500 }, locale: "ar" });
   const page = await context.newPage();
   activePage = page;
   watch(page);
   await page.goto(`${BASE}/#/staff-login`);
-  await typeInto(page, /رقم الجوال/, ADMIN.phone);
-  await typeInto(page, /كلمة المرور/, ADMIN.password);
+  await typeInto(page, /رقم الجوال/, phone);
+  await typeInto(page, /كلمة المرور/, password);
   await tapElement(page, /^دخول$/);
-  await page.waitForFunction(() => window.location.hash.startsWith("#/admin"), null, { timeout: 30000 });
+  await page.waitForFunction((p) => window.location.hash.startsWith(p), landing, { timeout: 30000 });
+  return { context, page };
+}
+
+// الإدارة ترى النقد في تقرير إغلاق اليوم
+async function adminSeesClosingReport(browser) {
+  step = "الإدارة: الدخول من شاشة الموظفين";
+  const { context, page } = await staffLogin(browser, ADMIN, "#/admin");
 
   step = "الإدارة: تقرير إغلاق اليوم";
   await page.evaluate(() => { window.location.hash = "#/admin/reports"; });
@@ -283,10 +343,12 @@ async function adminSeesClosingReport(browser) {
 
 async function main() {
   await seed();
-  const browser = await chromium.launch();
+  // محلياً يمكن استخدام متصفح الجهاز (E2E_BROWSER_CHANNEL=msedge)، وفي CI متصفح Playwright
+  const channel = process.env.E2E_BROWSER_CHANNEL;
+  const browser = await chromium.launch(channel ? { channel } : {});
   try {
-    const { orderId, context } = await customerPlacesOrder(browser);
-    await kitchenPreparesOrder(browser, orderId);
+    const { orderId, context } = await customerPlacesOrder(browser, CASH_PHONE);
+    await kitchenPreparesOrder(browser, orderId, CASH_PHONE);
 
     step = "العميل: يرى اكتمال طلبه في التتبع";
     const tracking = context.pages()[0];

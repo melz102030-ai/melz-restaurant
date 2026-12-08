@@ -57,6 +57,10 @@ function base64url(input) {
 // Firestore الحقيقي. لا يوجد في النشر (wrangler.toml)، فلا أثر له على الموقع.
 const firestoreOrigin = (env) => env.FIRESTORE_EMULATOR_ORIGIN || "https://firestore.googleapis.com";
 
+// وكذلك خدمة الرسائل: اختبارات الرحلة تشغّل نسخة وهمية محلية (e2e/fake-authentica.mjs)
+// تقبل رمزاً ثابتاً. لا يوجد في النشر، فالخادم المنشور يتصل بـ Authentica دائماً.
+const authenticaOrigin = (env) => env.AUTHENTICA_ORIGIN || "https://api.authentica.sa";
+
 async function signServiceJwt(sa, claims) {
   const header = { alg: "RS256", typ: "JWT" };
   const unsigned = `${base64url(JSON.stringify(header))}.${base64url(JSON.stringify(claims))}`;
@@ -747,7 +751,7 @@ const STAFF_LOOKUP_ERRORS = {
 };
 
 async function verifyOtpServerSide(env, e164, otp) {
-  const res = await fetch("https://api.authentica.sa/api/v2/verify-otp", {
+  const res = await fetch(`${authenticaOrigin(env)}/api/v2/verify-otp`, {
     method: "POST",
     headers: {
       "X-Authorization": env.AUTHENTICA_KEY,
@@ -969,7 +973,7 @@ async function handleOtpSend(request, env) {
     }
   }
 
-  const res = await fetch("https://api.authentica.sa/api/v2/send-otp", {
+  const res = await fetch(`${authenticaOrigin(env)}/api/v2/send-otp`, {
     method: "POST",
     headers: {
       "X-Authorization": env.AUTHENTICA_KEY,
@@ -1015,7 +1019,7 @@ async function handleOtpVerify(request, env) {
   let check;
   try {
     check = await verifyOtpLimited(env, normalizePhone(phone.trim()), async () => {
-      const res = await fetch("https://api.authentica.sa/api/v2/verify-otp", {
+      const res = await fetch(`${authenticaOrigin(env)}/api/v2/verify-otp`, {
         method: "POST",
         headers: {
           "X-Authorization": env.AUTHENTICA_KEY,
