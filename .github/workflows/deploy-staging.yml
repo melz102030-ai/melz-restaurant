@@ -53,6 +53,23 @@ jobs:
           if grep -l "projects/melz-restaurant/" build/web/*.html build/web/*.js; then
             echo "::error::staging build still points at production"; exit 1
           fi
+          # الصفحات الخفيفة: /k/ المطبخ، و/a/ الإدارة، و/m/ المنيو. تُنسخ من مصدرها لا من build/web
+          # المحفوظ في المستودع (نسخة إنتاج قديمة)، ثم تُوجَّه للمشروع والخادم التجريبيين
+          rm -rf build/web/k build/web/a build/web/m
+          mkdir -p build/web/k build/web/a build/web/m
+          cp -r web_kitchen_lite/* build/web/k/
+          find web_kitchen_lite -type f | sort | xargs cat | sha256sum | cut -d' ' -f1 > build/web/k/version.txt
+          cp -r web_admin_entry/* build/web/a/
+          cp -r web_menu_lite/* build/web/m/
+          lite_files=$(find build/web/k build/web/a build/web/m -type f \( -name '*.js' -o -name '*.html' \))
+          for key in FIREBASE_API_KEY FIREBASE_APP_ID FIREBASE_SENDER_ID FIREBASE_PROJECT_ID \
+                     FIREBASE_AUTH_DOMAIN FIREBASE_STORAGE_BUCKET WORKER_URL; do
+            from=$(jq -r ".$key" tenants/melz/tenant.json); to=$(jq -r ".$key" staging/melz.json)
+            sed -i "s#$from#$to#g" $lite_files
+          done
+          if grep -lE "melz-restaurant|melz-lean-payments|576056016616" $lite_files; then
+            echo "::error::staging light pages still point at production"; exit 1
+          fi
           # ملف تحقق نطاق Apple Pay من لوحة ميسر (عام، ليس سراً). للنطاق التجريبي فقط
           mkdir -p build/web/.well-known
           cp staging/apple-developer-merchantid-domain-association build/web/.well-known/
