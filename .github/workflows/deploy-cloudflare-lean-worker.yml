@@ -24,14 +24,14 @@ jobs:
     env:
       HAS_KABABJIK: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON_KABABJIK != '' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
 
       - name: Deploy worker
-        run: npx wrangler@latest deploy
+        run: npx wrangler@4.167.0 deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -43,7 +43,7 @@ jobs:
       # Authentica) كانت الصدفة تفسّرها كمتغيرات فتصل مشوّهة
       - name: Set Firebase secret
         run: |
-          printf '%s' "$FIREBASE_SA" | npx wrangler@latest secret put FIREBASE_SERVICE_ACCOUNT_JSON
+          printf '%s' "$FIREBASE_SA" | npx wrangler@4.167.0 secret put FIREBASE_SERVICE_ACCOUNT_JSON
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -52,7 +52,7 @@ jobs:
       # مطعم كبابجي: نفس الخادم بمشروع Firebase الخاص به (راجع [env.kababjik] في wrangler.toml)
       - name: Deploy worker (kababjik)
         if: env.HAS_KABABJIK == 'true'
-        run: npx wrangler@latest deploy --env kababjik
+        run: npx wrangler@4.167.0 deploy --env kababjik
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -60,10 +60,10 @@ jobs:
       - name: Set secrets (kababjik)
         if: env.HAS_KABABJIK == 'true'
         run: |
-          printf '%s' "$FIREBASE_SA" | npx wrangler@latest secret put FIREBASE_SERVICE_ACCOUNT_JSON --env kababjik
+          printf '%s' "$FIREBASE_SA" | npx wrangler@4.167.0 secret put FIREBASE_SERVICE_ACCOUNT_JSON --env kababjik
           # حساب Authentica خاص بكبابجي (رسائله ورصيده منفصلة عن ميلز)
           if [ -n "$AUTHENTICA_KEY" ]; then
-            printf '%s' "$AUTHENTICA_KEY" | npx wrangler@latest secret put AUTHENTICA_KEY --env kababjik
+            printf '%s' "$AUTHENTICA_KEY" | npx wrangler@4.167.0 secret put AUTHENTICA_KEY --env kababjik
           fi
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

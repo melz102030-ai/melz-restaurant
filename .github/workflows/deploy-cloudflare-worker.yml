@@ -22,14 +22,14 @@ jobs:
       run:
         working-directory: cloudflare
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
 
       - name: Deploy worker
-        run: npx wrangler@latest deploy
+        run: npx wrangler@4.167.0 deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -38,8 +38,8 @@ jobs:
       # حتى يبقى إعادة النشر بسيطاً ولا يعتمد على خطوة يدوية منفصلة تُنسى
       - name: Set Cloudinary secrets
         run: |
-          echo "${{ secrets.CLOUDINARY_API_KEY }}" | npx wrangler@latest secret put CLOUDINARY_API_KEY
-          echo "${{ secrets.CLOUDINARY_API_SECRET }}" | npx wrangler@latest secret put CLOUDINARY_API_SECRET
+          echo "${{ secrets.CLOUDINARY_API_KEY }}" | npx wrangler@4.167.0 secret put CLOUDINARY_API_KEY
+          echo "${{ secrets.CLOUDINARY_API_SECRET }}" | npx wrangler@4.167.0 secret put CLOUDINARY_API_SECRET
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -47,9 +47,9 @@ jobs:
       # مطعم كبابجي: نفس حساب Cloudinary بمجلد صور منفصل (راجع [env.kababjik] في wrangler.toml)
       - name: Deploy worker and secrets (kababjik)
         run: |
-          npx wrangler@latest deploy --env kababjik
-          echo "${{ secrets.CLOUDINARY_API_KEY }}" | npx wrangler@latest secret put CLOUDINARY_API_KEY --env kababjik
-          echo "${{ secrets.CLOUDINARY_API_SECRET }}" | npx wrangler@latest secret put CLOUDINARY_API_SECRET --env kababjik
+          npx wrangler@4.167.0 deploy --env kababjik
+          echo "${{ secrets.CLOUDINARY_API_KEY }}" | npx wrangler@4.167.0 secret put CLOUDINARY_API_KEY --env kababjik
+          echo "${{ secrets.CLOUDINARY_API_SECRET }}" | npx wrangler@4.167.0 secret put CLOUDINARY_API_SECRET --env kababjik
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
