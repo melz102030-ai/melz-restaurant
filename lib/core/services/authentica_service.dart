@@ -27,10 +27,11 @@ class AuthenticaService {
 
   /// يُرسل OTP ويُعيد عدد الثواني قبل السماح بالإرسال التالي.
   /// يرمي [OtpRateLimitException] إذا كان الإرسال مقيّداً بعد وقت.
-  static Future<int> sendOtp(String phone) async {
+  /// [staffOnly]: استعادة كلمة مرور موظف؛ الخادم يرسل لرقم الموظف فقط، وإجابته واحدة لأي رقم
+  static Future<int> sendOtp(String phone, {bool staffOnly = false}) async {
     final normalized = normalizePhone(phone);
     final res = await http.post(
-      Uri.parse('$kWorkerUrl/otp/send'),
+      Uri.parse(staffOnly ? '$kWorkerUrl/staff/otp/send' : '$kWorkerUrl/otp/send'),
       headers: _headers,
       body: jsonEncode({'phone': normalized}),
     );
@@ -39,6 +40,7 @@ class AuthenticaService {
       throw OtpRateLimitException((data['retryAfter'] as num?)?.toInt() ?? 1800);
     }
     if (res.statusCode == 503) throw Exception('خدمة التحقق غير متاحة حالياً');
+    if (res.statusCode == 400) throw Exception('رقم الجوال غير صحيح');
     if (res.statusCode != 200) throw Exception('فشل إرسال رمز التحقق');
     final data = jsonDecode(res.body) as Map<String, dynamic>;
     if (data['ok'] != true) throw Exception('فشل إرسال رمز التحقق');

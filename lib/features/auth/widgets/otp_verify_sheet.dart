@@ -18,6 +18,7 @@ Future<String?> showOtpVerifySheet(
   int initialRetryAfter = 60,
   bool skipVerification = false,
   Future<bool> Function(String code)? verifier,
+  bool staffOnly = false,
 }) {
   return showModalBottomSheet<String?>(
     context: context,
@@ -28,6 +29,7 @@ Future<String?> showOtpVerifySheet(
       initialRetryAfter: initialRetryAfter,
       skipVerification: skipVerification,
       verifier: verifier,
+      staffOnly: staffOnly,
     ),
   );
 }
@@ -37,11 +39,13 @@ class _OtpSheetContent extends StatefulWidget {
   final int initialRetryAfter;
   final bool skipVerification;
   final Future<bool> Function(String code)? verifier;
+  final bool staffOnly;
   const _OtpSheetContent({
     required this.phone,
     this.initialRetryAfter = 60,
     this.skipVerification = false,
     this.verifier,
+    this.staffOnly = false,
   });
   @override
   State<_OtpSheetContent> createState() => _OtpSheetContentState();
@@ -158,7 +162,7 @@ class _OtpSheetContentState extends State<_OtpSheetContent> {
   Future<void> _resend() async {
     setState(() { _isSending = true; _error = null; });
     try {
-      final retryAfter = await AuthenticaService.sendOtp(widget.phone);
+      final retryAfter = await AuthenticaService.sendOtp(widget.phone, staffOnly: widget.staffOnly);
       if (!mounted) return;
       setState(() => _secondsLeft = retryAfter);
       _startTimer();
