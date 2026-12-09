@@ -421,7 +421,9 @@ class _CartScreenState extends ConsumerState<CartScreen> {
           backgroundColor: AppColors.error,
         ));
       }
-    } catch (e) {
+    } catch (e, st) {
+      // خطأ غير متوقع في المتصفح (لا رفض من الخادم): سببه في Console للتشخيص
+      debugPrint('place-order-failed: $e\n$st');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text('فشل إرسال الطلب، حاول مجدداً'),
