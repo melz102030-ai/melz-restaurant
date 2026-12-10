@@ -184,7 +184,7 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
             if (paidOnline)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
-                child: Text('نعيد أي مبلغ زائد لبطاقتك خلال 24 ساعة',
+                child: Text('أي مبلغ زائد نعيده لبطاقتك',
                     style: TextStyle(color: Colors.grey[700], fontWeight: FontWeight.w600)),
               ),
           ],
@@ -243,7 +243,7 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
         order.paymentMethod == PaymentMethod.applePay;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(paidOnline
-          ? 'أبقينا باقي طلبك في السلة، اختر البديل ثم ادفع. ونعيد مبلغ طلبك السابق لبطاقتك خلال 24 ساعة'
+          ? 'أبقينا باقي طلبك في السلة، اختر البديل ثم ادفع. ونعيد مبلغ طلبك السابق لبطاقتك'
           : 'أبقينا باقي طلبك في السلة، اختر البديل ثم أرسل الطلب'),
       backgroundColor: AppColors.success,
       duration: const Duration(seconds: 5),
@@ -718,7 +718,7 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
                       Text(
                         order.paymentStatus == PaymentStatus.paid
                             ? order.refundDue > 0
-                                ? 'نعيد ${order.refundDue.toStringAsFixed(2)} ${AppStrings.sar} لبطاقتك خلال 24 ساعة'
+                                ? 'سنعيد ${order.refundDue.toStringAsFixed(2)} ${AppStrings.sar} لبطاقتك'
                                 : (order.refundedAmount ?? 0) > 0
                                     ? 'مدفوع · أُعيد ${order.refundedAmount!.toStringAsFixed(2)} ${AppStrings.sar}'
                                     : 'مدفوع'
@@ -734,6 +734,13 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
                       ),
                     ],
                   ),
+                  // وصول المبلغ المُعاد لحساب العميل يتبع بنكه، فلا نَعِد بمدة
+                  if ((order.refundedAmount ?? 0) > 0)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text('يظهر المبلغ المُعاد في حسابك حسب مدة البنك',
+                          style: TextStyle(color: AppColors.textSecondary, fontSize: 12)),
+                    ),
                 ],
               ],
             ),
