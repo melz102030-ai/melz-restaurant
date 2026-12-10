@@ -64,7 +64,8 @@ class _ItemHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final available = item.isAvailable;
-    final hasBadges = available && (item.isBestSeller || item.isNew || item.hasDiscount);
+    final hasBadges = available &&
+        (item.isBestSeller || item.isNew || (item.hasDiscount && !item.priceHidden));
 
     return Column(
       children: [
@@ -138,7 +139,7 @@ class _ItemHeader extends StatelessWidget {
                 ),
               ],
               const SizedBox(height: 10),
-              if (available)
+              if (available && !item.priceHidden)
                 Row(
                   children: [
                     if (item.hasDiscount) ...[
@@ -196,7 +197,7 @@ class _Badges extends StatelessWidget {
       children: [
         if (item.isBestSeller) _badge('الأكثر مبيعاً', AppColors.manjawi),
         if (item.isNew) _badge('جديد', AppColors.red),
-        if (item.hasDiscount)
+        if (item.hasDiscount && !item.priceHidden)
           _badge('خصم ${item.discountPercent!.toStringAsFixed(0)}٪', AppColors.success),
       ],
     );
