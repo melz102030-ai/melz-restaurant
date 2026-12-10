@@ -342,8 +342,8 @@ class OrderModel {
   bool get hasLiveDriverLocation => driverLat != null && driverLng != null;
 
   // المستحق للعميل من دفعته الإلكترونية: كلها إن أُلغي الطلب، وإلا الفرق بعد نقص
-  // أصناف، مطروحاً منه ما استُرجع. الإدارة تسترجعه من لوحة ميسر، وإشعار ميسر
-  // يكتب refundedAmount فيصير صفراً وحده
+  // أصناف، مطروحاً منه ما استُرجع. للعرض فقط، والخادم يحسب المبلغ من ميسر عند
+  // الاسترجاع (زر الإدارة)
   double get refundDue {
     final online = paymentMethod == PaymentMethod.mada || paymentMethod == PaymentMethod.applePay;
     if (!online || paymentStatus != PaymentStatus.paid) return 0;

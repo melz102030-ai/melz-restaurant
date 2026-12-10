@@ -96,8 +96,8 @@ class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen>
   }
 }
 
-// تذكير الإدارة بما يلزم استرجاعه من لوحة ميسر. يخرج الطلب منها وحده حين يصل
-// إشعار الاسترجاع من ميسر
+// الطلبات التي بقي للعميل منها مبلغ، وفي كل واحد زر الاسترجاع. يخرج الطلب منها
+// وحده بعد الاسترجاع
 class _PendingRefundsList extends ConsumerWidget {
   const _PendingRefundsList();
 
@@ -366,7 +366,7 @@ class _AdminOrderCardState extends State<_AdminOrderCard> {
 }
 
 // صف مراجعة التحويل البنكي اليدوي — يظهر فقط لطلبات هذه الطريقة تحديداً
-// الدفع الإلكتروني (ميسر): حالته من الخادم وحده. الاسترداد يتم يدوياً من لوحة ميسر
+// الدفع الإلكتروني (ميسر): حالته من الخادم وحده، والاسترجاع بزر RefundButton عبر الخادم
 class _OnlinePaymentRow extends StatelessWidget {
   final OrderModel order;
   const _OnlinePaymentRow({required this.order});
@@ -429,10 +429,8 @@ class _OnlinePaymentRow extends StatelessWidget {
           ),
         if (due > 0)
           Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Text(
-                'استرجع ${due.toStringAsFixed(2)} ${AppStrings.sar} من لوحة ميسر خلال 24 ساعة',
-                style: TextStyle(color: AppColors.error, fontSize: 12.5, fontWeight: FontWeight.w600)),
+            padding: const EdgeInsets.only(top: 8),
+            child: RefundButton(order: order),
           ),
         if (paid && refundedSoFar > 0)
           Padding(
@@ -440,6 +438,80 @@ class _OnlinePaymentRow extends StatelessWidget {
             child: Text('استُرجع ${refundedSoFar.toStringAsFixed(2)} ${AppStrings.sar}',
                 style: TextStyle(color: AppColors.success, fontSize: 12.5, fontWeight: FontWeight.w600)),
           ),
+      ],
+    );
+  }
+}
+
+// الاسترجاع من الإدارة: الخادم يحسب المبلغ وينفذه في ميسر، والنتيجة تُكتب في الطلب
+// (refundedAmount) فيختفي الزر ويخرج الطلب من تبويب «استرجاع»
+class RefundButton extends StatefulWidget {
+  final OrderModel order;
+  const RefundButton({super.key, required this.order});
+
+  @override
+  State<RefundButton> createState() => _RefundButtonState();
+}
+
+class _RefundButtonState extends State<RefundButton> {
+  bool _busy = false;
+
+  Future<void> _refund() async {
+    final order = widget.order;
+    final amount = '${order.refundDue.toStringAsFixed(2)} ${AppStrings.sar}';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('استرجاع المبلغ'),
+        content: Text('يرجع $amount لبطاقة "${order.customerName}". لا يمكن التراجع عن هذا.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('تراجع')),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text('استرجاع $amount'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _busy = true);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final refunded = await OrderService.refundOrder(order.id);
+      messenger.showSnackBar(SnackBar(
+          content: Text('استُرجع ${refunded.toStringAsFixed(2)} ${AppStrings.sar} للعميل')));
+    } on OrderRejectedException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message), backgroundColor: AppColors.error));
+    } catch (e) {
+      debugPrint('refund-failed: $e');
+      messenger.showSnackBar(SnackBar(
+          content: const Text('تعذّر الاسترجاع، حدّث الصفحة وتأكد من حالته قبل إعادة المحاولة'),
+          backgroundColor: AppColors.error));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final due = widget.order.refundDue;
+    return Row(
+      children: [
+        Expanded(
+          child: Text('مستحق للعميل: ${due.toStringAsFixed(2)} ${AppStrings.sar}',
+              style: TextStyle(color: AppColors.error, fontSize: 12.5, fontWeight: FontWeight.w600)),
+        ),
+        FilledButton.tonal(
+          onPressed: _busy ? null : _refund,
+          style: FilledButton.styleFrom(
+            visualDensity: VisualDensity.compact,
+            foregroundColor: AppColors.error,
+            backgroundColor: AppColors.error.withValues(alpha: 0.1),
+          ),
+          child: _busy
+              ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+              : const Text('استرجاع'),
+        ),
       ],
     );
   }
