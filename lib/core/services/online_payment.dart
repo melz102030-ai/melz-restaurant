@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:html' as html;
 import 'dart:js' as js;
 
 import '../config/tenant.dart';
@@ -43,7 +44,9 @@ abstract class OnlinePayment {
       // وصف الدفعة في لوحة ميسر، ليُعرف العميل عند الاسترجاع
       'phone': customerPhone,
     });
-    js.context['sessionStorage'].callMethod('setItem', [_storageKey, payload]);
-    js.context['location']['href'] = '/pay.html';
+    // dart:html لا dart:js: تحويل كائنات المتصفح في dart:js تغيّر بين إصدارات Flutter
+    // فتعطّل callMethod هنا بعد تحديث (place-order-failed: kx is not a function)
+    html.window.sessionStorage[_storageKey] = payload;
+    html.window.location.href = '/pay.html';
   }
 }
