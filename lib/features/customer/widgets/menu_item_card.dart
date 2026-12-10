@@ -154,7 +154,7 @@ class MenuItemListCard extends ConsumerWidget {
                           ),
                         ),
                       )
-                    else
+                    else if (!item.priceHidden)
                       Row(
                         children: [
                           if (item.hasDiscount) ...[
@@ -395,7 +395,7 @@ class MenuItemGridCard extends ConsumerWidget {
                   Row(
                     children: [
                       Expanded(
-                        child: !available
+                        child: !available || item.priceHidden
                             ? const SizedBox.shrink()
                             : d.modern
                                 ? Align(
@@ -843,7 +843,9 @@ class _OptionsSheet extends StatelessWidget {
                           fontWeight: d.modern ? FontWeight.w800 : FontWeight.bold,
                         ),
                       ),
-                      if (d.modern) ...[
+                      if (item.priceHidden)
+                        const SizedBox.shrink()
+                      else if (d.modern) ...[
                         const SizedBox(height: 4),
                         _PriceSticker(text: '${item.finalPrice.toStringAsFixed(0)} ${AppStrings.sar}'),
                       ] else

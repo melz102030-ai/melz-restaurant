@@ -47,6 +47,9 @@ class MenuItemModel {
   // سعر الصنف يُعرض فقط ولا يُحتسب — المبلغ الفعلي يأتي من الخيارات وحدها
   // (مثال: صنف الصوصات يُعرض بـ 3 ريال، وكل صوص يختاره العميل يضيف 3 ريال)
   final bool excludeBasePrice;
+  // إخفاء سعر الصنف من المنيو وصفحة الصنف، والعميل يرى أسعار الخيارات وحدها. مربوط
+  // بعدم الاحتساب (priceHidden) حتى لا يُحسب على العميل سعر لا يراه
+  final bool hidePrice;
 
   // ── إعدادات الصورة الشفافة ──────────────────────────────────────────────────
   // يمكّن وضع لون خلفية خلف صورة PNG شفافة — اللون نفسه عالمي من AppThemeSettings
@@ -78,6 +81,7 @@ class MenuItemModel {
     this.allergens = const [],
     this.showNutritionInfo = false,
     this.excludeBasePrice = false,
+    this.hidePrice = false,
     this.useTransparentBg = false,
     this.imageScale = 1.0,
     this.imageOffsetX = 0.0,
@@ -93,6 +97,8 @@ class MenuItemModel {
 
   // السعر الأساسي الداخل فعلياً في حساب السلة والطلب (صفر إن كان مستثنى)
   double get chargedBasePrice => excludeBasePrice ? 0 : finalPrice;
+
+  bool get priceHidden => excludeBasePrice && hidePrice;
 
   // نافذة التعديل قد تبقى مفتوحة بينما يوقف المطبخ صنفاً أو خياراً نفد. عند الحفظ
   // تؤخذ حالة التوفر من أحدث نسخة، إلا ما غيّره المدير بنفسه في النافذة. هذا الصنف
@@ -165,6 +171,7 @@ class MenuItemModel {
       allergens: List<String>.from(map['allergens'] ?? []),
       showNutritionInfo: map['showNutritionInfo'] ?? false,
       excludeBasePrice: map['excludeBasePrice'] ?? false,
+      hidePrice: map['hidePrice'] == true,
       useTransparentBg: map['useTransparentBg'] ?? false,
       imageScale: (map['imageScale'] as num?)?.toDouble() ?? 1.0,
       imageOffsetX: (map['imageOffsetX'] as num?)?.toDouble() ?? 0.0,
@@ -192,6 +199,7 @@ class MenuItemModel {
       'allergens': allergens,
       'showNutritionInfo': showNutritionInfo,
       'excludeBasePrice': excludeBasePrice,
+      'hidePrice': hidePrice,
       'useTransparentBg': useTransparentBg,
       'imageScale': imageScale,
       'imageOffsetX': imageOffsetX,
@@ -219,6 +227,7 @@ class MenuItemModel {
     List<String>? allergens,
     bool? showNutritionInfo,
     bool? excludeBasePrice,
+    bool? hidePrice,
     bool? useTransparentBg,
     double? imageScale,
     double? imageOffsetX,
@@ -244,6 +253,7 @@ class MenuItemModel {
       allergens: allergens ?? this.allergens,
       showNutritionInfo: showNutritionInfo ?? this.showNutritionInfo,
       excludeBasePrice: excludeBasePrice ?? this.excludeBasePrice,
+      hidePrice: hidePrice ?? this.hidePrice,
       useTransparentBg: useTransparentBg ?? this.useTransparentBg,
       imageScale: imageScale ?? this.imageScale,
       imageOffsetX: imageOffsetX ?? this.imageOffsetX,

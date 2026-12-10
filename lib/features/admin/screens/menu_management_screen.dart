@@ -674,6 +674,7 @@ class _MenuItemDialogState extends ConsumerState<_MenuItemDialog>
   bool _isNew = false;
   bool _showNutritionInfo = false;
   bool _excludeBasePrice = false;
+  bool _hidePrice = false;
   List<String> _allergens = [];
   bool _isSaving = false;
   String? _imageUrl;
@@ -715,6 +716,7 @@ class _MenuItemDialogState extends ConsumerState<_MenuItemDialog>
       _allergens = List.from(item.allergens);
       _showNutritionInfo = item.showNutritionInfo;
       _excludeBasePrice = item.excludeBasePrice;
+      _hidePrice = item.priceHidden;
     }
   }
 
@@ -788,6 +790,7 @@ class _MenuItemDialogState extends ConsumerState<_MenuItemDialog>
         allergens: _allergens,
         showNutritionInfo: _showNutritionInfo,
         excludeBasePrice: _excludeBasePrice,
+        hidePrice: _excludeBasePrice && _hidePrice,
         useTransparentBg: _useTransparentBg,
         imageScale: _imageScale,
         imageOffsetX: _imageOffsetX,
@@ -1043,6 +1046,20 @@ class _MenuItemDialogState extends ConsumerState<_MenuItemDialog>
               ),
             ],
           ),
+          // الإخفاء متاح فقط مع عدم الاحتساب: لا يُحسب على العميل سعر لا يراه
+          if (_excludeBasePrice)
+            Row(
+              children: [
+                Expanded(
+                  child: Text('إخفاء سعر الصنف من المنيو وصفحة الصنف:',
+                      style: TextStyle(color: AppColors.textSecondary)),
+                ),
+                Switch(
+                  value: _hidePrice,
+                  onChanged: (v) => setState(() => _hidePrice = v),
+                ),
+              ],
+            ),
           Row(
             children: [
               Text('متوفر:', style: TextStyle(color: AppColors.textSecondary)),

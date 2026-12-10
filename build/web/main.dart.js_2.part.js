@@ -1,7 +1,7 @@
 ((a,b)=>{a[b]=a[b]||{}})(self,"$__dart_deferred_initializers__")
 $__dart_deferred_initializers__.current=function(a,b,c,$){var J,A,C,D={
-bPR(d,e,f,g){return new D.D2(f,d,g,e)},
-bYc(d){return new D.acH(d,null)},
+bPT(d,e,f,g){return new D.D2(f,d,g,e)},
+bYe(d){return new D.acH(d,null)},
 D2:function D2(d,e,f,g){var _=this
 _.b=d
 _.c=e
@@ -21,7 +21,7 @@ F=c[27]
 D.D2.prototype={}
 D.acH.prototype={
 E(d){var x=null,w=E.y2(d,F.jd),v=w==null?x:w.a
-return new E.IS(new A.dR(C.bq,x,C.be,C.z,J.rr(new D.aS3(this,v==null?A.a6(A.a1("`MapCamera.of()` should not be called outside a `FlutterMap` and its descendants")):v).$1(this.c)),x),x)}}
+return new E.IS(new A.dR(C.bq,x,C.be,C.A,J.rr(new D.aS3(this,v==null?A.a6(A.a1("`MapCamera.of()` should not be called outside a `FlutterMap` and its descendants")):v).$1(this.c)),x),x)}}
 var z=a.updateTypes(["x<lq>(n<D2>)"])
 D.aS3.prototype={
 $1(d){return new A.hF(this.alh(d),y.l)},
@@ -75,4 +75,4 @@ B.a63=new A.J(1,0.9372549019607843,0.4235294117647059,0,C.m)
 B.a4U=new A.J(1,0.9019607843137255,0.3176470588235294,0,C.m)
 B.arE=new A.cP([50,B.a56,100,B.a5T,200,B.a6p,300,B.a4G,400,B.a5m,500,C.b1,600,B.a64,700,B.a5e,800,B.a63,900,B.a4U],A.a9("cP<l,J>"))
 B.Aa=new A.tg(B.arE,1,1,0.596078431372549,0,C.m)})()};
-(a=>{a["4Bhuk8mgem8R3Qu3xPgARTEDjzg="]=a.current})($__dart_deferred_initializers__);
+(a=>{a["7tNjnxIOXcq6hmAIfEeRrG63PtM="]=a.current})($__dart_deferred_initializers__);
