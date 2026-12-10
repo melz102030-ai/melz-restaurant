@@ -5,8 +5,11 @@ import assert from "node:assert/strict";
 import {
   onlinePaymentsMode,
   paymentMismatch,
+  processRefund,
   processReturn,
   processWebhook,
+  refundKeyOk,
+  REFUND_LOCK_MS,
   safeEqual,
   toHalalas,
   RETURN_WINDOW_MS,
@@ -382,4 +385,140 @@ test("الإشعار بسر خاطئ عبر الخادم: 401 بلا أي اتص
   };
   const res = await post("/payments/moyasar/webhook", event({ secret_token: "nope-nope-nope-nope" }), env);
   assert.equal(res.status, 401);
+});
+
+// ─── الاسترجاع من نظامنا (D-018) ────────────────────────────────────────────
+// مفاتيح وهمية تُركَّب هنا حتى لا تشبه سراً حقيقياً في الملف
+const fakeKey = (kind) => ["sk", kind, "0123456789abcdef"].join("_");
+const refundEnv = { ...env, MOYASAR_SECRET_KEY: fakeKey("test") };
+
+function refundStore(order) {
+  const s = { orders: new Map([[order.id, { ...order }]]), locks: new Map(), log: [] };
+  return {
+    s,
+    getOrder: async (id) => s.orders.get(id) ?? null,
+    patchOrder: async (id, f) => s.orders.set(id, { ...s.orders.get(id), ...f }),
+    createRefundLock: async (id, f) => (s.locks.has(id) ? false : (s.locks.set(id, { ...f }), true)),
+    getRefundLock: async (id) => s.locks.get(id) ?? null,
+    replaceRefundLock: async (id, f) => s.locks.set(id, { ...f }),
+    deleteRefundLock: async (id) => s.locks.delete(id),
+    logRefund: async (f) => s.log.push(f),
+  };
+}
+
+// ميسر وهمية: تحفظ المسترجع وترفض ما يتجاوز المدفوع
+function fakeMoyasar({ amount = 5750, refunded = 0, refundFails = null } = {}) {
+  const m = { amount, refunded, calls: [] };
+  m.getPayment = async (id) => ({ ok: true, body: { id, amount: m.amount, refunded: m.refunded, status: "paid" } });
+  m.refund = async (id, value) => {
+    m.calls.push(value);
+    if (refundFails) return refundFails;
+    if (m.refunded + value > m.amount) return { ok: false, definitive: true, error: "exceeds" };
+    m.refunded += value;
+    return { ok: true, body: { id, amount: m.amount, refunded: m.refunded, status: "refunded" } };
+  };
+  return m;
+}
+
+const paidOrder = (over = {}) => ({
+  id: "chk_0123456789abcdef", paymentMethod: "mada", paymentStatus: "paid", paymentId: "pay_123",
+  paidAmount: 57.5, total: 57.5, status: "preparing", ...over,
+});
+
+const refund = (store, moyasar, over = {}, e = refundEnv) =>
+  processRefund({ uid: "admin-1", profile: { role: "admin", permissions: { orders: true } }, orderId: "chk_0123456789abcdef", ...over }, { env: e, store, moyasar, now: NOW });
+
+test("الاسترجاع: الطلب الملغى يُسترجع كاملاً، والمبلغ من الخادم لا من الموظف", async () => {
+  const store = refundStore(paidOrder({ status: "cancelled" }));
+  const moyasar = fakeMoyasar();
+  const res = await refund(store, moyasar);
+  assert.equal(res.status, 200);
+  assert.deepEqual(moyasar.calls, [5750]);
+  const order = store.s.orders.get("chk_0123456789abcdef");
+  assert.equal(order.paymentStatus, "refunded");
+  assert.equal(order.refundedAmount, 57.5);
+  assert.equal(store.s.locks.size, 0);
+  assert.equal(store.s.log[0].result, "done");
+  assert.equal(store.s.log[0].by, "admin-1");
+  // لا شيء مستحق بعدها، فلا استرجاع ثانٍ
+  const again = await refund(store, moyasar);
+  assert.equal(again.status, 409);
+  assert.equal(again.body.error, "nothing-due");
+  assert.deepEqual(moyasar.calls, [5750]);
+});
+
+test("الاسترجاع الجزئي: الفرق فقط، والطلب يبقى مدفوعاً، وما استرجعته ميسر سابقاً يُطرح", async () => {
+  // نقص صنف: الإجمالي صار 45 بعد أن دُفع 57.50، واستُرجع 2.50 من قبل
+  const store = refundStore(paidOrder({ total: 45 }));
+  const moyasar = fakeMoyasar({ refunded: 250 });
+  const res = await refund(store, moyasar);
+  assert.equal(res.status, 200);
+  assert.deepEqual(moyasar.calls, [1000]);
+  const order = store.s.orders.get("chk_0123456789abcdef");
+  assert.equal(order.paymentStatus, "paid");
+  assert.equal(order.refundedAmount, 12.5);
+});
+
+test("الاسترجاع: لا مستحق لطلب كامل غير ملغى، ولا لطلب نقدي، وللمدير بصلاحية الطلبات وحده", async () => {
+  assert.equal((await refund(refundStore(paidOrder()), fakeMoyasar())).body.error, "nothing-due");
+  assert.equal((await refund(refundStore(paidOrder({ paymentMethod: "cash" })), fakeMoyasar())).body.error, "not-refundable");
+  assert.equal((await refund(refundStore(paidOrder({ paymentStatus: "pending" })), fakeMoyasar())).body.error, "not-refundable");
+  const denied = [
+    { role: "kitchen" }, { role: "customer" }, { role: "driver" }, undefined,
+    { role: "admin", permissions: { menu: true } },
+    { role: "kitchen", permissions: { orders: true } },
+  ];
+  for (const profile of denied) {
+    const moyasar = fakeMoyasar();
+    const res = await refund(refundStore(paidOrder({ status: "cancelled" })), moyasar, { profile });
+    assert.equal(res.status, 403);
+    assert.equal(moyasar.calls.length, 0);
+  }
+  for (const profile of [{ role: "admin" }, { role: "admin", permissions: {} }, { role: "admin", systemRole: "assistantAdmin", permissions: { menu: true } }]) {
+    const res = await refund(refundStore(paidOrder({ status: "cancelled" })), fakeMoyasar(), { profile });
+    assert.equal(res.status, 200);
+  }
+  assert.equal((await refund(refundStore(paidOrder()), fakeMoyasar(), { orderId: "../x" })).status, 400);
+});
+
+test("الاسترجاع: مفتاح غير تجريبي أو غائب، أو مشروع الإنتاج، يرفض قبل أي اتصال", async () => {
+  for (const key of [undefined, fakeKey("live"), ["pk", "test", "x"].join("_")]) {
+    const moyasar = fakeMoyasar();
+    const res = await refund(refundStore(paidOrder({ status: "cancelled" })), moyasar, {}, { ...refundEnv, MOYASAR_SECRET_KEY: key });
+    assert.equal(res.status, 503);
+    assert.equal(moyasar.calls.length, 0);
+  }
+  assert.equal(refundKeyOk({ ...refundEnv, FIREBASE_PROJECT_ID: "melz-restaurant" }), false);
+});
+
+test("الاسترجاع: دفعة ميسر لا تطابق الطلب ترفض", async () => {
+  const moyasar = fakeMoyasar({ amount: 9999 });
+  const res = await refund(refundStore(paidOrder({ status: "cancelled" })), moyasar);
+  assert.equal(res.body.error, "payment-mismatch");
+  assert.equal(moyasar.calls.length, 0);
+});
+
+test("الاسترجاع: ضغطتان متتاليتان لا تسترجعان مرتين، والقفل القديم يُتجاوز", async () => {
+  const store = refundStore(paidOrder({ status: "cancelled" }));
+  store.s.locks.set("chk_0123456789abcdef", { createdAt: new Date(NOW.getTime() - 30_000) });
+  const moyasar = fakeMoyasar();
+  const busy = await refund(store, moyasar);
+  assert.equal(busy.body.error, "refund-in-progress");
+  assert.equal(moyasar.calls.length, 0);
+  store.s.locks.set("chk_0123456789abcdef", { createdAt: new Date(NOW.getTime() - REFUND_LOCK_MS - 1) });
+  assert.equal((await refund(store, moyasar)).status, 200);
+});
+
+test("الاسترجاع: رفض ميسر يفك القفل، والنتيجة غير المؤكدة تبقيه حتى تتضح", async () => {
+  const rejected = refundStore(paidOrder({ status: "cancelled" }));
+  const r1 = await refund(rejected, fakeMoyasar({ refundFails: { ok: false, definitive: true, error: "x" } }));
+  assert.equal(r1.body.error, "refund-rejected");
+  assert.equal(rejected.s.locks.size, 0);
+  assert.equal(rejected.s.log[0].result, "rejected");
+
+  const unknown = refundStore(paidOrder({ status: "cancelled" }));
+  const r2 = await refund(unknown, fakeMoyasar({ refundFails: { ok: false, definitive: false, error: "timeout" } }));
+  assert.equal(r2.body.error, "refund-unknown");
+  assert.equal(unknown.s.locks.size, 1);
+  assert.equal(unknown.s.orders.get("chk_0123456789abcdef").paymentStatus, "paid");
 });

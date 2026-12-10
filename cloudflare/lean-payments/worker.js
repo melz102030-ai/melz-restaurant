@@ -10,6 +10,7 @@ import {
   isOnlineMethod,
   onlinePaymentFields,
   onlinePaymentsMode,
+  processRefund,
   processReturn,
   processWebhook,
   toHalalas,
@@ -501,6 +502,15 @@ function firestoreStore(env, tokenPromise) {
     updateCheckout: (id, fields) => patchDoc(`/checkouts/${id}`, fields),
     getOrder: (id) => getDoc(`/orders/${id}`),
     patchOrder: (id, fields) => patchDoc(`/orders/${id}`, fields),
+    // الاسترجاع: قفل لكل طلب، وسجل لكل محاولة. لا وصول لهما من المتصفح (القواعد ترفض الافتراضي)
+    createRefundLock: (orderId, fields) => createDoc(`refund_locks/${orderId}`, fields),
+    getRefundLock: (orderId) => getDoc(`/refund_locks/${orderId}`),
+    replaceRefundLock: (orderId, fields) => patchDoc(`/refund_locks/${orderId}`, fields),
+    deleteRefundLock: async (orderId) => {
+      const res = await fsFetch(env, await token(), `/refund_locks/${orderId}`, { method: "DELETE" });
+      if (!res.ok && res.status !== 404) throw new Error(`firestore-delete-failed refund_locks/${orderId}: ${res.status}`);
+    },
+    logRefund: (fields) => createDoc(`refunds/${newDocId()}`, fields),
     createOrder: async (checkout, pay, now) => {
       const fields = buildNewOrder(checkout.order, now, onlinePaymentFields(checkout, pay));
       const { existing } = await commitOrder(env, await token(), fields, checkout.id);
@@ -593,6 +603,61 @@ async function handleCheckoutReturn(request, env) {
   } catch (e) {
     console.error("checkout-return-failed", String(e));
     return json({ error: "return-failed", message: "تعذّر التحقق من الدفع، حدّث الصفحة" }, 502);
+  }
+}
+
+// واجهة ميسر بالمفتاح السري (يضعه المالك في أسرار Cloudflare، لا يراه أحد). للاسترجاع وحده
+function moyasarClient(env) {
+  const auth = "Basic " + btoa(env.MOYASAR_SECRET_KEY + ":");
+  const call = async (path, init = {}) => {
+    let res;
+    try {
+      res = await fetch("https://api.moyasar.com/v1" + path, {
+        ...init,
+        headers: { Authorization: auth, "Content-Type": "application/json" },
+      });
+    } catch (e) {
+      return { ok: false, definitive: false, error: String(e).slice(0, 200) };
+    }
+    let body = null;
+    try { body = await res.json(); } catch { /* رد بلا JSON */ }
+    if (res.ok) return { ok: true, body };
+    // 4xx رفض صريح (لم يُنفذ شيء). 5xx غير مؤكد
+    return {
+      ok: false,
+      definitive: res.status >= 400 && res.status < 500,
+      error: String(body?.message ?? body?.type ?? res.status).slice(0, 200),
+    };
+  };
+  return {
+    getPayment: (id) => call("/payments/" + encodeURIComponent(id)),
+    refund: (id, amount) => call("/payments/" + encodeURIComponent(id) + "/refund", {
+      method: "POST",
+      body: JSON.stringify({ amount }),
+    }),
+  };
+}
+
+async function handleRefund(request, env) {
+  if (!onlinePaymentsMode(env)) return onlineDisabled();
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: "invalid-body" }, 400);
+  }
+  const caller = await verifiedCustomer(request, env);
+  if (caller.error) return caller.error;
+  try {
+    const store = firestoreStore(env, getFirestoreAdminToken(env));
+    const { status, body: out } = await processRefund(
+      { uid: caller.uid, profile: caller.profile, orderId: body?.orderId },
+      { env, store, moyasar: moyasarClient(env) },
+    );
+    return json(out, status);
+  } catch (e) {
+    console.error("refund-failed", String(e));
+    return json({ error: "refund-failed", message: "تعذّر الاسترجاع، حدّث الصفحة وتأكد من حالته قبل إعادة المحاولة" }, 502);
   }
 }
 
@@ -1409,6 +1474,7 @@ export default {
     }
     if (url.pathname === "/checkouts") return handleCreateCheckout(request, env);
     if (url.pathname === "/checkouts/return") return handleCheckoutReturn(request, env);
+    if (url.pathname === "/orders/refund") return handleRefund(request, env);
     if (url.pathname === "/payments/moyasar/webhook") return handleMoyasarWebhook(request, env);
     return json({ error: "not-found" }, 404);
   },
