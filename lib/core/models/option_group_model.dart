@@ -7,19 +7,25 @@ class ItemOption {
   final String name;
   final double priceAdjustment;
   final bool isAvailable;
+  // صورة اختيارية للخيار: يظهر صفه عند العميل أكبر قليلاً وفيه الصورة
+  final String? imageUrl;
 
   const ItemOption({
     required this.id,
     required this.name,
     this.priceAdjustment = 0,
     this.isAvailable = true,
+    this.imageUrl,
   });
+
+  bool get hasImage => imageUrl != null && imageUrl!.isNotEmpty;
 
   Map<String, dynamic> toMap() => {
         'id': id,
         'name': name,
         'priceAdjustment': priceAdjustment,
         'isAvailable': isAvailable,
+        if (hasImage) 'imageUrl': imageUrl,
       };
 
   factory ItemOption.fromMap(Map<String, dynamic> m) => ItemOption(
@@ -27,6 +33,7 @@ class ItemOption {
         name: m['name'] ?? '',
         priceAdjustment: (m['priceAdjustment'] ?? 0).toDouble(),
         isAvailable: m['isAvailable'] ?? true,
+        imageUrl: m['imageUrl'] as String?,
       );
 
   ItemOption copyWith({String? name, double? priceAdjustment, bool? isAvailable}) =>
@@ -35,6 +42,7 @@ class ItemOption {
         name: name ?? this.name,
         priceAdjustment: priceAdjustment ?? this.priceAdjustment,
         isAvailable: isAvailable ?? this.isAvailable,
+        imageUrl: imageUrl,
       );
 }
 
