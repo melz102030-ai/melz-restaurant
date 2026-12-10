@@ -290,6 +290,18 @@ test("الاسترداد الجزئي (أصناف ناقصة): الطلب يبق
   assert.equal(order.refundedAmount, 57.5);
 });
 
+test("العكس (D-022): الطلب المطابق يصير مسترجعاً بكامل المبلغ، وغيره يُتجاهل", async () => {
+  const store = memoryStore({ checkouts: [checkout()] });
+  await run(event(), store);
+  const other = await run(event({ id: "evt_2", type: "payment_voided", data: payment({ id: "pay_999", status: "voided" }) }), store);
+  assert.equal(other.body.result, "void-unmatched");
+  assert.equal(store.s.orders.get("chk_0123456789abcdef").paymentStatus, "paid");
+  const res = await run(event({ id: "evt_3", type: "payment_voided", data: payment({ status: "voided" }) }), store);
+  assert.equal(res.body.result, "voided");
+  assert.equal(store.s.orders.get("chk_0123456789abcdef").paymentStatus, "refunded");
+  assert.equal(store.s.orders.get("chk_0123456789abcdef").refundedAmount, 57.5);
+});
+
 test("حدث التحقق من الإشعار: يُحفظ بلا أثر (رمزه يظهر للمالك في السجل)", async () => {
   const store = memoryStore();
   const res = await run(event({ type: "webhook_verification", data: { verification_code: "123456" } }), store);
@@ -406,10 +418,18 @@ function refundStore(order) {
   };
 }
 
-// ميسر وهمية: تحفظ المسترجع وترفض ما يتجاوز المدفوع
-function fakeMoyasar({ amount = 5750, refunded = 0, refundFails = null } = {}) {
-  const m = { amount, refunded, calls: [] };
-  m.getPayment = async (id) => ({ ok: true, body: { id, amount: m.amount, refunded: m.refunded, status: "paid" } });
+// ميسر وهمية: تحفظ المسترجع وترفض ما يتجاوز المدفوع. العكس مرفوض افتراضياً (دفعة سُوّيت)،
+// فتختبر الحالات القديمة الاسترداد نفسه
+const REJECT = { ok: false, definitive: true, error: "already settled" };
+function fakeMoyasar({ amount = 5750, refunded = 0, refundFails = null, voidResult = REJECT } = {}) {
+  const m = { amount, refunded, status: "paid", calls: [], voidCalls: 0 };
+  m.getPayment = async (id) => ({ ok: true, body: { id, amount: m.amount, refunded: m.refunded, status: m.status } });
+  m.voidPayment = async (id) => {
+    m.voidCalls += 1;
+    if (voidResult !== "ok") return voidResult;
+    m.status = "voided";
+    return { ok: true, body: { id, amount: m.amount, refunded: 0, status: "voided" } };
+  };
   m.refund = async (id, value) => {
     m.calls.push(value);
     if (refundFails) return refundFails;
@@ -438,8 +458,8 @@ test("الاسترجاع: الطلب الملغى يُسترجع كاملاً، 
   assert.equal(order.paymentStatus, "refunded");
   assert.equal(order.refundedAmount, 57.5);
   assert.equal(store.s.locks.size, 0);
-  assert.equal(store.s.log[0].result, "done");
-  assert.equal(store.s.log[0].by, "admin-1");
+  assert.equal(store.s.log.at(-1).result, "done");
+  assert.equal(store.s.log.at(-1).by, "admin-1");
   // لا شيء مستحق بعدها، فلا استرجاع ثانٍ
   const again = await refund(store, moyasar);
   assert.equal(again.status, 409);
@@ -521,4 +541,56 @@ test("الاسترجاع: رفض ميسر يفك القفل، والنتيجة �
   assert.equal(r2.body.error, "refund-unknown");
   assert.equal(unknown.s.locks.size, 1);
   assert.equal(unknown.s.orders.get("chk_0123456789abcdef").paymentStatus, "paid");
+});
+
+test("العكس (D-022): المبلغ كاملاً قبل التسوية يُعكس بلا استرداد، ولا شيء مستحق بعده", async () => {
+  const store = refundStore(paidOrder({ status: "cancelled" }));
+  const moyasar = fakeMoyasar({ voidResult: "ok" });
+  const res = await refund(store, moyasar);
+  assert.equal(res.status, 200);
+  assert.equal(res.body.voided, true);
+  assert.equal(res.body.refundedAmount, 57.5);
+  assert.equal(moyasar.voidCalls, 1);
+  assert.deepEqual(moyasar.calls, []);
+  const order = store.s.orders.get("chk_0123456789abcdef");
+  assert.equal(order.paymentStatus, "refunded");
+  assert.equal(order.refundedAmount, 57.5);
+  assert.equal(store.s.locks.size, 0);
+  assert.deepEqual(store.s.log.map((l) => [l.kind, l.result]), [["void", "done"]]);
+  // ميسر تعرض الدفعة معكوسة وحقل refunded صفر: لا عكس ولا استرداد ثانٍ
+  const again = await refund(store, moyasar);
+  assert.equal(again.body.error, "nothing-due");
+  assert.equal(moyasar.voidCalls, 1);
+  assert.deepEqual(moyasar.calls, []);
+});
+
+test("العكس (D-022): رفض ميسر الصريح يتحول لاسترداد، وغير المؤكد يتوقف بلا استرداد", async () => {
+  const settled = refundStore(paidOrder({ status: "cancelled" }));
+  const m1 = fakeMoyasar();
+  const r1 = await refund(settled, m1);
+  assert.equal(r1.status, 200);
+  assert.equal(r1.body.voided, undefined);
+  assert.equal(m1.voidCalls, 1);
+  assert.deepEqual(m1.calls, [5750]);
+  assert.deepEqual(settled.s.log.map((l) => [l.kind, l.result]), [["void", "rejected"], ["refund", "done"]]);
+
+  const unsure = refundStore(paidOrder({ status: "cancelled" }));
+  const m2 = fakeMoyasar({ voidResult: { ok: false, definitive: false, error: "timeout" } });
+  const r2 = await refund(unsure, m2);
+  assert.equal(r2.body.error, "refund-unknown");
+  assert.deepEqual(m2.calls, []);
+  assert.equal(unsure.s.locks.size, 1);
+  assert.equal(unsure.s.orders.get("chk_0123456789abcdef").paymentStatus, "paid");
+});
+
+test("العكس (D-022): لا يُجرَّب في الجزئي، ولا بعد استرداد سابق", async () => {
+  const part = fakeMoyasar({ voidResult: "ok" });
+  assert.equal((await refund(refundStore(paidOrder({ total: 45 })), part)).status, 200);
+  assert.equal(part.voidCalls, 0);
+  assert.deepEqual(part.calls, [1250]);
+
+  const rest = fakeMoyasar({ voidResult: "ok", refunded: 1250 });
+  assert.equal((await refund(refundStore(paidOrder({ status: "cancelled" })), rest)).status, 200);
+  assert.equal(rest.voidCalls, 0);
+  assert.deepEqual(rest.calls, [4500]);
 });

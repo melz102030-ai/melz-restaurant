@@ -142,6 +142,14 @@ async function applyEvent(event, { env, store, now }) {
     return partial ? "partially-refunded" : "refunded";
   }
 
+  // عكس الدفعة قبل التسوية (D-022): رجعت كلها
+  if (type === "payment_voided") {
+    const order = await store.getOrder(checkout.id);
+    if (!order || !paymentId || order.paymentId !== paymentId || !Number.isInteger(payment.amount)) return "void-unmatched";
+    await store.patchOrder(checkout.id, { paymentStatus: "refunded", refundedAmount: payment.amount / 100, refundedAt: now, updatedAt: now });
+    return "voided";
+  }
+
   return "ignored-type";
 }
 
@@ -259,7 +267,10 @@ export async function processRefund({ uid, profile, orderId }, { env, store, moy
       payment.amount !== toHalalas(order.paidAmount ?? order.total)) {
     return reply(409, { error: "payment-mismatch", message: "بيانات الدفعة لا تطابق الطلب، راجع المدير" });
   }
-  const refundedBefore = Number.isInteger(payment.refunded) ? payment.refunded : 0;
+  // الدفعة المعكوسة رجعت كلها، وحقل refunded فيها صفر
+  const refundedBefore = payment.status === "voided"
+    ? payment.amount
+    : Number.isInteger(payment.refunded) ? payment.refunded : 0;
   const due = refundDueHalalas(order, payment.amount, refundedBefore);
   if (due < 1) {
     await syncRefunded(store, orderId, payment, refundedBefore, now);
@@ -276,8 +287,26 @@ export async function processRefund({ uid, profile, orderId }, { env, store, moy
     await store.replaceRefundLock(orderId, lock);
   }
 
-  const result = await moyasar.refund(order.paymentId, due);
   const log = { orderId, paymentId: order.paymentId, by: uid, role, amountHalalas: due, refundedBefore, at: now };
+
+  // المبلغ كاملاً قبل التسوية: عكس الدفعة (D-022)، فيختفي الحجز من حساب العميل أسرع من
+  // الاسترداد. رفض ميسر الصريح (سُوّيت الدفعة مثلاً) يعني استرداداً عادياً. وغير المؤكد
+  // يتوقف هنا، فلا يُضاف استرداد فوق عكس ربما نُفّذ
+  if (due === payment.amount && refundedBefore === 0 && payment.status === "paid") {
+    const voided = await moyasar.voidPayment(order.paymentId);
+    if (voided.ok) {
+      await syncRefunded(store, orderId, payment, payment.amount, now);
+      await store.logRefund({ ...log, kind: "void", result: "done", refundedAfter: payment.amount });
+      await store.deleteRefundLock(orderId);
+      return reply(200, { ok: true, refundedAmount: payment.amount / 100, amount: due / 100, voided: true });
+    }
+    await store.logRefund({ ...log, kind: "void", result: voided.definitive ? "rejected" : "unknown", error: voided.error ?? null });
+    if (!voided.definitive) {
+      return reply(502, { error: "refund-unknown", message: "لم نتأكد من تنفيذ الاسترجاع، حدّث الصفحة بعد دقيقتين" });
+    }
+  }
+
+  const result = await moyasar.refund(order.paymentId, due);
   if (!result.ok) {
     await store.logRefund({ ...log, result: result.definitive ? "rejected" : "unknown", error: result.error ?? null });
     // الرفض الصريح يسمح بإعادة المحاولة فوراً. غير المؤكد يبقى مقفلاً دقيقتين حتى تظهر نتيجته في ميسر
@@ -290,7 +319,7 @@ export async function processRefund({ uid, profile, orderId }, { env, store, moy
 
   const refundedAfter = Number.isInteger(result.body?.refunded) ? result.body.refunded : refundedBefore + due;
   await syncRefunded(store, orderId, { ...payment, ...result.body }, refundedAfter, now);
-  await store.logRefund({ ...log, result: "done", refundedAfter });
+  await store.logRefund({ ...log, kind: "refund", result: "done", refundedAfter });
   await store.deleteRefundLock(orderId);
   return reply(200, { ok: true, refundedAmount: refundedAfter / 100, amount: due / 100 });
 }

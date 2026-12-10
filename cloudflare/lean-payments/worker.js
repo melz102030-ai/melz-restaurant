@@ -631,6 +631,7 @@ function moyasarClient(env) {
   };
   return {
     getPayment: (id) => call("/payments/" + encodeURIComponent(id)),
+    voidPayment: (id) => call("/payments/" + encodeURIComponent(id) + "/void", { method: "POST" }),
     refund: (id, amount) => call("/payments/" + encodeURIComponent(id) + "/refund", {
       method: "POST",
       body: JSON.stringify({ amount }),
