@@ -70,6 +70,12 @@
       if (isAdmin) {
         var el = document.getElementById('pwa-manifest');
         if (el) el.href = '/a/manifest.json';
+        // أيقونة الإدارة في التبويب وعند الإضافة للشاشة الرئيسية، لا شعار العميل
+        document.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"]').forEach(function (l) {
+          l.href = '/a/icons/Icon-192.png';
+        });
+        var appTitle = document.querySelector('meta[name="apple-mobile-web-app-title"]');
+        if (appTitle) appTitle.content = 'إدارة Meals';
         document.title = 'إدارة Meals';
         try { localStorage.setItem('mlz_ctx', 'admin'); } catch (e) {}
       } else {
