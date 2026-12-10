@@ -23,9 +23,10 @@ class OrderService {
 
   // يرسل للخادم بتوكن المستخدم، ويرمي OrderRejectedException برسالة جاهزة للعرض
   static Future<Map<String, dynamic>> _postToServer(
-      String url, Map<String, dynamic> body) async {
+      String url, Map<String, dynamic> body,
+      {String failure = _serverFailure}) async {
     final user = FirebaseAuth.instance.currentUser;
-    if (user == null) throw const OrderRejectedException(_serverFailure);
+    if (user == null) throw OrderRejectedException(failure);
     final idToken = await user.getIdToken();
 
     final res = await http.post(
@@ -41,10 +42,10 @@ class OrderService {
     try {
       data = jsonDecode(res.body) as Map<String, dynamic>;
     } on FormatException {
-      throw const OrderRejectedException(_serverFailure);
+      throw OrderRejectedException(failure);
     }
     if (res.statusCode != 200) {
-      throw OrderRejectedException(data['message'] as String? ?? _serverFailure);
+      throw OrderRejectedException(data['message'] as String? ?? failure);
     }
     return data;
   }
@@ -88,6 +89,15 @@ class OrderService {
     );
   }
 
+  // استرجاع المستحق للعميل عبر الخادم: هو يحسب المبلغ من الطلب ومن ميسر، ولا يرسل
+  // الموظف أي مبلغ. يرجع ما استُرجع بالريال
+  static Future<double> refundOrder(String orderId) async {
+    const failure = 'تعذّر الاسترجاع، حدّث الصفحة وتأكد من حالته قبل إعادة المحاولة';
+    final data = await _postToServer(
+        '$kWorkerUrl/orders/refund', {'orderId': orderId}, failure: failure);
+    return (data['refundedAmount'] as num?)?.toDouble() ?? 0;
+  }
+
   // Stream customer orders — sort in Dart to avoid composite index
   static Stream<List<OrderModel>> streamCustomerOrders(String customerId) {
     return _db
@@ -122,6 +132,23 @@ class OrderService {
         .limit(limit)
         .snapshots()
         .map((snap) => snap.docs.map((d) => OrderModel.fromMap(d.data(), d.id)).toList());
+  }
+
+  // الطلبات المدفوعة إلكترونياً التي بقي للعميل منها مبلغ (ملغاة أو نقصت أصنافها).
+  // فلترة واحدة في Firestore (paymentStatus) والباقي في Dart لتجنب Composite Index
+  static Stream<List<OrderModel>> streamPendingRefunds() {
+    return _db
+        .collection(_colOrders)
+        .where('paymentStatus', isEqualTo: PaymentStatus.paid.name)
+        .snapshots()
+        .map((snap) {
+          final orders = snap.docs
+              .map((d) => OrderModel.fromMap(d.data(), d.id))
+              .where((o) => o.refundDue > 0)
+              .toList();
+          orders.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+          return orders;
+        });
   }
 
   // دعوات تعيين لم يردّ عليها المندوب بعد — تُعرض له كـ"قبول/رفض" بغض النظر عن

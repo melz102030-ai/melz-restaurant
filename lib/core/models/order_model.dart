@@ -280,7 +280,7 @@ class OrderModel {
   final String? paymentId;
   final String? paymentIssue;
   final double? paidAmount;
-  // ما استرجعه المدير من لوحة ميسر حتى الآن (يكتبه الخادم من إشعار ميسر)
+  // ما استُرجع للعميل حتى الآن (يكتبه الخادم بعد الاسترجاع أو من إشعار ميسر)
   final double? refundedAmount;
   // معرّفات أصناف القائمة (menuItemId) التي أبلغ المطبخ بعدم توفرها —
   // تُكتَب من المطبخ، يقرأها تطبيق العميل ليعرض تنبيهاً ويحذف الأصناف
@@ -340,6 +340,17 @@ class OrderModel {
   bool get isAwaitingDriverAcceptance => driverId != null && driverAcceptedAt == null;
 
   bool get hasLiveDriverLocation => driverLat != null && driverLng != null;
+
+  // المستحق للعميل من دفعته الإلكترونية: كلها إن أُلغي الطلب، وإلا الفرق بعد نقص
+  // أصناف، مطروحاً منه ما استُرجع. للعرض فقط، والخادم يحسبه من ميسر عند الاسترجاع
+  double get refundDue {
+    final online = paymentMethod == PaymentMethod.mada || paymentMethod == PaymentMethod.applePay;
+    if (!online || paymentStatus != PaymentStatus.paid || paymentId == null) return 0;
+    final paid = paidAmount ?? total;
+    final kept = status == OrderStatus.cancelled ? 0 : total;
+    final due = paid - kept - (refundedAmount ?? 0);
+    return due > 0.009 ? due : 0;
+  }
 
   // الوقت المتبقي حتى الجاهزية (سالب = تأخير)
   Duration? get remainingTime {
