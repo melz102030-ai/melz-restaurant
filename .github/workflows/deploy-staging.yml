@@ -70,6 +70,8 @@ jobs:
           if grep -lE "melz-restaurant|melz-lean-payments|576056016616" $lite_files; then
             echo "::error::staging light pages still point at production"; exit 1
           fi
+          # عناوين الواجهات المستقلة (العميل والموظفون والمطبخ) من إعداد التجريبي
+          node tool/write_hosts.mjs staging/melz.json build/web
           # ملف تحقق نطاق Apple Pay من لوحة ميسر (عام، ليس سراً). للنطاق التجريبي فقط
           mkdir -p build/web/.well-known
           cp staging/apple-developer-merchantid-domain-association build/web/.well-known/
@@ -80,6 +82,10 @@ jobs:
         run: |
           printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
           cp staging/firebase.json firebase.json
+          # موقعا الموظفين والمطبخ في نفس المشروع التجريبي: يُنشآن مرة واحدة، ويُتجاهل الخطأ إن وُجدا
+          for site in melz-staging-admin melz-staging-kitchen; do
+            npx --yes firebase-tools@15.37.0 hosting:sites:create "$site" --project melz-staging --non-interactive || true
+          done
           npx --yes firebase-tools@15.37.0 deploy --only hosting,firestore:rules --project melz-staging --non-interactive
           rm -f "$RUNNER_TEMP/sa.json"
         env:

@@ -13,5 +13,8 @@
   "FIREBASE_STORAGE_BUCKET": "melz-staging.firebasestorage.app",
   "WORKER_URL": "https://melz-staging-payments.melz102030.workers.dev",
   "IMAGE_WORKER_URL": "",
-  "FEATURES": ""
+  "FEATURES": "",
+  "SITE_URL": "https://melz-staging.web.app",
+  "STAFF_URL": "https://melz-staging-admin.web.app",
+  "KITCHEN_URL": "https://melz-staging-kitchen.web.app"
 }
