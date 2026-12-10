@@ -167,34 +167,6 @@ test("الطلبات: العميل يلغي طلبه وهو بالانتظار،
   await assertFails(cancel(guest("guest1")));
 });
 
-test("الإلغاء للمدير وحده، وكذلك الأصناف الناقصة في الطلب المدفوع (قرار المالك)", async () => {
-  const cancel = (db) => updateDoc(doc(db, "orders/o1"), { status: "cancelled", updatedAt: new Date() });
-  const markUnavailable = (db) => updateDoc(doc(db, "orders/o1"), { unavailableItemIds: ["a"], updatedAt: new Date() });
-
-  for (const status of ["pending", "preparing"]) {
-    for (const paymentMethod of ["cash", "mada"]) {
-      await seed((d) => setDoc(doc(d, "orders/o1"), order({ status, paymentMethod, paymentStatus: "paid" })));
-      await assertFails(cancel(staff("kitchen1")));
-      // مدير بلا صلاحية الطلبات لا يلغي أيضاً
-      await assertFails(cancel(staff("usersAdmin")));
-      await assertSucceeds(cancel(staff("ordersAdmin")));
-    }
-  }
-  await seed((d) => setDoc(doc(d, "orders/o1"), order({ status: "pending" })));
-  await assertSucceeds(cancel(staff("admin1")));
-
-  // الأصناف الناقصة: المطبخ يحددها في الطلب النقدي، لا في المدفوع إلكترونياً
-  await seed((d) => setDoc(doc(d, "orders/o1"), order({ status: "preparing", paymentMethod: "cash" })));
-  await assertSucceeds(markUnavailable(staff("kitchen1")));
-  for (const paymentMethod of ["mada", "applePay"]) {
-    await seed((d) => setDoc(doc(d, "orders/o1"), order({ status: "preparing", paymentMethod, paymentStatus: "paid" })));
-    await assertFails(markUnavailable(staff("kitchen1")));
-    await assertSucceeds(markUnavailable(staff("ordersAdmin")));
-    // وبقية عمل المطبخ على الطلب المدفوع كما هو
-    await assertSucceeds(updateDoc(doc(staff("kitchen1"), "orders/o1"), { status: "ready", updatedAt: new Date() }));
-  }
-});
-
 test("الطلبات: الحالة تتقدم بالترتيب ولا ترجع، حتى للمدير", async () => {
   const set = (db, status) => updateDoc(doc(db, "orders/o1"), { status });
   const kitchen = staff("kitchen1");

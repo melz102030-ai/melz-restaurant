@@ -174,7 +174,7 @@ service cloud.firestore {
         ((isKitchen() || hasPerm('orders') || hasPerm('kitchen')) &&
           !(resource.data.status == 'outForDelivery' &&
             request.resource.data.driverId == null) &&
-          _paymentFieldsOk() && _staffCancelOk()) ||
+          _paymentFieldsOk()) ||
         // 2) المندوب: فقط على طلبه المُسنَد له (قبول/رفض، تأكيد استلام،
         //    بث الموقع الحي، تسليم)، وبحقول هذه الأعمال وحدها (SEC-003).
         (isDriver() && resource.data.driverId == request.auth.uid && _driverUpdateOk()) ||
@@ -204,17 +204,6 @@ service cloud.firestore {
       allow delete: if hasPerm('orders') || canClearHistory();
 
       // الطلب يتقدم خطوة خطوة ولا يرجع، والمسلَّم والملغى نهائيان حتى للمدير
-      // قرار المالك: الموظف لا يلغي أي طلب، ولا يحدد أصنافاً ناقصة في طلب مدفوع
-      // إلكترونياً، لأن كليهما يعني استرجاعاً يدوياً من لوحة ميسر. يفعلهما المدير
-      // (صلاحية الطلبات) فيلغي ويسترجع في الوقت نفسه، من الإدارة أو من شاشة المطبخ.
-      function _staffCancelOk() {
-        let cancelling = request.resource.data.status == 'cancelled' &&
-          resource.data.status != 'cancelled';
-        let paidOnlineUnavailable = resource.data.paymentMethod in ['mada', 'applePay'] &&
-          request.resource.data.get('unavailableItemIds', []) != resource.data.get('unavailableItemIds', []);
-        return hasPerm('orders') || (!cancelling && !paidOnlineUnavailable);
-      }
-
       function _statusChangeAllowed() {
         let from = resource.data.status;
         let to = request.resource.data.status;
