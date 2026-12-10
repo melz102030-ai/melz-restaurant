@@ -1,5 +1,5 @@
-// يضع النص الأولي لسياسة الخصوصية والشروط في Firestore إن لم يكن موجوداً،
-// ولا يلمس أي نص عدّله الأدمن بعد ذلك من لوحة التحكم.
+// يضع نص سياسة الخصوصية والشروط في Firestore إن لم يكن موجوداً، ويستبدل النص
+// الافتراضي الأول إن بقي كما هو. ولا يلمس أي نص عدّله الأدمن من لوحة التحكم.
 import { createSign } from "node:crypto";
 import { readFileSync } from "node:fs";
 
@@ -38,7 +38,9 @@ async function accessToken(sa) {
   return (await res.json()).access_token;
 }
 
-const PAGES = {
+// النص الافتراضي الأول (2026-11-26). يبقى هنا للمقارنة فقط: مستند لم يعدّله الأدمن
+// يطابقه حرفياً، فيُستبدل بالنص المصحَّح أدناه. وما عدّله الأدمن لا يُلمس
+const LEGACY = {
   privacy_policy: {
     title: "سياسة الخصوصية",
     sections: [
@@ -70,6 +72,30 @@ const PAGES = {
   },
 };
 
+// تصحيح ما لم يطابق ما يعمل فعلاً: الدفع نقداً أو إلكترونياً، والإلغاء عبر الدعم،
+// وخيارات نفاد الصنف، والاسترجاع بلا وعد بمدة (وصوله يتبع البنك)، وما يُشارَك مع
+// مزودي الخدمة. باقي الأقسام كما هي
+const UPDATED = {
+  privacy_policy: {
+    "المعلومات التي نجمعها": "• رقم الجوال: للتحقق من هويتك والتواصل معك بشأن طلبك.\n• الاسم وتفاصيل الطلب وملاحظاتك: لتجهيز طلبك.\n• موقع التوصيل: إن اخترت التوصيل، لإيصال طلبك.\n• سجل الطلبات: لعرض طلباتك السابقة.",
+    "مشاركة البيانات": "لا نبيع بياناتك الشخصية، ولا نشاركها إلا مع:\n• مزود خدمة الدفع (ميسر): رقم جوالك ومبلغ الطلب مع كل دفعة بمدى أو Apple Pay، لإتمامها وللتعرّف على طلبك عند الاسترجاع.\n• مزود رسائل التحقق: رقم جوالك لإرسال رمز التحقق.\n• مزودي الاستضافة الذين يشغّلون الموقع ويحفظون بياناته (Google Firebase وCloudflare).\n• الجهات الحكومية حين يقتضي ذلك النظام السعودي.",
+    "حفظ البيانات وأمانها": "• نحتفظ ببياناتك طالما حسابك نشط أو لما تقتضيه المتطلبات القانونية.\n• تُطبَّق تدابير تقنية لحماية بياناتك من الوصول غير المصرّح به.\n• بيانات بطاقتك يعالجها مزود الدفع، ولا تُحفظ لدينا.",
+    "التحديثات": "قد نُحدّث هذه السياسة من وقت لآخر وفق متطلبات الأنظمة، والنسخة المعروضة في هذه الصفحة هي المعمول بها.",
+  },
+  terms_conditions: {
+    "الطلبات": "• يصل طلبك للمطعم فور إرساله، أو بعد تأكيد الدفع إن دفعت بمدى أو Apple Pay، وتتابع حالته من شاشة تتبع الطلب.\n• أوقات التحضير المعروضة تقديرية وقد تتغير وفق ضغط العمل.\n• نحتفظ بالحق في رفض أي طلب أو إلغائه لأسباب تشغيلية، ونعيد ما دفعته كاملاً.\n• الاستلام من المطعم، والتوصيل متى كان متاحاً في صفحة الطلب.",
+    "الأسعار والدفع": "• جميع الأسعار بالريال السعودي وتشمل ضريبة القيمة المضافة.\n• الدفع نقداً عند الاستلام، أو بمدى أو Apple Pay متى ظهرا في صفحة الطلب.\n• بيانات بطاقتك تُدخل في نموذج مزود الدفع (ميسر) وتُرسل إليه مباشرة، ولا تُحفظ على خوادمنا.\n• الأسعار قابلة للتغيير في أي وقت وتُطبَّق على الطلبات الجديدة فقط.",
+    "الإلغاء والاسترجاع": "• لإلغاء طلبك تواصل معنا عبر الدعم، ويُلغى إن وافق المطعم. وإن كان مدفوعاً بمدى أو Apple Pay أعدنا المبلغ كاملاً.\n• إن نفد صنف من طلبك نبلغك في شاشة التتبع، وتختار: إكماله بدون الصنف، أو اختيار بديل، أو إلغاء الطلب.\n• إن ألغينا طلبك المدفوع، أو أكملته بدون صنف، أو اخترت بديلاً أو ألغيته، نعيد لك المبلغ المستحق لنفس وسيلة الدفع، ويظهر في حسابك حسب مدة البنك.\n• إن وجدت خطأ من جانبنا في طلب استلمته، تواصل معنا عبر الدعم ونعيد لك قيمة الجزء المتأثر.",
+  },
+};
+
+const PAGES = Object.fromEntries(
+  Object.entries(LEGACY).map(([id, page]) => [
+    id,
+    { title: page.title, sections: page.sections.map(([heading, body]) => [heading, UPDATED[id][heading] ?? body]) },
+  ]),
+);
+
 const toFields = ({ title, sections }) => ({
   title: { stringValue: title },
   updatedAt: { timestampValue: new Date().toISOString() },
@@ -82,19 +108,51 @@ const toFields = ({ title, sections }) => ({
   },
 });
 
+// نص المستند كما هو محفوظ، ونص صفحة من هذا الملف بعد اسم المطعم ومدينته، بنفس الشكل للمقارنة
+const storedText = (fields) =>
+  JSON.stringify([
+    fields?.title?.stringValue ?? "",
+    (fields?.sections?.arrayValue?.values ?? []).map((v) => [
+      v.mapValue?.fields?.heading?.stringValue ?? "",
+      v.mapValue?.fields?.body?.stringValue ?? "",
+    ]),
+  ]);
+const pageText = ({ title, sections }) => JSON.stringify([title, sections.map(([h, b]) => [brand(h), brand(b)])]);
+
 const token = await accessToken(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON));
+const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+const MASK = ["title", "sections", "updatedAt"].map((f) => `updateMask.fieldPaths=${f}`).join("&");
 
 for (const [id, page] of Object.entries(PAGES)) {
   const res = await fetch(`${DOCS}/legal/${id}?currentDocument.exists=false`, {
     method: "PATCH",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    headers,
     body: JSON.stringify({ fields: toFields(page) }),
   });
   if (res.ok) {
     console.log(`::notice::legal/${id} created`);
-  } else if (res.status === 400 || res.status === 409 || res.status === 412) {
-    console.log(`::notice::legal/${id} already exists, left unchanged`);
+    continue;
+  }
+  if (res.status !== 400 && res.status !== 409 && res.status !== 412) fail(`legal/${id}: ${res.status} ${await res.text()}`);
+
+  // موجود: يُستبدل فقط إن كان النص الافتراضي الأول حرفياً، أي لم يعدّله الأدمن
+  const got = await fetch(`${DOCS}/legal/${id}`, { headers });
+  if (!got.ok) fail(`legal/${id} read: ${got.status} ${await got.text()}`);
+  const doc = await got.json();
+  const current = storedText(doc.fields);
+  if (current === pageText(page)) {
+    console.log(`::notice::legal/${id} already up to date`);
+  } else if (current !== pageText(LEGACY[id])) {
+    console.log(`::notice::legal/${id} edited from admin, left unchanged`);
   } else {
-    fail(`legal/${id}: ${res.status} ${await res.text()}`);
+    // شرط وقت آخر تعديل: إن حفظ الأدمن بين القراءة والكتابة يُرفض الاستبدال ولا يضيع تعديله
+    const upd = await fetch(`${DOCS}/legal/${id}?${MASK}&currentDocument.updateTime=${encodeURIComponent(doc.updateTime)}`, {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify({ fields: toFields(page) }),
+    });
+    if (upd.ok) console.log(`::notice::legal/${id} updated from the original default text`);
+    else if (upd.status === 400 || upd.status === 409 || upd.status === 412) console.log(`::notice::legal/${id} changed meanwhile, left unchanged`);
+    else fail(`legal/${id} update: ${upd.status} ${await upd.text()}`);
   }
 }
