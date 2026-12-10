@@ -769,6 +769,33 @@ class _OptionQtyStepper extends StatelessWidget {
       );
 }
 
+// صورة الخيار داخل صفه (اختيارية من الإدارة)، بحجم يكبّر الصف قليلاً فقط
+class _OptionImage extends StatelessWidget {
+  final String url;
+  const _OptionImage({required this.url});
+
+  static const double _size = 56;
+
+  @override
+  Widget build(BuildContext context) {
+    final px = (_size * MediaQuery.devicePixelRatioOf(context)).ceil();
+    return Container(
+      width: _size,
+      height: _size,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: AppColors.surfaceLight,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Image.network(
+        CloudinaryService.optimized(url, width: px),
+        fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+      ),
+    );
+  }
+}
+
 // ── Options bottom sheet ──────────────────────────────────────────────────────
 
 class _OptionsSheet extends StatelessWidget {
@@ -1260,8 +1287,8 @@ class _ItemOptionsViewState extends ConsumerState<ItemOptionsView> {
                   duration: const Duration(milliseconds: 150),
                   margin: d.modern ? EdgeInsets.zero : const EdgeInsets.only(bottom: 6),
                   padding: d.modern
-                      ? const EdgeInsets.symmetric(horizontal: 4, vertical: 14)
-                      : const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                      ? EdgeInsets.symmetric(horizontal: 4, vertical: opt.hasImage ? 10 : 14)
+                      : EdgeInsets.symmetric(horizontal: opt.hasImage ? 10 : 14, vertical: opt.hasImage ? 8 : 11),
                   decoration: d.modern
                       ? BoxDecoration(border: Border(bottom: d.side))
                       : BoxDecoration(
@@ -1290,6 +1317,10 @@ class _ItemOptionsViewState extends ConsumerState<ItemOptionsView> {
                         size: 18,
                       ),
                       const SizedBox(width: 10),
+                      if (opt.hasImage) ...[
+                        _OptionImage(url: opt.imageUrl!),
+                        const SizedBox(width: 12),
+                      ],
                       Expanded(
                         child: Text(
                           opt.name,

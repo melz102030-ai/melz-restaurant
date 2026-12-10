@@ -1774,6 +1774,19 @@ class _OptionRow extends StatelessWidget {
             child: Icon(Icons.drag_handle, color: AppColors.textHint, size: 20),
           ),
           const SizedBox(width: 8),
+          if (opt.hasImage) ...[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: Image.network(
+                CloudinaryService.optimized(opt.imageUrl, width: 96),
+                width: 32,
+                height: 32,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => const SizedBox(width: 32, height: 32),
+              ),
+            ),
+            const SizedBox(width: 8),
+          ],
           Expanded(
             child: Text(opt.name,
                 style: TextStyle(color: AppColors.textPrimary, fontSize: 14)),
@@ -1806,6 +1819,10 @@ class _ItemOptionDialogState extends State<_ItemOptionDialog> {
   final _nameCtrl = TextEditingController();
   final _priceCtrl = TextEditingController();
   String? _priceError;
+  // الصورة اختيارية: المحفوظة، أو جديدة تُرفع عند الحفظ
+  String? _imageUrl;
+  Uint8List? _imageBytes;
+  bool _saving = false;
 
   @override
   void initState() {
@@ -1815,7 +1832,97 @@ class _ItemOptionDialogState extends State<_ItemOptionDialog> {
       _priceCtrl.text = widget.option!.priceAdjustment == 0
           ? ''
           : widget.option!.priceAdjustment.toString();
+      _imageUrl = widget.option!.imageUrl;
     }
+  }
+
+  Future<void> _pickImage() async {
+    final result = await FilePicker.platform.pickFiles(type: FileType.image, withData: true);
+    if (result != null && result.files.single.bytes != null) {
+      setState(() => _imageBytes = result.files.single.bytes);
+    }
+  }
+
+  // الصورة القديمة لا تُحذف من Cloudinary هنا: الخيار لا يُحفظ إلا مع الصنف لاحقاً،
+  // وإلغاء الصنف بعد حذفها يترك خياراً بصورة مفقودة
+  Future<void> _submit() async {
+    if (_nameCtrl.text.trim().isEmpty) return;
+    // الحقل الفارغ يعني خياراً مجانياً، أما النص غير المفهوم فخطأ لا صفر
+    final priceText = _priceCtrl.text.trim();
+    final price = priceText.isEmpty ? 0.0 : parseAmount(priceText);
+    if (price == null) {
+      setState(() => _priceError = 'اكتب رقماً فقط، مثل 5 أو 2.5');
+      return;
+    }
+    var imageUrl = _imageUrl;
+    if (_imageBytes != null) {
+      setState(() => _saving = true);
+      try {
+        imageUrl = await CloudinaryService.uploadImage(_imageBytes!, 'opt_${_nameCtrl.text.trim()}.jpg');
+      } catch (e) {
+        if (!mounted) return;
+        setState(() => _saving = false);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(e.toString().replaceFirst('Exception: ', '')),
+          backgroundColor: AppColors.error,
+        ));
+        return;
+      }
+      if (!mounted) return;
+    }
+    Navigator.pop(
+      context,
+      ItemOption(
+        id: widget.option?.id ?? _uuid.v4(),
+        name: _nameCtrl.text.trim(),
+        priceAdjustment: price,
+        // تعديل خيار موقوف لا يعيد تشغيله
+        isAvailable: widget.option?.isAvailable ?? true,
+        imageUrl: imageUrl,
+      ),
+    );
+  }
+
+  Widget _imagePicker() {
+    final hasImage = _imageBytes != null || (_imageUrl?.isNotEmpty ?? false);
+    return Row(
+      children: [
+        GestureDetector(
+          onTap: _saving ? null : _pickImage,
+          child: Container(
+            width: 72,
+            height: 72,
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              color: AppColors.surfaceLight,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: _imageBytes != null
+                ? Image.memory(_imageBytes!, fit: BoxFit.cover)
+                : hasImage
+                    ? Image.network(CloudinaryService.optimized(_imageUrl, width: 216), fit: BoxFit.cover)
+                    : Icon(Icons.add_photo_alternate_outlined, color: AppColors.textHint, size: 26),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(
+            'صورة الخيار (اختياري)',
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+          ),
+        ),
+        if (hasImage)
+          TextButton(
+            onPressed: _saving
+                ? null
+                : () => setState(() {
+                      _imageBytes = null;
+                      _imageUrl = null;
+                    }),
+            child: Text('إزالة', style: TextStyle(color: AppColors.error)),
+          ),
+      ],
+    );
   }
 
   @override
@@ -1851,32 +1958,17 @@ class _ItemOptionDialogState extends State<_ItemOptionDialog> {
               errorText: _priceError,
             ),
           ),
+          const SizedBox(height: 14),
+          _imagePicker(),
         ],
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+        TextButton(onPressed: _saving ? null : () => Navigator.pop(context), child: const Text('إلغاء')),
         ElevatedButton(
-          onPressed: () {
-            if (_nameCtrl.text.isEmpty) return;
-            // الحقل الفارغ يعني خياراً مجانياً، أما النص غير المفهوم فخطأ لا صفر
-            final priceText = _priceCtrl.text.trim();
-            final price = priceText.isEmpty ? 0.0 : parseAmount(priceText);
-            if (price == null) {
-              setState(() => _priceError = 'اكتب رقماً فقط، مثل 5 أو 2.5');
-              return;
-            }
-            Navigator.pop(
-              context,
-              ItemOption(
-                id: widget.option?.id ?? _uuid.v4(),
-                name: _nameCtrl.text.trim(),
-                priceAdjustment: price,
-                // تعديل خيار موقوف لا يعيد تشغيله
-                isAvailable: widget.option?.isAvailable ?? true,
-              ),
-            );
-          },
-          child: Text(widget.option != null ? AppStrings.save : AppStrings.add),
+          onPressed: _saving ? null : _submit,
+          child: _saving
+              ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+              : Text(widget.option != null ? AppStrings.save : AppStrings.add),
         ),
       ],
     );
