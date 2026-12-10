@@ -40,7 +40,7 @@ class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: _tabs.length + 1, vsync: this);
+    _tabController = TabController(length: _tabs.length, vsync: this);
   }
 
   @override
@@ -51,7 +51,6 @@ class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen>
 
   @override
   Widget build(BuildContext context) {
-    final refundsCount = ref.watch(pendingRefundsProvider).valueOrNull?.length ?? 0;
     return Scaffold(
       appBar: AppBar(
         title: const Text(AppStrings.orders),
@@ -59,59 +58,14 @@ class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen>
         bottom: TabBar(
           controller: _tabController,
           isScrollable: true,
-          tabs: [
-            ..._tabs.map((t) => Tab(text: t.label)),
-            Tab(
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text('استرجاع'),
-                  if (refundsCount > 0) ...[
-                    const SizedBox(width: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                      decoration: BoxDecoration(
-                        color: AppColors.error,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Text('$refundsCount',
-                          style: const TextStyle(
-                              color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ],
+          tabs: _tabs.map((t) => Tab(text: t.label)).toList(),
         ),
       ),
       body: TabBarView(
         controller: _tabController,
-        children: [
-          ..._tabs.map((t) => _OrdersList(status: t.status)),
-          const _PendingRefundsList(),
-        ],
+        children: _tabs.map((t) => _OrdersList(status: t.status)).toList(),
       ),
     );
-  }
-}
-
-class _PendingRefundsList extends ConsumerWidget {
-  const _PendingRefundsList();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return ref.watch(pendingRefundsProvider).when(
-          data: (orders) => orders.isEmpty
-              ? const EmptyState(message: 'لا استرجاعات معلّقة', icon: Icons.check_circle_outline)
-              : ListView.builder(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: orders.length,
-                  itemBuilder: (_, i) => _AdminOrderCard(order: orders[i], index: i),
-                ),
-          loading: () => const LoadingWidget(),
-          error: (e, _) => EmptyState(message: 'خطأ: $e', icon: Icons.error),
-        );
   }
 }
 
@@ -364,7 +318,7 @@ class _AdminOrderCardState extends State<_AdminOrderCard> {
 }
 
 // صف مراجعة التحويل البنكي اليدوي — يظهر فقط لطلبات هذه الطريقة تحديداً
-// الدفع الإلكتروني (ميسر): حالته من الخادم وحده، والاسترجاع بزر RefundButton عبر الخادم
+// الدفع الإلكتروني (ميسر): حالته من الخادم وحده. الاسترداد يتم يدوياً من لوحة ميسر
 class _OnlinePaymentRow extends StatelessWidget {
   final OrderModel order;
   const _OnlinePaymentRow({required this.order});
@@ -373,7 +327,18 @@ class _OnlinePaymentRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final status = order.paymentStatus;
     final paid = status == PaymentStatus.paid;
+    final cancelled = order.status == OrderStatus.cancelled;
+    final paidAmount = order.paidAmount;
+    // ما استرجعه المدير من ميسر حتى الآن يُطرح من المستحق
     final refundedSoFar = order.refundedAmount ?? 0;
+    // ملغى بعد الدفع: يُسترد الباقي من المبلغ كله
+    final cancelledDue = paid && cancelled ? (paidAmount ?? order.total) - refundedSoFar : 0.0;
+    final refundDue = cancelledDue > 0.009;
+    // نقص الطلب بعد الدفع (أصناف غير متوفرة): الفرق يُسترد من لوحة ميسر
+    final partialDue = paid && !cancelled && paidAmount != null
+        ? paidAmount - order.total - refundedSoFar
+        : 0.0;
+    final partialRefund = partialDue > 0.009 ? partialDue : null;
     final label = paid
         ? 'مدفوع'
         : status == PaymentStatus.refunded
@@ -424,90 +389,26 @@ class _OnlinePaymentRow extends StatelessWidget {
               ],
             ),
           ),
+        if (refundDue)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+                'ملغى بعد الدفع: يلزم استرداد ${cancelledDue.toStringAsFixed(2)} ${AppStrings.sar} من لوحة ميسر',
+                style: TextStyle(color: AppColors.error, fontSize: 12.5, fontWeight: FontWeight.w600)),
+          ),
         if (paid && refundedSoFar > 0)
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Text('استُرجع ${refundedSoFar.toStringAsFixed(2)} ${AppStrings.sar}',
                 style: TextStyle(color: AppColors.success, fontSize: 12.5, fontWeight: FontWeight.w600)),
           ),
-        if (order.refundDue > 0)
+        if (partialRefund != null)
           Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: RefundButton(order: order),
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+                'يلزم استرداد ${partialRefund.toStringAsFixed(2)} ${AppStrings.sar} من لوحة ميسر',
+                style: TextStyle(color: AppColors.error, fontSize: 12.5, fontWeight: FontWeight.w600)),
           ),
-      ],
-    );
-  }
-}
-
-// استرجاع المستحق للعميل من نظامنا: الخادم يحسب المبلغ وينفذه في ميسر، والنتيجة
-// تظهر في الطلب نفسه (refundedAmount) فيختفي الزر
-class RefundButton extends StatefulWidget {
-  final OrderModel order;
-  const RefundButton({super.key, required this.order});
-
-  @override
-  State<RefundButton> createState() => _RefundButtonState();
-}
-
-class _RefundButtonState extends State<RefundButton> {
-  bool _busy = false;
-
-  Future<void> _refund() async {
-    final order = widget.order;
-    final amount = '${order.refundDue.toStringAsFixed(2)} ${AppStrings.sar}';
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('استرجاع المبلغ'),
-        content: Text('يرجع $amount لبطاقة "${order.customerName}".'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('تراجع')),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: Text('استرجاع $amount'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
-    setState(() => _busy = true);
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      final refunded = await OrderService.refundOrder(order.id);
-      messenger.showSnackBar(SnackBar(
-          content: Text('استُرجع ${refunded.toStringAsFixed(2)} ${AppStrings.sar} للعميل')));
-    } on OrderRejectedException catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(e.message)));
-    } catch (e) {
-      debugPrint('refund-failed: $e');
-      messenger.showSnackBar(const SnackBar(
-          content: Text('تعذّر الاسترجاع، حدّث الصفحة وتأكد من حالته قبل إعادة المحاولة')));
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final due = widget.order.refundDue;
-    return Row(
-      children: [
-        Expanded(
-          child: Text('مستحق للعميل: ${due.toStringAsFixed(2)} ${AppStrings.sar}',
-              style: TextStyle(color: AppColors.error, fontSize: 12.5, fontWeight: FontWeight.w600)),
-        ),
-        FilledButton.tonal(
-          onPressed: _busy ? null : _refund,
-          style: FilledButton.styleFrom(
-            visualDensity: VisualDensity.compact,
-            foregroundColor: AppColors.error,
-            backgroundColor: AppColors.error.withValues(alpha: 0.1),
-          ),
-          child: _busy
-              ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-              : const Text('استرجاع'),
-        ),
       ],
     );
   }

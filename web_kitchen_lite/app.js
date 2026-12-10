@@ -335,9 +335,7 @@ function subscribeRecentOrders() {
     .onSnapshot({ includeMetadataChanges: true }, function (snap) {
       state.recentOrders = snap.docs
         .map(function (d) { return orderFromDoc(d); })
-        .filter(function (o) {
-          return o.status === 'delivered' || (o.status === 'cancelled' && refundDue(o) > 0);
-        });
+        .filter(function (o) { return o.status === 'delivered'; });
       state.recentFromCache = snap.metadata.fromCache;
       applyOrders(false);
     }, function (err) {
@@ -414,9 +412,6 @@ function orderFromDoc(doc) {
     orderType: m.orderType || 'delivery',
     paymentMethod: m.paymentMethod || 'cash',
     paymentStatus: m.paymentStatus || 'pending',
-    paymentId: m.paymentId || null,
-    paidAmount: typeof m.paidAmount === 'number' ? m.paidAmount : null,
-    refundedAmount: typeof m.refundedAmount === 'number' ? m.refundedAmount : 0,
     deliveryAddress: m.deliveryAddress || null,
     driverId: m.driverId || null,
     driverName: m.driverName || null,
@@ -530,44 +525,6 @@ function paymentLine(order) {
   if (order.paymentMethod === 'cash') return 'كاش عند الاستلام';
   return 'الدفع: ' + (PAYMENT_LABEL[order.paymentMethod] || order.paymentMethod);
 }
-// المستحق للعميل من دفعته: كلها إن أُلغي الطلب، وإلا الفرق بعد نقص أصناف. للعرض
-// فقط، والخادم يحسب المبلغ من ميسر عند الاسترجاع
-function refundDue(order) {
-  if (!isPaidOnline(order) || !order.paymentId) return 0;
-  var paid = order.paidAmount != null ? order.paidAmount : order.total;
-  var kept = order.status === 'cancelled' ? 0 : order.total;
-  var due = paid - kept - order.refundedAmount;
-  return due > 0.009 ? due : 0;
-}
-
-function requestRefund(orderId) {
-  var failure = 'تعذّر الاسترجاع، حدّث الصفحة وتأكد من حالته قبل إعادة المحاولة';
-  return auth.currentUser.getIdToken().then(function (token) {
-    return fetch(WORKER_URL + '/orders/refund', {
-      method: 'POST',
-      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ orderId: orderId }),
-    });
-  }).then(function (res) {
-    return res.json().catch(function () { return {}; }).then(function (data) {
-      if (!res.ok) throw new Error(data.message || failure);
-      return data.refundedAmount || 0;
-    });
-  }, function () { throw new Error(failure); });
-}
-
-function openRefundModal(order, btnEl) {
-  var amount = refundDue(order).toFixed(2) + ' ر.س';
-  openConfirmModal('استرجاع المبلغ', 'يرجع ' + amount + ' لبطاقة "' + order.customerName + '".',
-    'استرجاع ' + amount, function () {
-      if (btnEl) btnEl.classList.add('loading');
-      requestRefund(order.id)
-        .then(function (refunded) { toast('استُرجع ' + refunded.toFixed(2) + ' ر.س للعميل'); })
-        .catch(function (e) { toast(e.message); })
-        .then(function () { if (btnEl) btnEl.classList.remove('loading'); });
-    }, true);
-}
-
 var STATUS_COLOR = {
   pending: 'var(--st-pending)', confirmed: 'var(--st-confirmed)', preparing: 'var(--st-preparing)',
   ready: 'var(--st-ready)', outForDelivery: 'var(--st-delivery)', delivered: 'var(--st-delivered)', cancelled: 'var(--error)',
@@ -583,13 +540,13 @@ function isWaitingCustomer(o) {
 
 function render() {
   var total = state.orders.filter(function (o) {
-    return o.status !== 'delivered' && o.status !== 'cancelled' && !isWaitingCustomer(o);
+    return o.status !== 'delivered' && !isWaitingCustomer(o);
   }).length;
   $('#activeCount').textContent = 'مجموع النشط: ' + total + ' طلب';
   $('#offlineBanner').classList.toggle('hidden', !state.isOffline);
 
   var groups = {
-    pending: [], inProgress: [], ready: [], outForDelivery: [], delivered: [], refunds: [],
+    pending: [], inProgress: [], ready: [], outForDelivery: [], delivered: [],
   };
   state.orders.forEach(function (o) {
     if (isWaitingCustomer(o)) return;
@@ -598,7 +555,6 @@ function render() {
     else if (o.status === 'ready') groups.ready.push(o);
     else if (o.status === 'outForDelivery') groups.outForDelivery.push(o);
     else if (o.status === 'delivered') groups.delivered.push(o);
-    if (refundDue(o) > 0) groups.refunds.push(o);
   });
 
   var root = $('#ordersRoot');
@@ -610,9 +566,6 @@ function render() {
     try { caret = focused.selectionStart; } catch (e) {}
   }
   root.innerHTML = '';
-  if (groups.refunds.length) {
-    root.appendChild(buildRefundsSection(groups.refunds));
-  }
   root.appendChild(buildSection('طلبات جديدة', groups.pending, 'var(--st-pending)', 'لا توجد طلبات جديدة'));
   root.appendChild(buildSection('قيد التحضير', groups.inProgress, 'var(--st-preparing)', 'لا توجد طلبات قيد التحضير'));
   root.appendChild(buildSection('جاهزة', groups.ready, 'var(--st-ready)', 'لا توجد طلبات جاهزة'));
@@ -626,26 +579,6 @@ function render() {
       try { if (caret != null) field.setSelectionRange(caret, caret); } catch (e) {}
     }
   }
-}
-
-// مبالغ مستحقة للعملاء (طلب ملغى بعد الدفع أو نقصت أصنافه): سطر لكل طلب وزر استرجاع
-function buildRefundsSection(orders) {
-  var wrap = el('div', { class: 'section' });
-  wrap.appendChild(el('div', { class: 'section-head' }, [
-    el('div', { class: 'dot', style: 'background:var(--error)' }),
-    el('h2', {}, ['مبالغ مستحقة للعملاء']),
-    el('span', { class: 'count-pill' }, [String(orders.length)]),
-  ]));
-  orders.forEach(function (o) {
-    var btn = el('button', { class: 'action-btn danger' }, ['استرجاع ' + refundDue(o).toFixed(2) + ' ر.س']);
-    btn.addEventListener('click', function () { openRefundModal(o, btn); });
-    wrap.appendChild(el('div', { class: 'refund-row' }, [
-      el('span', { class: 'order-id' }, ['#' + pad4(o.orderNumber)]),
-      el('span', { class: 'refund-who' }, [o.customerName + (o.status === 'cancelled' ? ' · ملغى' : '')]),
-      btn,
-    ]));
-  });
-  return wrap;
 }
 
 function buildSection(label, orders, color, emptyMsg, collapsible, hideCount) {
@@ -697,7 +630,7 @@ function openUnavailableItemsModal(order) {
     el('p', { style: 'font-size:13px;color:var(--text-secondary);margin-bottom:8px' }, ['اختر الأصناف غير المتوفرة في هذا الطلب:']),
     el('div', { style: 'max-height:260px;overflow-y:auto' }, checkboxRows),
     isPaidOnline(order) ? el('p', { class: 'paid-refund-note' }, [
-      'الطلب مدفوع: بعد رد العميل يظهر المبلغ المستحق له في «مبالغ مستحقة للعملاء».',
+      'الطلب مدفوع: قيمة الأصناف غير المتوفرة تُسترجع للعميل من لوحة ميسر.',
     ]) : null,
     el('p', { style: 'font-size:11.5px;color:var(--text-hint);margin-top:10px' }, ['• سيُوقَف توفر الصنف في القائمة\n• يُبلَّغ العميل ليختار بديلاً بدل إلغاء طلبه كاملاً']),
   ]);
@@ -947,7 +880,7 @@ function buildOrderCard(order, index) {
       }
       var cancelText = 'هل تريد إلغاء طلب "' + order.customerName + '"؟ لا يمكن التراجع عن هذا.';
       if (isPaidOnline(order)) {
-        cancelText = 'هذا الطلب ' + paidLabel(order) + ' (' + order.total.toFixed(2) + ' ر.س). بعد إلغائه استرجع المبلغ للعميل من «مبالغ مستحقة للعملاء».';
+        cancelText = 'هذا الطلب ' + paidLabel(order) + ' (' + order.total.toFixed(2) + ' ر.س). بعد إلغائه يجب استرجاع المبلغ للعميل من لوحة ميسر.';
       }
       openConfirmModal('إلغاء الطلب', cancelText,
         'إلغاء الطلب', function () { doUpdate('cancelled', btnEl); }, true);
