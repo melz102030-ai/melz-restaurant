@@ -40,7 +40,7 @@ class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: _tabs.length, vsync: this);
+    _tabController = TabController(length: _tabs.length + 1, vsync: this);
   }
 
   @override
@@ -51,6 +51,7 @@ class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen>
 
   @override
   Widget build(BuildContext context) {
+    final refundsCount = ref.watch(pendingRefundsProvider).valueOrNull?.length ?? 0;
     return Scaffold(
       appBar: AppBar(
         title: const Text(AppStrings.orders),
@@ -58,14 +59,61 @@ class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen>
         bottom: TabBar(
           controller: _tabController,
           isScrollable: true,
-          tabs: _tabs.map((t) => Tab(text: t.label)).toList(),
+          tabs: [
+            ..._tabs.map((t) => Tab(text: t.label)),
+            Tab(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text('استرجاع'),
+                  if (refundsCount > 0) ...[
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                      decoration: BoxDecoration(
+                        color: AppColors.error,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text('$refundsCount',
+                          style: const TextStyle(
+                              color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
         ),
       ),
       body: TabBarView(
         controller: _tabController,
-        children: _tabs.map((t) => _OrdersList(status: t.status)).toList(),
+        children: [
+          ..._tabs.map((t) => _OrdersList(status: t.status)),
+          const _PendingRefundsList(),
+        ],
       ),
     );
+  }
+}
+
+// تذكير الإدارة بما يلزم استرجاعه من لوحة ميسر. يخرج الطلب منها وحده حين يصل
+// إشعار الاسترجاع من ميسر
+class _PendingRefundsList extends ConsumerWidget {
+  const _PendingRefundsList();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return ref.watch(pendingRefundsProvider).when(
+          data: (orders) => orders.isEmpty
+              ? const EmptyState(message: 'لا استرجاعات معلّقة', icon: Icons.check_circle_outline)
+              : ListView.builder(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: orders.length,
+                  itemBuilder: (_, i) => _AdminOrderCard(order: orders[i], index: i),
+                ),
+          loading: () => const LoadingWidget(),
+          error: (e, _) => EmptyState(message: 'خطأ: $e', icon: Icons.error),
+        );
   }
 }
 
@@ -327,18 +375,8 @@ class _OnlinePaymentRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final status = order.paymentStatus;
     final paid = status == PaymentStatus.paid;
-    final cancelled = order.status == OrderStatus.cancelled;
-    final paidAmount = order.paidAmount;
-    // ما استرجعه المدير من ميسر حتى الآن يُطرح من المستحق
     final refundedSoFar = order.refundedAmount ?? 0;
-    // ملغى بعد الدفع: يُسترد الباقي من المبلغ كله
-    final cancelledDue = paid && cancelled ? (paidAmount ?? order.total) - refundedSoFar : 0.0;
-    final refundDue = cancelledDue > 0.009;
-    // نقص الطلب بعد الدفع (أصناف غير متوفرة): الفرق يُسترد من لوحة ميسر
-    final partialDue = paid && !cancelled && paidAmount != null
-        ? paidAmount - order.total - refundedSoFar
-        : 0.0;
-    final partialRefund = partialDue > 0.009 ? partialDue : null;
+    final due = order.refundDue;
     final label = paid
         ? 'مدفوع'
         : status == PaymentStatus.refunded
@@ -389,11 +427,11 @@ class _OnlinePaymentRow extends StatelessWidget {
               ],
             ),
           ),
-        if (refundDue)
+        if (due > 0)
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Text(
-                'ملغى بعد الدفع: يلزم استرداد ${cancelledDue.toStringAsFixed(2)} ${AppStrings.sar} من لوحة ميسر',
+                'استرجع ${due.toStringAsFixed(2)} ${AppStrings.sar} من لوحة ميسر خلال 24 ساعة',
                 style: TextStyle(color: AppColors.error, fontSize: 12.5, fontWeight: FontWeight.w600)),
           ),
         if (paid && refundedSoFar > 0)
@@ -401,13 +439,6 @@ class _OnlinePaymentRow extends StatelessWidget {
             padding: const EdgeInsets.only(top: 6),
             child: Text('استُرجع ${refundedSoFar.toStringAsFixed(2)} ${AppStrings.sar}',
                 style: TextStyle(color: AppColors.success, fontSize: 12.5, fontWeight: FontWeight.w600)),
-          ),
-        if (partialRefund != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Text(
-                'يلزم استرداد ${partialRefund.toStringAsFixed(2)} ${AppStrings.sar} من لوحة ميسر',
-                style: TextStyle(color: AppColors.error, fontSize: 12.5, fontWeight: FontWeight.w600)),
           ),
       ],
     );

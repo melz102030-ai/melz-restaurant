@@ -124,6 +124,23 @@ class OrderService {
         .map((snap) => snap.docs.map((d) => OrderModel.fromMap(d.data(), d.id)).toList());
   }
 
+  // الطلبات المدفوعة إلكترونياً التي بقي للعميل منها مبلغ (ملغاة أو نقصت أصنافها).
+  // فلترة واحدة في Firestore (paymentStatus) والباقي في Dart لتجنب Composite Index
+  static Stream<List<OrderModel>> streamPendingRefunds() {
+    return _db
+        .collection(_colOrders)
+        .where('paymentStatus', isEqualTo: PaymentStatus.paid.name)
+        .snapshots()
+        .map((snap) {
+          final orders = snap.docs
+              .map((d) => OrderModel.fromMap(d.data(), d.id))
+              .where((o) => o.refundDue > 0)
+              .toList();
+          orders.sort((a, b) => a.updatedAt.compareTo(b.updatedAt));
+          return orders;
+        });
+  }
+
   // دعوات تعيين لم يردّ عليها المندوب بعد — تُعرض له كـ"قبول/رفض" بغض النظر عن
   // مرحلة تجهيز الطلب (قد يُسنَد المندوب من لحظة وصول الطلب للمطبخ)
   // فلترة واحدة فقط في Firestore (driverId) والباقي في Dart لتجنب Composite Index

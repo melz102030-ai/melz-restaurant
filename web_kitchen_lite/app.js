@@ -624,7 +624,7 @@ function openUnavailableItemsModal(order) {
     el('p', { style: 'font-size:13px;color:var(--text-secondary);margin-bottom:8px' }, ['اختر الأصناف غير المتوفرة في هذا الطلب:']),
     el('div', { style: 'max-height:260px;overflow-y:auto' }, checkboxRows),
     isPaidOnline(order) ? el('p', { class: 'paid-refund-note' }, [
-      'الطلب مدفوع: قيمة الأصناف غير المتوفرة تُسترجع للعميل من لوحة ميسر.',
+      'الطلب مدفوع: بعد رد العميل تعيد الإدارة له قيمة ما لم يتوفر.',
     ]) : null,
     el('p', { style: 'font-size:11.5px;color:var(--text-hint);margin-top:10px' }, ['• سيُوقَف توفر الصنف في القائمة\n• يُبلَّغ العميل ليختار بديلاً بدل إلغاء طلبه كاملاً']),
   ]);
@@ -866,7 +866,7 @@ function buildOrderCard(order, index) {
     actionsRow.appendChild(actionBtn('إلغاء', 'danger', function (btnEl) {
       var cancelText = 'هل تريد إلغاء طلب "' + order.customerName + '"؟ لا يمكن التراجع عن هذا.';
       if (isPaidOnline(order)) {
-        cancelText = 'هذا الطلب ' + paidLabel(order) + ' (' + order.total.toFixed(2) + ' ر.س). بعد إلغائه يجب استرجاع المبلغ للعميل من لوحة ميسر.';
+        cancelText = 'هذا الطلب ' + paidLabel(order) + ' (' + order.total.toFixed(2) + ' ر.س). ألغِه في الحالات الاضطرارية فقط، وتعيد الإدارة المبلغ للعميل.';
       }
       openConfirmModal('إلغاء الطلب', cancelText,
         'إلغاء الطلب', function () { doUpdate('cancelled', btnEl); }, true);

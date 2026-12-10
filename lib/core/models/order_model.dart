@@ -341,6 +341,18 @@ class OrderModel {
 
   bool get hasLiveDriverLocation => driverLat != null && driverLng != null;
 
+  // المستحق للعميل من دفعته الإلكترونية: كلها إن أُلغي الطلب، وإلا الفرق بعد نقص
+  // أصناف، مطروحاً منه ما استُرجع. الإدارة تسترجعه من لوحة ميسر، وإشعار ميسر
+  // يكتب refundedAmount فيصير صفراً وحده
+  double get refundDue {
+    final online = paymentMethod == PaymentMethod.mada || paymentMethod == PaymentMethod.applePay;
+    if (!online || paymentStatus != PaymentStatus.paid) return 0;
+    final paid = paidAmount ?? total;
+    final kept = status == OrderStatus.cancelled ? 0 : total;
+    final due = paid - kept - (refundedAmount ?? 0);
+    return due > 0.009 ? due : 0;
+  }
+
   // الوقت المتبقي حتى الجاهزية (سالب = تأخير)
   Duration? get remainingTime {
     if (estimatedMinutes == null || estimatedSetAt == null) return null;

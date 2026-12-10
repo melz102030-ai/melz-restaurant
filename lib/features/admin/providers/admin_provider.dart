@@ -23,6 +23,10 @@ final allOrdersProvider = Provider.family<AsyncValue<List<OrderModel>>, OrderSta
       );
 });
 
+final pendingRefundsProvider = StreamProvider<List<OrderModel>>((ref) {
+  return OrderService.streamPendingRefunds();
+});
+
 final allUsersProvider = StreamProvider<List<UserModel>>((ref) {
   return AuthService.streamAllUsers();
 });

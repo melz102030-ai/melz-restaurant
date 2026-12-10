@@ -184,7 +184,7 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
             if (paidOnline)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
-                child: Text('أي مبلغ زائد يرجع لبطاقتك',
+                child: Text('نعيد أي مبلغ زائد لبطاقتك خلال 24 ساعة',
                     style: TextStyle(color: Colors.grey[700], fontWeight: FontWeight.w600)),
               ),
           ],
@@ -243,7 +243,7 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
         order.paymentMethod == PaymentMethod.applePay;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(paidOnline
-          ? 'أبقينا باقي طلبك في السلة، اختر البديل ثم ادفع. مبلغ طلبك السابق يرجع لبطاقتك'
+          ? 'أبقينا باقي طلبك في السلة، اختر البديل ثم ادفع. ونعيد مبلغ طلبك السابق لبطاقتك خلال 24 ساعة'
           : 'أبقينا باقي طلبك في السلة، اختر البديل ثم أرسل الطلب'),
       backgroundColor: AppColors.success,
       duration: const Duration(seconds: 5),
@@ -717,10 +717,10 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
                       Text(order.paymentMethod.label, style: TextStyle(color: AppColors.textSecondary)),
                       Text(
                         order.paymentStatus == PaymentStatus.paid
-                            ? order.status == OrderStatus.cancelled
-                                ? 'يرجع المبلغ لبطاقتك'
+                            ? order.refundDue > 0
+                                ? 'نعيد ${order.refundDue.toStringAsFixed(2)} ${AppStrings.sar} لبطاقتك خلال 24 ساعة'
                                 : (order.refundedAmount ?? 0) > 0
-                                    ? 'مدفوع · استُرجع ${order.refundedAmount!.toStringAsFixed(2)} ${AppStrings.sar}'
+                                    ? 'مدفوع · أُعيد ${order.refundedAmount!.toStringAsFixed(2)} ${AppStrings.sar}'
                                     : 'مدفوع'
                             : order.paymentStatus == PaymentStatus.refunded
                                 ? order.paymentStatus.label
