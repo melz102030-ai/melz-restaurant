@@ -26,6 +26,7 @@ import 'features/customer/screens/support_screen.dart' deferred as support;
 import 'features/customer/screens/support_ticket_screen.dart' deferred as support_ticket;
 import 'features/admin/admin_screens.dart' deferred as admin;
 import 'features/driver/screens/driver_screen.dart' deferred as driver;
+import 'shared/utils/hosts.dart';
 import 'shared/utils/kitchen_redirect.dart';
 import 'features/game/heart_dodge_game_screen.dart' deferred as game;
 import 'features/legal/screens/legal_screen.dart';
@@ -71,6 +72,19 @@ final _routerProvider = Provider<GoRouter>((ref) {
           loc.startsWith('/legal') ||
           loc.startsWith('/payment-return') ||
           loc == '/order-type';
+
+      // عناوين مستقلة (hosts.dart): مسارات الموظفين على عنوانهم، وعنوانهم لا يعرض
+      // صفحات العميل إلا لموظف مسجّل (رابط تتبع مثلاً)
+      if (hostsSeparated) {
+        final staffArea = isStaffAuthRoute || isAdminRoute || isDriverRoute;
+        if (!isStaffHost && staffArea) {
+          goToStaffHost(state.uri.toString());
+          return null;
+        }
+        if (isStaffHost && !staffArea && (user == null || user.role == UserRole.customer)) {
+          return '/staff-login';
+        }
+      }
 
       if (user == null) {
         if (isStaffAuthRoute || isSharedCustomerRoute) return null;
@@ -403,6 +417,8 @@ String _getInitialRoute(UserModel? user) {
   if (user?.role == UserRole.kitchen) {
     redirectToKitchenLite();
   }
+  // عنوان الموظفين يبدأ من دخولهم
+  if (isStaffHost && (user == null || user.role == UserRole.customer)) return '/staff-login';
   // العملاء وغير المسجّلين يبدؤون من شاشة اختيار نوع الطلب
   // بقية الأدوار يُوجَّهون بعدها من redirect إلى صفحتهم الخاصة
   if (user == null || user.role == UserRole.customer) return '/order-type';

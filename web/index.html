@@ -33,6 +33,22 @@
   <title>Meals - برجر . ساندوتشات . كلوب</title>
   <link rel="manifest" href="manifest.json" id="pwa-manifest">
 
+  <!-- عناوين مستقلة للواجهات (hosts.js من إعداد المطعم وقت البناء، فارغ = عنوان واحد):
+       عنوان المطبخ يفتح /k/، وروابط الموظفين القديمة على عنوان العميل تنتقل لعنوانهم -->
+  <script src="/hosts.js"></script>
+  <script>
+    (function () {
+      var H = window.__HOSTS__ || {};
+      if (!H.site || !H.staff) return;
+      var here = window.location.origin;
+      var hash = window.location.hash || '';
+      if (H.kitchen && here === H.kitchen) { window.location.replace('/k/'); return; }
+      if (here !== H.staff && /^#\/(admin|staff-login|driver)/.test(hash)) {
+        window.location.replace(H.staff + '/' + hash);
+      }
+    })();
+  </script>
+
   <!-- تبديل manifest التثبيت حسب سياق المستخدم (عميل/إدارة) قبل تحميل Flutter
        حتى يعرض المتصفح الاسم الصحيح في نافذة "تثبيت التطبيق" -->
   <script>
@@ -41,11 +57,15 @@
       var stored = '';
       try { stored = localStorage.getItem('mlz_ctx') || ''; } catch (e) {}
 
-      // سياق الإدارة: قادم من /a/ (stored=admin) أو مباشرة للمسار الإداري
-      var isAdmin = stored === 'admin'
-        || hash.startsWith('#/admin')
-        || hash.startsWith('#/staff-login')
-        || hash.startsWith('#/driver');
+      // بعناوين مستقلة: عنوان الموظفين وحده تطبيق الإدارة. وبعنوان واحد (كما كان):
+      // سياق الإدارة قادم من /a/ (stored=admin) أو مباشرة للمسار الإداري
+      var H = window.__HOSTS__ || {};
+      var isAdmin = H.site && H.staff
+        ? window.location.origin === H.staff
+        : stored === 'admin'
+          || hash.startsWith('#/admin')
+          || hash.startsWith('#/staff-login')
+          || hash.startsWith('#/driver');
 
       if (isAdmin) {
         var el = document.getElementById('pwa-manifest');

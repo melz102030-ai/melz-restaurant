@@ -240,7 +240,9 @@ $('#logoutBtn').addEventListener('click', function () {
 });
 
 $('#adminBackBtn').addEventListener('click', function () {
-  window.location.href = '/#/admin';
+  // بعناوين مستقلة: الإدارة على عنوان الموظفين (يدخل المدير هناك مرة واحدة)
+  var H = window.__HOSTS__ || {};
+  window.location.href = (H.site && H.staff ? H.staff : '') + '/#/admin';
 });
 
 // ─── مراقبة حالة الدخول ──────────────────────────────────────────────────────

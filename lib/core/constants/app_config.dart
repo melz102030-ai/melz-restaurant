@@ -6,3 +6,10 @@ const String kWorkerUrl = String.fromEnvironment(
   'WORKER_URL',
   defaultValue: 'https://melz-lean-payments.melz102030.workers.dev',
 );
+
+// عناوين الواجهات المستقلة: العميل، والموظفون (الإدارة والمناديب)، والمطبخ. لكل
+// عنوان جلسة دخول وتطبيق تثبيت مستقل. فارغة = كل الواجهات على عنوان واحد كما كان.
+// راجع tool/write_hosts.mjs ولib/shared/utils/hosts.dart
+const String kSiteUrl = String.fromEnvironment('SITE_URL');
+const String kStaffUrl = String.fromEnvironment('STAFF_URL');
+const String kKitchenUrl = String.fromEnvironment('KITCHEN_URL');

@@ -3,6 +3,16 @@
 <head>
 <meta charset="utf-8">
 <base href="/k/">
+<!-- بعناوين مستقلة (hosts.js): المطبخ على عنوانه وحده، فالرابط القديم ينتقل له -->
+<script src="/hosts.js"></script>
+<script>
+  (function () {
+    var H = window.__HOSTS__ || {};
+    if (H.site && H.staff && H.kitchen && window.location.origin !== H.kitchen) {
+      window.location.replace(H.kitchen + '/k/' + window.location.hash);
+    }
+  })();
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>مطبخ Meals</title>
 <link rel="icon" href="icons/Icon-192.png">
