@@ -1,15 +1,15 @@
 ((a,b)=>{a[b]=a[b]||{}})(self,"$__dart_deferred_initializers__")
 $__dart_deferred_initializers__.current=function(a,b,c,$){var J,A,C,D={
-bPK(d,e,f,g){return new D.D1(f,d,g,e)},
-bY5(d){return new D.acG(d,null)},
-D1:function D1(d,e,f,g){var _=this
+bPR(d,e,f,g){return new D.D2(f,d,g,e)},
+bYc(d){return new D.acH(d,null)},
+D2:function D2(d,e,f,g){var _=this
 _.b=d
 _.c=e
 _.d=f
 _.e=g},
-acG:function acG(d,e){this.c=d
+acH:function acH(d,e){this.c=d
 this.a=e},
-aS2:function aS2(d,e){this.a=d
+aS3:function aS3(d,e){this.a=d
 this.b=e}},B,E,F
 J=c[1]
 A=c[0]
@@ -18,14 +18,14 @@ D=a.updateHolder(c[12],D)
 B=c[36]
 E=c[17]
 F=c[27]
-D.D1.prototype={}
-D.acG.prototype={
-E(d){var x=null,w=E.y1(d,F.jd),v=w==null?x:w.a
-return new E.IQ(new A.dR(C.bq,x,C.be,C.z,J.rr(new D.aS2(this,v==null?A.a6(A.a0("`MapCamera.of()` should not be called outside a `FlutterMap` and its descendants")):v).$1(this.c)),x),x)}}
-var z=a.updateTypes(["x<lq>(n<D1>)"])
-D.aS2.prototype={
-$1(d){return new A.hE(this.alg(d),y.l)},
-alg(d){var x=this
+D.D2.prototype={}
+D.acH.prototype={
+E(d){var x=null,w=E.y2(d,F.jd),v=w==null?x:w.a
+return new E.IS(new A.dR(C.bq,x,C.be,C.z,J.rr(new D.aS3(this,v==null?A.a6(A.a1("`MapCamera.of()` should not be called outside a `FlutterMap` and its descendants")):v).$1(this.c)),x),x)}}
+var z=a.updateTypes(["x<lq>(n<D2>)"])
+D.aS3.prototype={
+$1(d){return new A.hF(this.alh(d),y.l)},
+alh(d){var x=this
 return function(){var w=d
 var v=0,u=1,t=[],s,r,q,p,o,n,m,l,k,j,i,h,g,f,e,a0,a1,a2,a3,a4,a5
 return function $async$$1(a6,a7,a8){if(a7===1){t.push(a8)
@@ -40,7 +40,7 @@ g=k-j
 f=i-h
 e=o.u6(l.b,n)
 a0=r.x
-if(a0==null)a0=r.x=r.b3t(n)
+if(a0==null)a0=r.x=r.b3w(n)
 a1=e.a
 a2=e.b
 a3=E.rC(new A.cc(a1+j,a2-f,q),new A.cc(a1-g,a2+h,q),p)
@@ -50,7 +50,7 @@ if(a4.a<=a5.a){a3=a3.b
 a0=a0.a
 a0=a3.a>=a0.a&&a4.b<=a5.b&&a3.b>=a0.b}else a0=!1
 if(!a0){v=3
-break}a0=r.gx3()
+break}a0=r.gx4()
 v=5
 return a6.b=new A.lq(a1-a0.a-g,a2-a0.b-f,null,null,k,i,l.c,null),1
 case 5:case 3:w.length===s||(0,A.L)(w),++m
@@ -59,11 +59,11 @@ break
 case 4:return 0
 case 1:return a6.c=t.at(-1),3}}}},
 $S:z+0};(function inheritance(){var x=a.inherit
-x(D.D1,A.A)
-x(D.acG,A.Y)
-x(D.aS2,A.hG)})()
-A.nl(b.typeUniverse,JSON.parse('{"acG":{"Y":[],"d":[]}}'))
-var y={n:A.a9("cc<D>"),l:A.a9("hE<lq>"),b:A.a9("D")};(function constants(){B.yZ=new A.ah(61870,"MaterialIcons",null,!1)
+x(D.D2,A.A)
+x(D.acH,A.Y)
+x(D.aS3,A.hI)})()
+A.nl(b.typeUniverse,JSON.parse('{"acH":{"Y":[],"d":[]}}'))
+var y={n:A.a9("cc<D>"),l:A.a9("hF<lq>"),b:A.a9("D")};(function constants(){B.yZ=new A.ah(61870,"MaterialIcons",null,!1)
 B.a56=new A.J(1,1,0.9529411764705882,0.8784313725490196,C.m)
 B.a5T=new A.J(1,1,0.8784313725490196,0.6980392156862745,C.m)
 B.a6p=new A.J(1,1,0.8,0.5019607843137255,C.m)
@@ -73,6 +73,6 @@ B.a64=new A.J(1,0.984313725490196,0.5490196078431373,0,C.m)
 B.a5e=new A.J(1,0.9607843137254902,0.48627450980392156,0,C.m)
 B.a63=new A.J(1,0.9372549019607843,0.4235294117647059,0,C.m)
 B.a4U=new A.J(1,0.9019607843137255,0.3176470588235294,0,C.m)
-B.arF=new A.cO([50,B.a56,100,B.a5T,200,B.a6p,300,B.a4G,400,B.a5m,500,C.b0,600,B.a64,700,B.a5e,800,B.a63,900,B.a4U],A.a9("cO<l,J>"))
-B.Aa=new A.tf(B.arF,1,1,0.596078431372549,0,C.m)})()};
-(a=>{a["bu9WZkem02Gh5Ekwei+oX0JwBdo="]=a.current})($__dart_deferred_initializers__);
+B.arE=new A.cP([50,B.a56,100,B.a5T,200,B.a6p,300,B.a4G,400,B.a5m,500,C.b1,600,B.a64,700,B.a5e,800,B.a63,900,B.a4U],A.a9("cP<l,J>"))
+B.Aa=new A.tg(B.arE,1,1,0.596078431372549,0,C.m)})()};
+(a=>{a["4Bhuk8mgem8R3Qu3xPgARTEDjzg="]=a.current})($__dart_deferred_initializers__);
