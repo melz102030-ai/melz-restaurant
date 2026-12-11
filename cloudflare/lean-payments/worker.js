@@ -669,9 +669,12 @@ function moyasarClient(env) {
   const call = async (path, init = {}) => {
     let res;
     try {
+      // حد أقصى للانتظار: العميل العائد من صفحة الدفع لا ينتظر ميسر بطيئة. بعده النتيجة
+      // "غير مؤكدة"، فيكمل المسار السابق، ولا يُعاد استرداد لم يتأكد
       res = await fetch("https://api.moyasar.com/v1" + path, {
         ...init,
         headers: { Authorization: auth, "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(8000),
       });
     } catch (e) {
       return { ok: false, definitive: false, error: String(e).slice(0, 200) };
