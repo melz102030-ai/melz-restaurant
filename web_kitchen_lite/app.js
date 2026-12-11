@@ -311,7 +311,10 @@ function setupListeners() {
   state.unsubOrders = db.collection('orders')
     .where('status', 'in', ['pending', 'confirmed', 'preparing', 'ready', 'outForDelivery'])
     .onSnapshot({ includeMetadataChanges: true }, function (snap) {
-      state.activeOrders = snap.docs.map(function (d) { return orderFromDoc(d); });
+      // الدفع الإلكتروني غير المؤكد لا يصل المطبخ (D-023): يظهر حين يتأكد، فيرن كطلب جديد
+      state.activeOrders = snap.docs
+        .map(function (d) { return orderFromDoc(d); })
+        .filter(function (o) { return !(isOnlinePayment(o) && o.paymentStatus === 'pending'); });
       state.activeFromCache = snap.metadata.fromCache;
       applyOrders(true);
     }, function (err) {

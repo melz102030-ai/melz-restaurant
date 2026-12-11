@@ -217,6 +217,28 @@ async function verifyWithMoyasar(paymentId, checkout, { env, store, moyasar, now
   return { result: await applyPaid(payment, paymentId, checkout, { store, now, by }) };
 }
 
+// بلا رقم دفعة: البحث في دفعات ميسر برقم الجلسة المرفق بها (البيانات المرفقة قابلة للبحث)
+async function findPaidByCheckout(checkout, { env, store, moyasar, now, by }) {
+  if (!moyasar || !secretKeyOk(env)) return { result: "unknown", reason: "no-check" };
+  const found = await moyasar.findPayments(checkout.id);
+  if (!found.ok || !Array.isArray(found.body?.payments)) return { result: "unknown", reason: "moyasar-unavailable" };
+  const mine = found.body.payments.filter((p) => p?.metadata?.checkout_id === checkout.id && typeof p?.id === "string");
+  const paid = mine.find((p) => p.status === "paid");
+  if (paid) return { result: await applyPaid(paid, paid.id, checkout, { store, now, by }) };
+  if (mine.length > 0 && mine.every((p) => p.status === "failed")) return { result: "failed" };
+  return { result: "unknown", reason: mine.length ? "not-paid-yet" : "no-payment" };
+}
+
+// برقم الدفعة إن وُجد (من العودة أو المحفوظ في الجلسة)، وإلا بالبحث برقم الجلسة
+async function confirmFromMoyasar(paymentId, checkout, ctx) {
+  const id = typeof paymentId === "string" && PAYMENT_ID_RE.test(paymentId) ? paymentId : checkout.returnPaymentId;
+  if (typeof id === "string" && PAYMENT_ID_RE.test(id)) return verifyWithMoyasar(id, checkout, ctx);
+  return findPaidByCheckout(checkout, ctx);
+}
+
+const checkReason = (check) =>
+  check.result === "failed" ? "not-paid" : check.result === "mismatch" ? "mismatch" : check.reason;
+
 export async function processReturn({ uid, checkoutId, status, paymentId }, { env = {}, store, moyasar = null, now = new Date() }) {
   if (typeof checkoutId !== "string" || !ID_RE.test(checkoutId)) return reply(400, { error: "invalid-checkout" });
   const checkout = await store.getCheckout(checkoutId);
@@ -227,14 +249,19 @@ export async function processReturn({ uid, checkoutId, status, paymentId }, { en
     return reply(200, { orderId: checkoutId, paymentStatus: existing.paymentStatus });
   }
 
-  // الطبقة الأولى: التأكيد لحظة العودة من ميسر نفسها
-  const check = await verifyWithMoyasar(paymentId, checkout, { env, store, moyasar, now, by: "return" });
+  // الطبقة الأولى: التأكيد لحظة العودة من ميسر نفسها. وشاشة "نتحقق من دفعتك" تستدعي هذا
+  // كل 10 ثوانٍ للطلب المعلّق، فيُعاد السؤال برقم الدفعة المحفوظ أو برقم الجلسة
+  const check = await confirmFromMoyasar(paymentId, checkout, { env, store, moyasar, now, by: "return" });
   if (check.result === "paid" || check.result === "duplicate-payment") {
     const order = await store.getOrder(checkoutId);
     if (order) return reply(200, { orderId: checkoutId, paymentStatus: order.paymentStatus });
   }
   if (check.result === "failed" || check.result === "mismatch") {
-    if (existing) return reply(200, { orderId: checkoutId, paymentStatus: existing.paymentStatus });
+    if (existing) {
+      const reason = checkReason(check);
+      if (existing.paymentCheck !== reason) await store.patchOrder(checkoutId, { paymentCheck: reason, paymentCheckedAt: now });
+      return reply(200, { orderId: checkoutId, paymentStatus: existing.paymentStatus });
+    }
     return reply(200, { orderId: null, state: check.result === "failed" ? "failed" : "mismatch" });
   }
   // لا قرار من ميسر: يُحفظ رقم الدفعة ليعيد الفحص الدوري السؤال (الطبقة الثالثة)
@@ -276,13 +303,13 @@ export async function processPendingPayments({ env, store, moyasar, now = new Da
 
     const checkout = await store.getCheckout(order.checkoutId ?? order.id);
     const check = checkout
-      ? await verifyWithMoyasar(checkout.returnPaymentId, checkout, { env, store, moyasar, now, by: "recheck" })
+      ? await confirmFromMoyasar(null, checkout, { env, store, moyasar, now, by: "recheck" })
       : { result: "unknown", reason: "no-checkout" };
     if (check.result === "paid" || check.result === "duplicate-payment") {
       results.push([order.id, check.result]);
       continue;
     }
-    const reason = check.result === "failed" ? "not-paid" : check.result === "mismatch" ? "mismatch" : check.reason;
+    const reason = checkReason(check);
     if (order.paymentCheck !== reason) await store.patchOrder(order.id, { paymentCheck: reason, paymentCheckedAt: now });
     results.push([order.id, reason]);
   }
@@ -296,13 +323,10 @@ export async function processPendingPayments({ env, store, moyasar, now = new Da
     if (!(age >= RECHECK_AFTER_MS) || age > STOP_RECHECK_AFTER_MS) continue;
     if (age > SLOW_RECHECK_AFTER_MS && now.getUTCMinutes() % 10 !== 0) continue;
     if (await store.getOrder(checkout.id)) continue;
-    const found = await moyasar.findPayments(checkout.id);
-    if (!found.ok || !Array.isArray(found.body?.payments)) continue;
-    const paid = found.body.payments.find(
-      (p) => p?.status === "paid" && p?.metadata?.checkout_id === checkout.id && typeof p.id === "string",
-    );
-    if (!paid) continue;
-    results.push([checkout.id, `found-${await applyPaid(paid, paid.id, checkout, { store, now, by: "recheck" })}`]);
+    const check = await findPaidByCheckout(checkout, { env, store, moyasar, now, by: "recheck" });
+    if (check.result === "paid" || check.result === "mismatch" || check.result === "duplicate-payment") {
+      results.push([checkout.id, `found-${check.result}`]);
+    }
   }
   return results;
 }

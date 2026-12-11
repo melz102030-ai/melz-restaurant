@@ -77,9 +77,43 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
       widget.order.status == OrderStatus.delivered ||
       widget.order.status == OrderStatus.cancelled;
 
+  // الدفع الإلكتروني المعلّق: الشاشة تسأل الخادم كل 10 ثوانٍ، والخادم يسأل بوابة الدفع.
+  // حين تتأكد الدفعة يتحدّث الطلب في القاعدة فتظهر مراحل التتبع وحدها
+  Timer? _payPoll;
+  bool _payChecking = false;
+
+  bool get _awaitingPayment {
+    final o = widget.order;
+    final online = o.paymentMethod == PaymentMethod.mada || o.paymentMethod == PaymentMethod.applePay;
+    return online && o.paymentStatus == PaymentStatus.pending && o.status != OrderStatus.cancelled;
+  }
+
+  void _syncPaymentPoll() {
+    if (_awaitingPayment && widget.order.paymentCheck != 'not-paid') {
+      _payPoll ??= Timer.periodic(const Duration(seconds: 10), (_) => _checkPayment());
+    } else {
+      _payPoll?.cancel();
+      _payPoll = null;
+    }
+  }
+
+  Future<void> _checkPayment() async {
+    if (_payChecking || !mounted) return;
+    _payChecking = true;
+    try {
+      await OrderService.returnFromCheckout(widget.order.id, null, null);
+    } catch (_) {
+      // المحاولة التالية بعد 10 ثوانٍ، والفحص الدوري في الخادم يكمل وحده
+    } finally {
+      _payChecking = false;
+    }
+    if (mounted) setState(() {});
+  }
+
   @override
   void initState() {
     super.initState();
+    _syncPaymentPoll();
     if (widget.order.unavailableItemIds.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _showUnavailableDialog(widget.order);
@@ -95,6 +129,7 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
   @override
   void didUpdateWidget(_OrderTrackingContent old) {
     super.didUpdateWidget(old);
+    _syncPaymentPoll();
 
     if (old.order.status != OrderStatus.ready &&
         widget.order.status == OrderStatus.ready) {
@@ -263,6 +298,7 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
   @override
   void dispose() {
     _ticker?.cancel();
+    _payPoll?.cancel();
     super.dispose();
   }
 
@@ -274,6 +310,10 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
     final isDelivered = order.status == OrderStatus.delivered;
     final statusColor = order.status.color;
     final settings = ref.watch(settingsProvider);
+
+    if (_awaitingPayment) {
+      return _PaymentPendingView(order: order, phone: settings.restaurantPhone);
+    }
 
     final steps = [
       OrderStatus.pending,
@@ -855,6 +895,80 @@ class _PlayWhileWaitingCard extends StatelessWidget {
               ),
             ),
             Icon(Icons.chevron_left, color: Colors.white, size: 22),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// بدل مراحل التتبع ما دامت الدفعة لم تتأكد: لا يرى العميل "قيد التحضير" لطلب
+// قد لا يُدفع. بعد 5 دقائق (kPaymentAlertAfter، نفس موعد تنبيه الإدارة) يُطمأن
+// بأن طلبه محفوظ مع زر الاتصال، ولو ردّت البوابة بالرفض يرى ذلك صراحة
+class _PaymentPendingView extends StatelessWidget {
+  final OrderModel order;
+  final String phone;
+  const _PaymentPendingView({required this.order, required this.phone});
+
+  @override
+  Widget build(BuildContext context) {
+    final notPaid = order.paymentCheck == 'not-paid';
+    final late = DateTime.now().difference(order.createdAt) >= kPaymentAlertAfter;
+
+    final Widget visual;
+    final String title;
+    if (notPaid) {
+      visual = Icon(Icons.error_outline, color: AppColors.error, size: 56);
+      title = 'لم تكتمل الدفعة';
+    } else if (late) {
+      visual = Icon(Icons.inventory_2_outlined, color: AppColors.purple, size: 56);
+      title = 'طلبك محفوظ، وسنتواصل معك';
+    } else {
+      visual = SizedBox(
+        width: 48,
+        height: 48,
+        child: CircularProgressIndicator(strokeWidth: 3, color: AppColors.purple),
+      );
+      title = 'نتحقق من دفعتك';
+    }
+
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            visual,
+            const SizedBox(height: 20),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: AppColors.textPrimary,
+                fontSize: 20,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'طلب #${order.orderNumberLabel}',
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
+            ),
+            if (notPaid) ...[
+              const SizedBox(height: 28),
+              AppButton(
+                label: 'العودة للقائمة',
+                icon: Icons.restaurant_menu,
+                onPressed: () => context.go('/home'),
+              ),
+            ] else if (late && phone.isNotEmpty) ...[
+              const SizedBox(height: 28),
+              AppButton(
+                label: 'اتصل بالمطعم',
+                icon: Icons.call,
+                onPressed: () => launchUrl(Uri(scheme: 'tel', path: phone)),
+              ),
+            ],
           ],
         ),
       ),

@@ -711,9 +711,35 @@ test("الفحص الدوري: غير المدفوع يُسجَّل سببه م�
   assert.equal(order.paymentCheck, "not-paid");
   assert.equal(patches, 1);
 
+  // بلا رقم دفعة محفوظ: يُبحث برقم الجلسة. لا دفعة لها في ميسر، فالسبب "no-payment"
   const noId = memoryStore({ checkouts: [checkout()], orders: [pendingOrder()] });
-  await sweep(noId, readMoyasar(found({ id: PAY })));
-  assert.equal(noId.s.orders.get(CHK).paymentCheck, "no-check");
+  const m = readMoyasar(found({ id: PAY }));
+  await sweep(noId, m);
+  assert.equal(noId.s.orders.get(CHK).paymentCheck, "no-payment");
+  assert.equal(m.calls, 0);
+  assert.ok(m.searches >= 1);
+
+  // وبالبحث يُعثر على المدفوعة فيُؤكَّد الطلب
+  const byCheckout = memoryStore({ checkouts: [checkout()], orders: [pendingOrder()] });
+  await sweep(byCheckout, readMoyasar(found(), { ok: true, body: { payments: [payment({ id: PAY })] } }));
+  assert.equal(byCheckout.s.orders.get(CHK).paymentStatus, "paid");
+});
+
+test("شاشة نتحقق من دفعتك: إعادة السؤال كل 10 ثوانٍ تؤكد الطلب المعلّق برقم الدفعة المحفوظ، والفاشل يُسجَّل للعميل", async () => {
+  const store = memoryStore({ checkouts: [checkout({ returnPaymentId: PAY })], orders: [pendingOrder()] });
+  const poll = (moyasar) =>
+    processReturn({ uid: "uid-1", checkoutId: CHK, status: null }, { env: refundEnv, store, moyasar, now: NOW });
+  const down = await poll(readMoyasar({ ok: false, definitive: false, error: "timeout" }));
+  assert.equal(down.body.paymentStatus, "pending");
+  const ok = await poll(readMoyasar(found({ id: PAY })));
+  assert.equal(ok.body.paymentStatus, "paid");
+  assert.equal(store.s.orders.get(CHK).paymentConfirmedBy, "return");
+
+  const failedStore = memoryStore({ checkouts: [checkout({ returnPaymentId: PAY })], orders: [pendingOrder()] });
+  const res = await processReturn({ uid: "uid-1", checkoutId: CHK, status: null },
+    { env: refundEnv, store: failedStore, moyasar: readMoyasar(found({ id: PAY, status: "failed" })), now: NOW });
+  assert.equal(res.body.paymentStatus, "pending");
+  assert.equal(failedStore.s.orders.get(CHK).paymentCheck, "not-paid");
 });
 
 test("الفحص الدوري: لا يمس الطلب قبل دقيقة، ولا النقد والتحويل، ولا يعمل في الإنتاج", async () => {
