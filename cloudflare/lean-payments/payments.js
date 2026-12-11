@@ -286,6 +286,24 @@ export async function processPendingPayments({ env, store, moyasar, now = new Da
     if (order.paymentCheck !== reason) await store.patchOrder(order.id, { paymentCheck: reason, paymentCheckedAt: now });
     results.push([order.id, reason]);
   }
+
+  // دفع ثم أغلق المتصفح قبل العودة، ولم يصل إشعاره: لا طلب ولا رقم دفعة. يُبحث في ميسر برقم
+  // الجلسة المرفق بالدفعة، والمدفوعة المطابقة تُنشئ الطلب مدفوعاً كما يفعل الإشعار
+  if (!moyasar || !secretKeyOk(env)) return results;
+  for (const checkout of await store.listOpenCheckouts()) {
+    if (!["initiated", "failed"].includes(checkout.state)) continue;
+    const age = now.getTime() - new Date(checkout.createdAt).getTime();
+    if (!(age >= RECHECK_AFTER_MS) || age > STOP_RECHECK_AFTER_MS) continue;
+    if (age > SLOW_RECHECK_AFTER_MS && now.getUTCMinutes() % 10 !== 0) continue;
+    if (await store.getOrder(checkout.id)) continue;
+    const found = await moyasar.findPayments(checkout.id);
+    if (!found.ok || !Array.isArray(found.body?.payments)) continue;
+    const paid = found.body.payments.find(
+      (p) => p?.status === "paid" && p?.metadata?.checkout_id === checkout.id && typeof p.id === "string",
+    );
+    if (!paid) continue;
+    results.push([checkout.id, `found-${await applyPaid(paid, paid.id, checkout, { store, now, by: "recheck" })}`]);
+  }
   return results;
 }
 

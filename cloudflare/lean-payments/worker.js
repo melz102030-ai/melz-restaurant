@@ -538,6 +538,30 @@ function firestoreStore(env, tokenPromise) {
         .filter((r) => r.document)
         .map((r) => ({ id: r.document.name.split("/").pop(), ...docFields(r.document.fields) }));
     },
+    // جلسات دفع لم يُنشأ منها طلب بعد (الأحدث أولاً)
+    listOpenCheckouts: async () => {
+      const res = await fsFetch(env, await token(), ":runQuery", {
+        method: "POST",
+        body: JSON.stringify({
+          structuredQuery: {
+            from: [{ collectionId: "checkouts" }],
+            where: {
+              fieldFilter: {
+                field: { fieldPath: "state" },
+                op: "IN",
+                value: { arrayValue: { values: [{ stringValue: "initiated" }, { stringValue: "failed" }] } },
+              },
+            },
+            limit: 200,
+          },
+        }),
+      });
+      if (!res.ok) throw new Error(`open-checkouts-read-failed: ${res.status}`);
+      const rows = await res.json();
+      return rows
+        .filter((r) => r.document)
+        .map((r) => ({ id: r.document.name.split("/").pop(), ...docFields(r.document.fields) }));
+    },
   };
 }
 
@@ -665,6 +689,8 @@ function moyasarClient(env) {
   return {
     getPayment: (id) => call("/payments/" + encodeURIComponent(id)),
     voidPayment: (id) => call("/payments/" + encodeURIComponent(id) + "/void", { method: "POST" }),
+    // الدفعات المرفق بها رقم الجلسة (البيانات المرفقة قابلة للبحث في قائمة الدفعات)
+    findPayments: (checkoutId) => call("/payments?metadata%5Bcheckout_id%5D=" + encodeURIComponent(checkoutId)),
     refund: (id, amount) => call("/payments/" + encodeURIComponent(id) + "/refund", {
       method: "POST",
       body: JSON.stringify({ amount }),

@@ -41,6 +41,7 @@ function memoryStore({ checkouts = [], orders = [] } = {}) {
       s.orders.set(id, { ...s.orders.get(id), ...f });
     },
     listPendingOrders: async () => [...s.orders.values()].filter((o) => o.paymentStatus === "pending"),
+    listOpenCheckouts: async () => [...s.checkouts.values()].filter((c) => ["initiated", "failed"].includes(c.state)),
     createOrder: async (checkout, pay) => {
       if (s.orders.has(checkout.id)) return false;
       s.created++;
@@ -600,8 +601,12 @@ test("العكس (D-022): لا يُجرَّب في الجزئي، ولا بعد 
 // ─── التحقق من ميسر مباشرة (D-023) ───────────────────────────────────────────
 
 // ميسر وهمية للقراءة فقط: ترد بالدفعة كما تُعطى، وتعدّ الطلبات
-function readMoyasar(resp) {
-  const m = { calls: 0 };
+function readMoyasar(resp, list = { ok: true, body: { payments: [] } }) {
+  const m = { calls: 0, searches: 0 };
+  m.findPayments = async () => {
+    m.searches += 1;
+    return list;
+  };
   m.getPayment = async (id) => {
     m.calls += 1;
     return typeof resp === "function" ? resp(id) : resp;
@@ -727,4 +732,42 @@ test("الفحص الدوري: لا يمس الطلب قبل دقيقة، ولا
   assert.deepEqual(await sweep(prod, m3, { ...refundEnv, FIREBASE_PROJECT_ID: "melz-restaurant" }), []);
   assert.equal(m3.calls, 0);
   assert.equal(prod.s.orders.get(CHK).paymentStatus, "pending");
+});
+
+test("الفحص الدوري: دفع وأغلق المتصفح ولم يصل الإشعار، فيُعثر على دفعته برقم الجلسة ويُنشأ الطلب مدفوعاً", async () => {
+  const old = new Date(NOW.getTime() - 3 * 60_000).toISOString();
+  const store = memoryStore({ checkouts: [checkout({ createdAt: old })] });
+  const moyasar = readMoyasar(found({ id: PAY }), { ok: true, body: { payments: [payment({ id: "pay_failed_000", status: "failed" }), payment({ id: PAY })] } });
+  const res = await sweep(store, moyasar);
+  assert.deepEqual(res, [[CHK, "found-paid"]]);
+  const order = store.s.orders.get(CHK);
+  assert.equal(order.paymentStatus, "paid");
+  assert.equal(order.paymentId, PAY);
+  assert.equal(order.paymentConfirmedBy, "recheck");
+  // الجلسة صارت ordered فلا يُبحث عنها ثانية
+  await sweep(store, moyasar);
+  assert.equal(moyasar.searches, 1);
+  assert.equal(store.s.created, 1);
+});
+
+test("الفحص الدوري للجلسات: لا طلب من دفعة غير مطابقة أو فاشلة، ولا بحث قبل دقيقة أو بلا مفتاح", async () => {
+  const old = new Date(NOW.getTime() - 3 * 60_000).toISOString();
+  const wrong = memoryStore({ checkouts: [checkout({ createdAt: old })] });
+  await sweep(wrong, readMoyasar(found(), { ok: true, body: { payments: [payment({ id: PAY, amount: 100 })] } }));
+  assert.equal(wrong.s.orders.size, 0);
+  assert.equal(wrong.s.checkouts.get(CHK).state, "mismatch");
+
+  const failed = memoryStore({ checkouts: [checkout({ createdAt: old })] });
+  await sweep(failed, readMoyasar(found(), { ok: true, body: { payments: [payment({ id: PAY, status: "failed" })] } }));
+  assert.equal(failed.s.orders.size, 0);
+
+  const fresh = memoryStore({ checkouts: [checkout({ createdAt: new Date(NOW.getTime() - 10_000).toISOString() })] });
+  const m1 = readMoyasar(found());
+  await sweep(fresh, m1);
+  assert.equal(m1.searches, 0);
+
+  const noKey = memoryStore({ checkouts: [checkout({ createdAt: old })] });
+  const m2 = readMoyasar(found());
+  await sweep(noKey, m2, env);
+  assert.equal(m2.searches, 0);
 });
