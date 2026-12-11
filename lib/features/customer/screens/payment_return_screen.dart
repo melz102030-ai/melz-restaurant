@@ -10,12 +10,13 @@ import '../../../core/services/order_service.dart';
 import '../../../shared/widgets/app_button.dart';
 
 // العودة من صفحة دفع ميسر (web/pay.html). حالة العودة من المتصفح لا يوثق بها: الخادم
-// يقرر، والطلب المدفوع يُثبت بإشعار ميسر وحده (docs/payments/PHASE2_DESIGN.md).
+// يقرر، ويسأل ميسر نفسها عن رقم الدفعة (D-023)، وإلا فإشعار ميسر.
 class PaymentReturnScreen extends ConsumerStatefulWidget {
   final String checkoutId;
   final String? status;
+  final String? paymentId;
 
-  const PaymentReturnScreen({super.key, required this.checkoutId, this.status});
+  const PaymentReturnScreen({super.key, required this.checkoutId, this.status, this.paymentId});
 
   @override
   ConsumerState<PaymentReturnScreen> createState() => _PaymentReturnScreenState();
@@ -40,7 +41,8 @@ class _PaymentReturnScreenState extends ConsumerState<PaymentReturnScreen> {
     try {
       // بعد إعادة تحميل الصفحة تُستعاد جلسة الدخول بعد لحظة
       await FirebaseAuth.instance.authStateChanges().first;
-      final result = await OrderService.returnFromCheckout(widget.checkoutId, widget.status);
+      final result =
+          await OrderService.returnFromCheckout(widget.checkoutId, widget.status, widget.paymentId);
       if (!mounted) return;
       final orderId = result.orderId;
       if (orderId != null) {

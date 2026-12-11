@@ -621,6 +621,30 @@
       }
     }
 
+    // تنبيه قصير للإدارة: طلب ينتظر تأكيد الدفع منذ 5 دقائق (D-023). ثلاث نغمات فقط
+    function playPaymentAlert() {
+      try {
+        var ctx = _getKitchenCtx();
+        var play = function () {
+          for (var i = 0; i < 3; i++) {
+            var osc = ctx.createOscillator();
+            var gain = ctx.createGain();
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.type = 'sine';
+            var t = ctx.currentTime + i * 0.35;
+            osc.frequency.setValueAtTime(980, t);
+            gain.gain.setValueAtTime(0.6, t);
+            gain.gain.linearRampToValueAtTime(0, t + 0.25);
+            osc.start(t);
+            osc.stop(t + 0.26);
+          }
+        };
+        if (ctx.state === 'suspended') ctx.resume().then(play).catch(function () {});
+        else play();
+      } catch (e) {}
+    }
+
     // تهيئة السياق الصوتي الدائم مبكراً عند أول تفاعل من المستخدم — يمنح
     // المتصفح إذناً بتشغيل صوت لاحقاً برمجياً من إشعار خلفي بلا تفاعل مباشر
     function primeKitchenAudio() {

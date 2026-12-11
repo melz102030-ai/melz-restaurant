@@ -10,6 +10,7 @@ import {
   isOnlineMethod,
   onlinePaymentFields,
   onlinePaymentsMode,
+  processPendingPayments,
   processRefund,
   processReturn,
   processWebhook,
@@ -517,7 +518,39 @@ function firestoreStore(env, tokenPromise) {
       return !existing;
     },
     createCheckout: (id, fields) => createDoc(`checkouts/${id}`, fields),
+    // الطلبات بانتظار الدفع (والتحويل البنكي معها، يستبعده الفحص الدوري بطريقة الدفع)
+    listPendingOrders: async () => {
+      const res = await fsFetch(env, await token(), ":runQuery", {
+        method: "POST",
+        body: JSON.stringify({
+          structuredQuery: {
+            from: [{ collectionId: "orders" }],
+            where: {
+              fieldFilter: { field: { fieldPath: "paymentStatus" }, op: "EQUAL", value: { stringValue: "pending" } },
+            },
+            limit: 100,
+          },
+        }),
+      });
+      if (!res.ok) throw new Error(`pending-orders-read-failed: ${res.status}`);
+      const rows = await res.json();
+      return rows
+        .filter((r) => r.document)
+        .map((r) => ({ id: r.document.name.split("/").pop(), ...docFields(r.document.fields) }));
+    },
   };
+}
+
+// الفحص الدوري للطلبات المعلّقة (D-023). الجدولة في wrangler.toml للتجريبي وحده، والدالة
+// نفسها لا تعمل خارج وضع الاختبار
+async function runPendingPaymentsCheck(env) {
+  try {
+    const store = firestoreStore(env, getFirestoreAdminToken(env));
+    const results = await processPendingPayments({ env, store, moyasar: moyasarClient(env), now: new Date() });
+    if (results.length) console.log("pending-payments", JSON.stringify(results));
+  } catch (e) {
+    console.error("pending-payments-failed", String(e));
+  }
 }
 
 // هوية العميل: قراءة ملفه بتوكنه تجعل Firestore تتحقق من التوقيع (كما في handleCreateOrder)
@@ -596,8 +629,8 @@ async function handleCheckoutReturn(request, env) {
   try {
     const store = firestoreStore(env, getFirestoreAdminToken(env));
     const { status, body: out } = await processReturn(
-      { uid: caller.uid, checkoutId: body?.checkoutId, status: body?.status },
-      { store },
+      { uid: caller.uid, checkoutId: body?.checkoutId, status: body?.status, paymentId: body?.paymentId },
+      { env, store, moyasar: moyasarClient(env) },
     );
     return json(out, status);
   } catch (e) {
@@ -1478,5 +1511,9 @@ export default {
     if (url.pathname === "/orders/refund") return handleRefund(request, env);
     if (url.pathname === "/payments/moyasar/webhook") return handleMoyasarWebhook(request, env);
     return json({ error: "not-found" }, 404);
+  },
+
+  async scheduled(_event, env, ctx) {
+    if (onlinePaymentsMode(env)) ctx.waitUntil(runPendingPaymentsCheck(env));
   },
 };

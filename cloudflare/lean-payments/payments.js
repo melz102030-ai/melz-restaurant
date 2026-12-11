@@ -1,8 +1,9 @@
 // الدفع الإلكتروني عبر ميسر (المرحلة 2، بيئة الاختبار فقط). التصميم: docs/payments/PHASE2_DESIGN.md
 //
-// لا يُنشأ طلب قبل الدفع: السلة المسعّرة تُحفظ "جلسة دفع" (checkouts)، والطلب يُنشأ من
-// إشعار ميسر الموثَّق (D-012)، أو عند عودة العميل بعلامة "بانتظار تأكيد الدفع".
-// الإشعار وحده يثبت الدفع، ويُطابق بالمبلغ والعملة والشبكة. المفتاح السري للاسترجاع وحده (D-021).
+// لا يُنشأ طلب قبل الدفع: السلة المسعّرة تُحفظ "جلسة دفع" (checkouts)، والطلب يُنشأ مدفوعاً
+// حين يثبت الدفع، بثلاث طبقات (D-023): سؤال ميسر بالمفتاح السري لحظة عودة العميل، وإشعار
+// ميسر الموثَّق (D-012)، وفحص دوري للطلبات المعلّقة مع تنبيه للإدارة. وإن لم يثبت عند العودة
+// يُنشأ "بانتظار تأكيد الدفع". المطابقة بالمبلغ والعملة والشبكة والجلسة في كل الطبقات.
 //
 // الدوال هنا لا تعرف Firestore: تعمل عبر "مخزن" يُمرَّر لها (worker.js يربطه بـ Firestore،
 // والاختبارات بذاكرة)، فيُختبر كل مسار رفض آلياً.
@@ -153,7 +154,7 @@ async function applyEvent(event, { env, store, now }) {
   return "ignored-type";
 }
 
-async function applyPaid(payment, paymentId, checkout, { store, now }) {
+async function applyPaid(payment, paymentId, checkout, { store, now, by = "webhook" }) {
   const mismatch = paymentMismatch(payment, checkout) ?? (paymentId ? null : "invalid-payment");
   if (mismatch) {
     await store.updateCheckout(checkout.id, {
@@ -170,7 +171,7 @@ async function applyPaid(payment, paymentId, checkout, { store, now }) {
   }
 
   // المبلغ المدفوع فعلاً: إن نقص الطلب لاحقاً (أصناف غير متوفرة) يظهر فرق الاسترداد للإدارة
-  const paid = { paymentStatus: "paid", paymentId, paidAt: now, paymentConfirmedBy: "webhook", paidAmount: payment.amount / 100 };
+  const paid = { paymentStatus: "paid", paymentId, paidAt: now, paymentConfirmedBy: by, paidAmount: payment.amount / 100 };
   let order = await store.getOrder(checkout.id);
   if (!order) {
     const created = await store.createOrder(checkout, paid, now);
@@ -184,7 +185,7 @@ async function applyPaid(payment, paymentId, checkout, { store, now }) {
       return "duplicate-payment";
     }
     if (order.paymentStatus === "pending") {
-      await store.patchOrder(checkout.id, { ...paid, paymentIssue: null, updatedAt: now });
+      await store.patchOrder(checkout.id, { ...paid, paymentIssue: null, paymentCheck: null, updatedAt: now });
     }
   }
   await store.updateCheckout(checkout.id, { state: "ordered", paymentId, updatedAt: now });
@@ -195,12 +196,53 @@ async function applyPaid(payment, paymentId, checkout, { store, now }) {
 // حالة العودة من المتصفح لا يوثق بها: لا تجعل الطلب مدفوعاً أبداً. أقصى أثرها إنشاء الطلب
 // "بانتظار تأكيد الدفع" (D-012) إن لم يسبقها الإشعار، ولا يُسلَّم قبل التأكيد (firestore.rules).
 
-export async function processReturn({ uid, checkoutId, status }, { store, now = new Date() }) {
+// رقم دفعة ميسر كما يصل في رابط العودة (UUID)
+const PAYMENT_ID_RE = /^[\w-]{10,64}$/;
+
+// سؤال ميسر مباشرة بالمفتاح السري عن الدفعة (D-023). جوابها موثوق كالإشعار: الخادم سأل
+// بنفسه، والمطابقة كاملة في applyPaid. "unknown" يعني لا قرار، فيبقى المسار السابق
+async function verifyWithMoyasar(paymentId, checkout, { env, store, moyasar, now, by }) {
+  if (!moyasar || !secretKeyOk(env) || typeof paymentId !== "string" || !PAYMENT_ID_RE.test(paymentId)) {
+    return { result: "unknown", reason: "no-check" };
+  }
+  const fetched = await moyasar.getPayment(paymentId);
+  if (!fetched.ok) return { result: "unknown", reason: "moyasar-unavailable" };
+  const payment = fetched.body;
+  // دفعة جلسة أخرى أو رقم غير صحيح: لا قرار منها
+  if (payment?.id !== paymentId || payment?.metadata?.checkout_id !== checkout.id) {
+    return { result: "unknown", reason: "foreign-payment" };
+  }
+  if (payment.status === "failed") return { result: "failed" };
+  if (payment.status !== "paid") return { result: "unknown", reason: `status-${String(payment.status).slice(0, 20)}` };
+  return { result: await applyPaid(payment, paymentId, checkout, { store, now, by }) };
+}
+
+export async function processReturn({ uid, checkoutId, status, paymentId }, { env = {}, store, moyasar = null, now = new Date() }) {
   if (typeof checkoutId !== "string" || !ID_RE.test(checkoutId)) return reply(400, { error: "invalid-checkout" });
   const checkout = await store.getCheckout(checkoutId);
   if (!checkout || checkout.customerId !== uid) return reply(404, { error: "checkout-not-found" });
 
-  const existing = await store.getOrder(checkoutId);
+  let existing = await store.getOrder(checkoutId);
+  if (existing && existing.paymentStatus !== "pending") {
+    return reply(200, { orderId: checkoutId, paymentStatus: existing.paymentStatus });
+  }
+
+  // الطبقة الأولى: التأكيد لحظة العودة من ميسر نفسها
+  const check = await verifyWithMoyasar(paymentId, checkout, { env, store, moyasar, now, by: "return" });
+  if (check.result === "paid" || check.result === "duplicate-payment") {
+    const order = await store.getOrder(checkoutId);
+    if (order) return reply(200, { orderId: checkoutId, paymentStatus: order.paymentStatus });
+  }
+  if (check.result === "failed" || check.result === "mismatch") {
+    if (existing) return reply(200, { orderId: checkoutId, paymentStatus: existing.paymentStatus });
+    return reply(200, { orderId: null, state: check.result === "failed" ? "failed" : "mismatch" });
+  }
+  // لا قرار من ميسر: يُحفظ رقم الدفعة ليعيد الفحص الدوري السؤال (الطبقة الثالثة)
+  if (typeof paymentId === "string" && PAYMENT_ID_RE.test(paymentId) && checkout.returnPaymentId !== paymentId) {
+    await store.updateCheckout(checkoutId, { returnPaymentId: paymentId, updatedAt: now });
+  }
+
+  existing = existing ?? (await store.getOrder(checkoutId));
   if (existing) return reply(200, { orderId: checkoutId, paymentStatus: existing.paymentStatus });
 
   const fresh = now.getTime() - new Date(checkout.createdAt).getTime() <= RETURN_WINDOW_MS;
@@ -212,6 +254,39 @@ export async function processReturn({ uid, checkoutId, status }, { store, now = 
   await store.createOrder(checkout, { paymentStatus: "pending", paymentConfirmedBy: null }, now);
   const order = await store.getOrder(checkoutId);
   return reply(200, { orderId: checkoutId, paymentStatus: order?.paymentStatus ?? "pending" });
+}
+
+// ─── الفحص الدوري (D-023، الطبقة الثالثة) ───────────────────────────────────
+// كل دقيقة: الطلبات "بانتظار تأكيد الدفع" بعد دقيقة من إنشائها يُسأل عنها ميسر برقم الدفعة
+// المحفوظ عند العودة. المدفوعة تُؤكَّد وحدها، وغيرها يُسجَّل سببه في paymentCheck، والإدارة
+// ترى تنبيهاً بعد 5 دقائق (PAYMENT_ALERT_MS) بهذا السبب. بعد 30 دقيقة الفحص كل 10 دقائق
+export const RECHECK_AFTER_MS = 60 * 1000;
+export const PAYMENT_ALERT_MS = 5 * 60 * 1000;
+const SLOW_RECHECK_AFTER_MS = 30 * 60 * 1000;
+const STOP_RECHECK_AFTER_MS = 24 * 60 * 60 * 1000;
+
+export async function processPendingPayments({ env, store, moyasar, now = new Date() }) {
+  if (!onlinePaymentsMode(env)) return [];
+  const results = [];
+  for (const order of await store.listPendingOrders()) {
+    if (order.paymentStatus !== "pending" || !isOnlineMethod(order.paymentMethod)) continue;
+    const age = now.getTime() - new Date(order.createdAt).getTime();
+    if (!(age >= RECHECK_AFTER_MS) || age > STOP_RECHECK_AFTER_MS) continue;
+    if (age > SLOW_RECHECK_AFTER_MS && now.getUTCMinutes() % 10 !== 0) continue;
+
+    const checkout = await store.getCheckout(order.checkoutId ?? order.id);
+    const check = checkout
+      ? await verifyWithMoyasar(checkout.returnPaymentId, checkout, { env, store, moyasar, now, by: "recheck" })
+      : { result: "unknown", reason: "no-checkout" };
+    if (check.result === "paid" || check.result === "duplicate-payment") {
+      results.push([order.id, check.result]);
+      continue;
+    }
+    const reason = check.result === "failed" ? "not-paid" : check.result === "mismatch" ? "mismatch" : check.reason;
+    if (order.paymentCheck !== reason) await store.patchOrder(order.id, { paymentCheck: reason, paymentCheckedAt: now });
+    results.push([order.id, reason]);
+  }
+  return results;
 }
 
 // حقول الدفع الإلكتروني في الطلب عند إنشائه من الجلسة (الباقي من buildNewOrder في worker.js)
@@ -233,9 +308,11 @@ export function onlinePaymentFields(checkout, pay) {
 // استرجعته ميسر فعلاً (تُقرأ الدفعة منها قبل كل استرجاع، فلا يُسترجع مرتين).
 export const REFUND_LOCK_MS = 2 * 60 * 1000;
 
-export const refundKeyOk = (env) =>
+// المفتاح السري: للاسترجاع (D-021)، ولسؤال ميسر عن الدفعة (D-023). التجريبي وحده في المرحلة 2
+export const secretKeyOk = (env) =>
   typeof env.MOYASAR_SECRET_KEY === "string" &&
   (onlinePaymentsMode(env) === "test" ? env.MOYASAR_SECRET_KEY.startsWith("sk_test_") : false);
+export const refundKeyOk = secretKeyOk;
 
 // ما يبقى للمطعم من الدفعة بالهللة: لا شيء إن أُلغي الطلب، وإلا إجماليه الحالي
 const keptHalalas = (order) => (order.status === "cancelled" ? 0 : toHalalas(order.total));

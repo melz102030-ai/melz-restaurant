@@ -179,6 +179,7 @@ final _routerProvider = Provider<GoRouter>((ref) {
           child: PaymentReturnScreen(
             checkoutId: state.pathParameters['checkoutId']!,
             status: state.uri.queryParameters['status'],
+            paymentId: state.uri.queryParameters['id'],
           ),
         ),
       ),

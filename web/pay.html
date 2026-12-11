@@ -62,13 +62,16 @@
       var params = new URLSearchParams(location.search);
 
       // العودة من ميسر: ?checkout=<الجلسة>&id=<الدفعة>&status=...&message=...
-      // الحالة هنا لا يوثق بها؛ التطبيق يسأل الخادم، والخادم يعتمد على إشعار ميسر.
+      // الحالة هنا لا يوثق بها؛ التطبيق يسأل الخادم، والخادم يسأل ميسر عن رقم الدفعة (D-023)
       var back = params.get("checkout");
       if (back) {
         if (!ID.test(back)) { note.textContent = "رابط غير صالح"; note.className = "note error"; return; }
         var status = (params.get("status") || "").replace(/[^a-z_]/g, "");
+        var payId = params.get("id") || "";
+        if (!ID.test(payId)) payId = "";
         note.innerHTML = '<div class="spinner"></div>';
-        location.replace("/#/payment-return/" + back + "?status=" + encodeURIComponent(status));
+        location.replace("/#/payment-return/" + back + "?status=" + encodeURIComponent(status) +
+          (payId ? "&id=" + encodeURIComponent(payId) : ""));
         return;
       }
 

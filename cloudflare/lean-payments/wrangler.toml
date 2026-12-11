@@ -38,6 +38,10 @@ name = "melz-staging-payments"
 binding = "OTP_RATE"
 id = "b4a78b4daf0543489a624daf3d1f5fec"
 
+# الفحص الدوري للطلبات بانتظار تأكيد الدفع (D-023)، كل دقيقة، للتجريبي وحده
+[env.staging.triggers]
+crons = ["* * * * *"]
+
 [env.staging.vars]
 FIREBASE_PROJECT_ID = "melz-staging"
 STAGING_FIXED_OTP = "1111"

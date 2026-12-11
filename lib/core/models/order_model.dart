@@ -279,6 +279,8 @@ class OrderModel {
   // الدفع الإلكتروني (ميسر): رقم الدفعة، وسبب عدم المطابقة إن وُجد. يكتبهما الخادم وحده
   final String? paymentId;
   final String? paymentIssue;
+  // نتيجة الفحص الدوري لطلب بانتظار تأكيد الدفع (D-023): سبب بقائه معلّقاً
+  final String? paymentCheck;
   final double? paidAmount;
   // ما استرجعه المدير من لوحة ميسر حتى الآن (يكتبه الخادم من إشعار ميسر)
   final double? refundedAmount;
@@ -325,6 +327,7 @@ class OrderModel {
     this.paymentReceiptUrl,
     this.paymentId,
     this.paymentIssue,
+    this.paymentCheck,
     this.paidAmount,
     this.refundedAmount,
     this.unavailableItemIds = const [],
@@ -427,6 +430,7 @@ class OrderModel {
       paymentReceiptUrl: map['paymentReceiptUrl'],
       paymentId: map['paymentId'] as String?,
       paymentIssue: map['paymentIssue'] as String?,
+      paymentCheck: map['paymentCheck'] as String?,
       paidAmount: (map['paidAmount'] as num?)?.toDouble(),
       refundedAmount: (map['refundedAmount'] as num?)?.toDouble(),
       unavailableItemIds: List<String>.from(map['unavailableItemIds'] ?? []),
@@ -533,8 +537,12 @@ class OrderModel {
       paymentReceiptUrl: paymentReceiptUrl ?? this.paymentReceiptUrl,
       paymentId: this.paymentId,
       paymentIssue: this.paymentIssue,
+      paymentCheck: this.paymentCheck,
       paidAmount: this.paidAmount,
       refundedAmount: this.refundedAmount,
     );
   }
 }
+
+// الدفع الإلكتروني بانتظار التأكيد منذ مدة التنبيه (D-023): يظهر للإدارة
+const Duration kPaymentAlertAfter = Duration(minutes: 5);

@@ -23,6 +23,10 @@ final allOrdersProvider = Provider.family<AsyncValue<List<OrderModel>>, OrderSta
       );
 });
 
+final awaitingPaymentProvider = StreamProvider<List<OrderModel>>((ref) {
+  return OrderService.streamAwaitingOnlinePayment();
+});
+
 final pendingRefundsProvider = StreamProvider<List<OrderModel>>((ref) {
   return OrderService.streamPendingRefunds();
 });

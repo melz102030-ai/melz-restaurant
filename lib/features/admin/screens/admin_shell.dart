@@ -7,6 +7,7 @@ import '../../../core/constants/app_permissions.dart';
 import '../../../core/models/user_model.dart';
 import '../../../core/providers/auth_provider.dart';
 import '../../../shared/utils/kitchen_redirect.dart';
+import '../widgets/payment_alert_banner.dart';
 
 const double _railCollapsedWidth = 64;
 const double _railExpandedWidth = 220;
@@ -140,7 +141,12 @@ class _AdminShellState extends ConsumerState<AdminShell> {
             bottom: 0,
             left: _railCollapsedWidth,
             right: 0,
-            child: widget.child,
+            child: Column(
+              children: [
+                const PaymentAlertBanner(),
+                Expanded(child: widget.child),
+              ],
+            ),
           ),
 
           Positioned(

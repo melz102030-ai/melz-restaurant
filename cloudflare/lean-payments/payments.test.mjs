@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import {
   onlinePaymentsMode,
   paymentMismatch,
+  processPendingPayments,
   processRefund,
   processReturn,
   processWebhook,
@@ -39,6 +40,7 @@ function memoryStore({ checkouts = [], orders = [] } = {}) {
       assert.ok(s.orders.has(id), "تعديل طلب غير موجود");
       s.orders.set(id, { ...s.orders.get(id), ...f });
     },
+    listPendingOrders: async () => [...s.orders.values()].filter((o) => o.paymentStatus === "pending"),
     createOrder: async (checkout, pay) => {
       if (s.orders.has(checkout.id)) return false;
       s.created++;
@@ -593,4 +595,136 @@ test("العكس (D-022): لا يُجرَّب في الجزئي، ولا بعد 
   assert.equal((await refund(refundStore(paidOrder({ status: "cancelled" })), rest)).status, 200);
   assert.equal(rest.voidCalls, 0);
   assert.deepEqual(rest.calls, [4500]);
+});
+
+// ─── التحقق من ميسر مباشرة (D-023) ───────────────────────────────────────────
+
+// ميسر وهمية للقراءة فقط: ترد بالدفعة كما تُعطى، وتعدّ الطلبات
+function readMoyasar(resp) {
+  const m = { calls: 0 };
+  m.getPayment = async (id) => {
+    m.calls += 1;
+    return typeof resp === "function" ? resp(id) : resp;
+  };
+  return m;
+}
+const found = (over = {}) => ({ ok: true, body: payment(over) });
+const CHK = "chk_0123456789abcdef";
+const PAY = "pay_1111111111";
+
+const verifiedReturn = (store, moyasar, over = {}, e = refundEnv) =>
+  processReturn({ uid: "uid-1", checkoutId: CHK, status: "paid", paymentId: PAY, ...over }, { env: e, store, moyasar, now: NOW });
+
+test("الطبقة الأولى: الدفعة المؤكدة من ميسر تجعل الطلب مدفوعاً لحظة العودة، والإشعار بعدها لا يكرره", async () => {
+  const store = memoryStore({ checkouts: [checkout()] });
+  const moyasar = readMoyasar(found({ id: PAY }));
+  const res = await verifiedReturn(store, moyasar);
+  assert.equal(res.body.paymentStatus, "paid");
+  const order = store.s.orders.get(CHK);
+  assert.equal(order.paymentStatus, "paid");
+  assert.equal(order.paymentConfirmedBy, "return");
+  assert.equal(order.paymentId, PAY);
+  await run(event({ data: payment({ id: PAY }) }), store);
+  assert.equal(store.s.created, 1);
+  assert.equal(store.s.orders.get(CHK).paymentStatus, "paid");
+});
+
+test("الطبقة الأولى: طلب سبق إنشاؤه بانتظار التأكيد يصير مدفوعاً بالعودة المؤكدة", async () => {
+  const store = memoryStore({ checkouts: [checkout()] });
+  await ret(store);
+  assert.equal(store.s.orders.get(CHK).paymentStatus, "pending");
+  const res = await verifiedReturn(store, readMoyasar(found({ id: PAY })));
+  assert.equal(res.body.paymentStatus, "paid");
+  assert.equal(store.s.created, 1);
+});
+
+test("الطبقة الأولى: دفعة فاشلة أو غير مطابقة في ميسر لا تُنشئ طلباً، ولو قال المتصفح paid", async () => {
+  const failed = memoryStore({ checkouts: [checkout()] });
+  const r1 = await verifiedReturn(failed, readMoyasar(found({ id: PAY, status: "failed" })));
+  assert.equal(r1.body.orderId, null);
+  assert.equal(failed.s.orders.size, 0);
+
+  for (const over of [{ amount: 100 }, { currency: "USD" }, { source: { type: "creditcard", company: "visa" } }]) {
+    const store = memoryStore({ checkouts: [checkout()] });
+    const res = await verifiedReturn(store, readMoyasar(found({ id: PAY, ...over })));
+    assert.equal(res.body.orderId, null);
+    assert.equal(store.s.orders.size, 0);
+    assert.equal(store.s.checkouts.get(CHK).state, "mismatch");
+  }
+});
+
+test("الطبقة الأولى: رقم دفعة جلسة أخرى، أو ميسر لا ترد، أو بلا مفتاح: المسار السابق بانتظار التأكيد", async () => {
+  const foreign = memoryStore({ checkouts: [checkout()] });
+  const r1 = await verifiedReturn(foreign, readMoyasar(found({ id: PAY, metadata: { checkout_id: "chk_other_0123456789" } })));
+  assert.equal(r1.body.paymentStatus, "pending");
+
+  const down = memoryStore({ checkouts: [checkout()] });
+  const r2 = await verifiedReturn(down, readMoyasar({ ok: false, definitive: false, error: "timeout" }));
+  assert.equal(r2.body.paymentStatus, "pending");
+  assert.equal(down.s.checkouts.get(CHK).returnPaymentId, PAY);
+
+  const noKey = memoryStore({ checkouts: [checkout()] });
+  const m = readMoyasar(found({ id: PAY }));
+  const r3 = await verifiedReturn(noKey, m, {}, env);
+  assert.equal(r3.body.paymentStatus, "pending");
+  assert.equal(m.calls, 0);
+
+  const badId = memoryStore({ checkouts: [checkout()] });
+  const m2 = readMoyasar(found({ id: PAY }));
+  await verifiedReturn(badId, m2, { paymentId: "../x" });
+  assert.equal(m2.calls, 0);
+});
+
+// ─── الفحص الدوري (D-023، الطبقة الثالثة) ───────────────────────────────────
+
+const pendingOrder = (over = {}) => ({
+  id: CHK, checkoutId: CHK, paymentMethod: "mada", paymentStatus: "pending", total: 57.5,
+  createdAt: new Date(NOW.getTime() - 2 * 60_000), ...over,
+});
+const sweep = (store, moyasar, e = refundEnv, now = NOW) => processPendingPayments({ env: e, store, moyasar, now });
+
+test("الفحص الدوري: الطلب المعلّق المدفوع في ميسر يُؤكَّد وحده", async () => {
+  const store = memoryStore({ checkouts: [checkout({ returnPaymentId: PAY })], orders: [pendingOrder()] });
+  const res = await sweep(store, readMoyasar(found({ id: PAY })));
+  assert.deepEqual(res, [[CHK, "paid"]]);
+  const order = store.s.orders.get(CHK);
+  assert.equal(order.paymentStatus, "paid");
+  assert.equal(order.paymentConfirmedBy, "recheck");
+  assert.equal(order.paymentCheck, null);
+});
+
+test("الفحص الدوري: غير المدفوع يُسجَّل سببه مرة واحدة، والطلب يبقى معلّقاً", async () => {
+  const store = memoryStore({ checkouts: [checkout({ returnPaymentId: PAY })], orders: [pendingOrder()] });
+  let patches = 0;
+  const patch = store.patchOrder;
+  store.patchOrder = async (id, f) => { patches += 1; return patch(id, f); };
+  const moyasar = readMoyasar(found({ id: PAY, status: "failed" }));
+  await sweep(store, moyasar);
+  await sweep(store, moyasar);
+  const order = store.s.orders.get(CHK);
+  assert.equal(order.paymentStatus, "pending");
+  assert.equal(order.paymentCheck, "not-paid");
+  assert.equal(patches, 1);
+
+  const noId = memoryStore({ checkouts: [checkout()], orders: [pendingOrder()] });
+  await sweep(noId, readMoyasar(found({ id: PAY })));
+  assert.equal(noId.s.orders.get(CHK).paymentCheck, "no-check");
+});
+
+test("الفحص الدوري: لا يمس الطلب قبل دقيقة، ولا النقد والتحويل، ولا يعمل في الإنتاج", async () => {
+  const fresh = memoryStore({ checkouts: [checkout({ returnPaymentId: PAY })], orders: [pendingOrder({ createdAt: new Date(NOW.getTime() - 20_000) })] });
+  const m1 = readMoyasar(found({ id: PAY }));
+  assert.deepEqual(await sweep(fresh, m1), []);
+  assert.equal(m1.calls, 0);
+
+  const bank = memoryStore({ orders: [pendingOrder({ paymentMethod: "manualBankTransfer" })] });
+  const m2 = readMoyasar(found({ id: PAY }));
+  assert.deepEqual(await sweep(bank, m2), []);
+  assert.equal(m2.calls, 0);
+
+  const prod = memoryStore({ checkouts: [checkout({ returnPaymentId: PAY })], orders: [pendingOrder()] });
+  const m3 = readMoyasar(found({ id: PAY }));
+  assert.deepEqual(await sweep(prod, m3, { ...refundEnv, FIREBASE_PROJECT_ID: "melz-restaurant" }), []);
+  assert.equal(m3.calls, 0);
+  assert.equal(prod.s.orders.get(CHK).paymentStatus, "pending");
 });

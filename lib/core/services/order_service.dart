@@ -80,9 +80,9 @@ class OrderService {
 
   // عودة العميل من صفحة الدفع. orderId فارغ يعني أن الدفع لم يكتمل
   static Future<({String? orderId, String? paymentStatus})> returnFromCheckout(
-      String checkoutId, String? status) async {
-    final data = await _postToServer(
-        '$kWorkerUrl/checkouts/return', {'checkoutId': checkoutId, 'status': status});
+      String checkoutId, String? status, String? paymentId) async {
+    final data = await _postToServer('$kWorkerUrl/checkouts/return',
+        {'checkoutId': checkoutId, 'status': status, 'paymentId': paymentId});
     return (
       orderId: data['orderId'] as String?,
       paymentStatus: data['paymentStatus'] as String?,
@@ -136,6 +136,24 @@ class OrderService {
 
   // الطلبات المدفوعة إلكترونياً التي بقي للعميل منها مبلغ (ملغاة أو نقصت أصنافها).
   // فلترة واحدة في Firestore (paymentStatus) والباقي في Dart لتجنب Composite Index
+  // الدفع الإلكتروني بانتظار التأكيد (D-023). التحويل البنكي معلّق أيضاً فيُستبعد هنا
+  static Stream<List<OrderModel>> streamAwaitingOnlinePayment() {
+    return _db
+        .collection(_colOrders)
+        .where('paymentStatus', isEqualTo: PaymentStatus.pending.name)
+        .snapshots()
+        .map((snap) {
+          final orders = snap.docs
+              .map((d) => OrderModel.fromMap(d.data(), d.id))
+              .where((o) =>
+                  (o.paymentMethod == PaymentMethod.mada || o.paymentMethod == PaymentMethod.applePay) &&
+                  o.status != OrderStatus.cancelled)
+              .toList();
+          orders.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+          return orders;
+        });
+  }
+
   static Stream<List<OrderModel>> streamPendingRefunds() {
     return _db
         .collection(_colOrders)
