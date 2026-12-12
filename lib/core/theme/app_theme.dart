@@ -22,6 +22,8 @@ class AppTheme {
       labelLarge: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.w600),
     );
 
+    final appTextTheme = appFontTextTheme(settings.fontFamily, textTheme);
+
     final cardRadius = settings.cardStyle == CardStyle.rounded ? 16.0 : 4.0;
     final fieldRadius = settings.cardStyle == CardStyle.rounded ? 12.0 : 4.0;
 
@@ -39,7 +41,7 @@ class AppTheme {
         onSurface: AppColors.textPrimary,
       ),
       scaffoldBackgroundColor: AppColors.background,
-      textTheme: appFontTextTheme(settings.fontFamily, textTheme),
+      textTheme: appTextTheme,
       appBarTheme: AppBarTheme(
         backgroundColor: AppColors.surface,
         foregroundColor: AppColors.textPrimary,
@@ -47,6 +49,8 @@ class AppTheme {
         shadowColor: AppColors.purple.withValues(alpha: 0.08),
         surfaceTintColor: Colors.transparent,
         centerTitle: true,
+        // اسم الصفحة يدل على المكان ولا ينافس محتواها (الافتراضي 22)
+        titleTextStyle: appTextTheme.titleLarge?.copyWith(fontSize: 16),
       ),
       cardTheme: CardThemeData(
         color: AppColors.cardBackground,

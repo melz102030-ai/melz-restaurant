@@ -83,7 +83,21 @@ class _PaymentReturnScreenState extends ConsumerState<PaymentReturnScreen> {
           child: Padding(
             padding: const EdgeInsets.all(28),
             child: _loading
-                ? CircularProgressIndicator(color: AppColors.purple)
+                ? Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      CircularProgressIndicator(strokeWidth: 3, color: AppColors.purple),
+                      const SizedBox(height: 20),
+                      Text(
+                        'نتحقق من دفعتك',
+                        style: TextStyle(
+                          color: AppColors.textPrimary,
+                          fontSize: 17,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  )
                 : Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
