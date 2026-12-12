@@ -903,3 +903,56 @@ test("PAY-005: بعد 24 ساعة تُغلق الجلسة المتروكة وا�
   assert.equal(store.s.orders.get("o_waiting").paymentOpen, true);
   assert.equal((await run(event(), store)).body.result, "paid");
 });
+
+// ─── سيناريوهات الأمان الإلزامية (سجل الاختبارات، القسم 3) ─────────────────
+
+test("S-O03: الإشعار والعودة والفحص الدوري معاً بأي ترتيب: طلب واحد مدفوع", async () => {
+  for (let seed = 0; seed < 40; seed++) {
+    const store = memoryStore({ checkouts: [checkout({ createdAt: minutesAgo(3) })] });
+    // كل قراءة وكتابة تتأخر بقدر مختلف، فيتغير ترتيب التداخل في كل جولة
+    let n = seed * 7919;
+    for (const key of Object.keys(store)) {
+      if (typeof store[key] !== "function") continue;
+      const original = store[key];
+      store[key] = async (...args) => {
+        n = (n * 1103515245 + 12345) % 2147483648;
+        for (let i = 0; i < n % 7; i++) await null;
+        return original(...args);
+      };
+    }
+    const moyasar = readMoyasar(found({ id: PAY }), { ok: true, body: { payments: [payment({ id: PAY })] } });
+    await Promise.all([
+      processWebhook(event({ data: payment({ id: PAY }) }), { env: refundEnv, store, now: NOW }),
+      verifiedReturn(store, moyasar),
+      sweep(store, moyasar),
+    ]);
+    const order = store.s.orders.get(CHK);
+    assert.equal(store.s.created, 1);
+    assert.equal(order.paymentStatus, "paid");
+    assert.equal(order.paymentId, PAY);
+    assert.equal(order.paymentOpen, false);
+    assert.equal(store.s.checkouts.get(CHK).duplicatePaymentId, undefined);
+  }
+});
+
+test("S-F04: من هجر صفحة الدفع لا ينشأ له طلب أبداً", async () => {
+  const store = memoryStore({ checkouts: [checkout()] });
+  for (const m of [2, 10, 31, 60 * 12, 60 * 25]) {
+    await sweep(store, readMoyasar(found()), refundEnv, new Date(NOW.getTime() + m * 60_000));
+  }
+  assert.equal(store.s.orders.size, 0);
+  assert.equal(store.s.checkouts.get(CHK).open, false);
+});
+
+test("S-S07: ما يُدفع له هو الطلب المحفوظ عند بدء الدفع، وأي مبلغ غيره يُرفض", async () => {
+  const store = memoryStore({ checkouts: [checkout()] });
+  // غيّر العميل سلته بعد بدء الدفع ودفع مبلغها الجديد بالجلسة القديمة
+  const cheaper = await processWebhook(event({ data: payment({ amount: 3000 }) }), { env, store, now: NOW });
+  assert.equal(cheaper.body.result, "mismatch");
+  assert.equal(store.s.orders.size, 0);
+
+  const same = memoryStore({ checkouts: [checkout()] });
+  await run(event(), same);
+  assert.equal(same.s.orders.get(CHK).total, 57.5);
+  assert.equal(same.s.orders.get(CHK).paidAmount, 57.5);
+});

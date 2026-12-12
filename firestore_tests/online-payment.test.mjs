@@ -63,7 +63,7 @@ const field = (doc, name) => {
 };
 
 before(async () => {
-  await seedMenu(["c_966500000101", "c_966500000102", "c_966500000103", "c_966500000104", "c_966500000105"]);
+  await seedMenu(["c_966500000101", "c_966500000102", "c_966500000103", "c_966500000104", "c_966500000105", "c_966500000106", "c_966500000107", "c_966500000108", "c_966500000109"]);
   await put("settings/restaurant", {
     isOpen: true, allowOrders: true, openTime: "", closeTime: "", minOrderAmount: 1,
     deliveryFee: 10, deliveryEnabled: false, useDeliveryZones: false, cashPaymentPolicy: "both",
@@ -120,6 +120,90 @@ test("عميل آخر لا يستطيع العودة بجلسة غيره", async
   const back = await call("/checkouts/return", { checkoutId, status: "paid" }, "c_966500000105");
   assert.equal(back.status, 404);
   assert.deepEqual(await ordersOf("c_966500000104"), []);
+});
+
+test("S-S01: مبلغ أو عملة أو سعر يرسله المتصفح مع جلسة الدفع يُتجاهل، والمبلغ من القائمة", async () => {
+  const res = await call("/checkouts", {
+    items: [{ itemId: "plain", quantity: 1, options: [], price: 0.01, unitPrice: 0.01, total: 0.01 }], combos: [],
+    orderType: "pickup", paymentMethod: "mada", expectedTotal: 8,
+    amountHalalas: 1, amount: 1, total: 0.01, currency: "USD", customerId: "c_966500000101",
+  }, "c_966500000106");
+  assert.equal(res.status, 200);
+  const { checkoutId, amountHalalas } = await res.json();
+  assert.equal(amountHalalas, 800);
+  const saved = await getDoc(`checkouts/${checkoutId}`);
+  assert.equal(Number(field(saved, "amountHalalas")), 800);
+  assert.equal(field(saved, "customerId"), "c_966500000106");
+});
+
+test("S-O03: إشعارات وعودة وطلبات نقدية في اللحظة نفسها: طلب واحد للجلسة، وأرقام غير مكررة", async () => {
+  const { checkoutId } = await (await checkoutFor("c_966500000107")).json();
+  const cash = (uid) => call("/orders", {
+    items: [{ itemId: "plain", quantity: 1, options: [] }], combos: [], orderType: "pickup",
+    paymentMethod: "cash", expectedTotal: 8,
+  }, uid);
+  const [, , , first, second] = await Promise.all([
+    webhook(checkoutId),
+    webhook(checkoutId, { id: `evt_again_${checkoutId}` }),
+    call("/checkouts/return", { checkoutId, status: "paid" }, "c_966500000107"),
+    cash("c_966500000106"),
+    cash("c_966500000108"),
+  ]);
+  assert.equal(first.status, 200);
+  assert.equal(second.status, 200);
+  // ما تعذّر من الإشعارات بسبب التزاحم تعيد ميسر إرساله
+  assert.equal((await webhook(checkoutId, { id: `evt_retry_${checkoutId}` })).status, 200);
+  assert.deepEqual(await ordersOf("c_966500000107"), [checkoutId]);
+  const ids = [checkoutId, ...(await ordersOf("c_966500000106")), ...(await ordersOf("c_966500000108"))];
+  const orders = await Promise.all(ids.map((id) => getDoc(`orders/${id}`)));
+  assert.equal(ids.length, 3);
+  assert.equal(new Set(orders.map((o) => field(o, "orderNumber"))).size, 3);
+  assert.equal(field(orders[0], "paymentStatus"), "paid");
+  assert.equal(field(orders[0], "paymentOpen"), false);
+});
+
+test("PAY-005: الفحص الدوري على قاعدة بيانات حقيقية يجد الجلسة المدفوعة ويؤكد الطلب المعلّق", async () => {
+  const age = async (path) => {
+    const at = new Date(Date.now() - 3 * 60_000).toISOString();
+    const res = await fetch(`${DOCS}/${path}?updateMask.fieldPaths=createdAt`, {
+      method: "PATCH",
+      headers: { ...OWNER, "Content-Type": "application/json" },
+      body: JSON.stringify({ fields: { createdAt: { timestampValue: at } } }),
+    });
+    assert.equal(res.status, 200);
+  };
+  const lost = (await (await checkoutFor("c_966500000109")).json()).checkoutId;
+  const waiting = (await (await checkoutFor("c_966500000109")).json()).checkoutId;
+  await call("/checkouts/return", { checkoutId: waiting, status: "paid" }, "c_966500000109");
+  assert.equal(field(await getDoc(`orders/${waiting}`), "paymentOpen"), true);
+  await Promise.all([age(`checkouts/${lost}`), age(`orders/${waiting}`)]);
+
+  // ميسر وهمية: أي اتصال بها يُرد من هنا، ولا يخرج شيء من الجهاز
+  const paidFor = (id) => ({
+    id: `pay_${id}`, status: "paid", amount: 800, currency: "SAR", created_at: new Date().toISOString(),
+    source: { type: "creditcard", company: "mada" }, metadata: { checkout_id: id, project: PROJECT },
+  });
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const url = new URL(typeof input === "string" ? input : input.url);
+    if (url.hostname !== "api.moyasar.com") return realFetch(input, init);
+    const id = url.searchParams.get("metadata[checkout_id]");
+    return Response.json({ payments: id ? [paidFor(id)] : [paidFor(lost)], meta: { next_page: null } });
+  };
+  try {
+    const jobs = [];
+    await worker.scheduled({}, { ...env, MOYASAR_SECRET_KEY: ["sk", "test", "emulator"].join("_") }, { waitUntil: (p) => jobs.push(p) });
+    await Promise.all(jobs);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  for (const id of [lost, waiting]) {
+    const order = await getDoc(`orders/${id}`);
+    assert.equal(field(order, "paymentStatus"), "paid", id);
+    assert.equal(field(order, "paymentOpen"), false);
+    assert.equal(field(order, "paymentConfirmedBy"), "recheck");
+    assert.equal(field(await getDoc(`checkouts/${id}`), "open"), false);
+  }
 });
 
 test("مفتاح الإيقاف مطفأ: لا جلسة دفع، والطلب النقدي يعمل", async () => {
