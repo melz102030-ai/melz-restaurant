@@ -20,7 +20,7 @@ const MAX_SENDS = 5;
 // بعدها لا تُتابع الحالة، فلا تُقرأ بلا نهاية
 const FOLLOW_FOR_MS = 14 * DAY;
 
-export const ALERTS = ["unconfirmed", "mismatch", "refund", "support", "balance", "reconciliation"];
+export const ALERTS = ["unconfirmed", "mismatch", "refund", "support", "balance", "reconciliation", "reads"];
 
 const reply = (status, body) => ({ status, body });
 const money = (v) => `${Number(v ?? 0).toFixed(2)} ر.س`;
@@ -53,6 +53,21 @@ export function balanceStep(alerted, value) {
 // كلما اقترب الرصيد من النفاد زاد تكرار السؤال
 // أقل من الدقائق الكاملة بقليل: الجدولة تسبق موعدها أو تتأخر ثوانيَ
 const balanceEvery = (value) => -20_000 + (value === null || value === undefined || value > 40 ? 30 : value > 20 ? 10 : 2) * MINUTE;
+
+// ─── قراءات قاعدة البيانات ──────────────────────────────────────────────────
+// الحد المجاني اليومي في Firestore، ويتجدد عند منتصف الليل بتوقيت المحيط الهادئ
+export const READS_LIMIT = 50_000;
+const READ_STEPS = [90, 75, 50];
+const count = (n) => Math.round(n).toLocaleString("en-US");
+const readsLine = (value) => `قراءات قاعدة البيانات اليوم: ${count(value)} من ${count(READS_LIMIT)} (${Math.round((value / READS_LIMIT) * 100)}%)`;
+
+export function quotaDayStart(now) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Los_Angeles", hourCycle: "h23", hour: "numeric", minute: "numeric", second: "numeric",
+  }).formatToParts(now);
+  const part = (type) => Number(parts.find((p) => p.type === type).value);
+  return new Date(now.getTime() - ((part("hour") * 60 + part("minute")) * 60 + part("second")) * 1000 - now.getUTCMilliseconds());
+}
 
 // ─── التنبيهات ──────────────────────────────────────────────────────────────
 
@@ -264,6 +279,17 @@ export async function runAlerts(ctx) {
     }
   }
 
+  // تنبيه واحد لكل حد في اليوم
+  if (ctx.slow && on("reads")) {
+    const value = await ctx.reads();
+    if (value !== null) {
+      const day = quotaDayStart(now).toISOString().slice(0, 10);
+      const before = config.reads?.day === day ? config.reads.alerted ?? 0 : 0;
+      const level = READ_STEPS.find((p) => value >= (READS_LIMIT * p) / 100) ?? 0;
+      if (level > before && (await deliver(readsLine(value)))) await store.saveTelegram({ reads: { day, alerted: level } });
+    }
+  }
+
   if (failure !== (config.lastError ?? null) && (failure || sent > 0)) await store.saveTelegram({ lastError: failure });
   return sent;
 }
@@ -424,6 +450,11 @@ const balanceText = async (ctx) => {
   return value === null ? "تعذّرت قراءة رصيد الرسائل" : `رصيد رسائل التحقق: ${value} نقطة`;
 };
 
+const readsText = async (ctx) => {
+  const value = await ctx.reads();
+  return value === null ? "تعذّرت قراءة العدد. تأكد من صلاحية حساب الخادم في Google" : readsLine(value);
+};
+
 // words: ما يكتبه السائل بعد توحيد الحروف (plain)
 const TOPICS = [
   { id: "sales", label: "مبيعات اليوم", words: /مبيع|بعنا|دخل|ايراد/, run: sales },
@@ -434,6 +465,7 @@ const TOPICS = [
   { id: "refunds", label: "مبالغ للاسترجاع", words: /استرجاع|استرداد|ترجيع/, run: refunds },
   { id: "recon", label: "المطابقة", words: /مطابق|فروق/, run: reconciliation },
   { id: "balance", label: "رصيد الرسائل", words: /رصيد|نقاط|رسايل|رسائل/, run: balanceText },
+  { id: "reads", label: "قراءات قاعدة البيانات", words: /قراءات|قاعده البيانات/, run: readsText },
   { id: "support", label: "الدعم", words: /دعم|تذاكر|شكاو/, run: support },
   { id: "status", label: "حالة المطعم", words: /مفتوح|مغلق|حاله المطعم/, run: restaurant },
   { id: "orders", label: "الطلبات الجارية", words: /طلبات|جاريه/, run: currentOrders },

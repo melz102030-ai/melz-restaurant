@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   answer, balanceStep, businessDayStart, handleUpdate, processTelegramSettings, refundDue, runAlerts, salesText,
-  validWebhook, webhookSecret,
+  quotaDayStart, validWebhook, webhookSecret,
 } from "./telegram.js";
 import worker from "./worker.js";
 
@@ -37,6 +37,7 @@ function setup({ orders = [], tickets = [], checkouts = [], recon = [], config =
       }
       return { ok: true, result: true };
     },
+    reads: async () => { s.readsCalls = (s.readsCalls ?? 0) + 1; return s.reads ?? null; },
     balance: async () => { s.balanceCalls++; return s.balance; },
     // لا دوال لتعديل الطلبات هنا: أي محاولة تُفشل الاختبار
     store: {
@@ -231,6 +232,39 @@ test("حالة قديمة وطلب أُلغي بساعة جهاز خاطئة: ت
   t.ctx.slow = true;
   await runAlerts(t.ctx);
   assert.equal(t.s.sent.length, 2);
+});
+
+test("القراءات: تنبيه عند 50% و75% و90% مرة لكل حد في اليوم، ويبدأ من جديد بعد التجدد", async () => {
+  const t = setup();
+  const at = async (value, minutes = 0) => {
+    t.s.reads = value;
+    t.ctx.now = new Date(NOW.getTime() + minutes * 60_000);
+    const before = t.s.sent.length;
+    await runAlerts(t.ctx);
+    return t.texts().slice(before).join();
+  };
+  assert.equal(await at(24_999), "");
+  assert.match(await at(25_100), /25,100 من 50,000 \(50%\)/);
+  assert.equal(await at(30_000), "");
+  assert.match(await at(46_000), /92%/);
+  assert.equal(await at(49_000), "");
+  // اليوم التالي بعد التجدد
+  assert.equal(await at(100, 24 * 60), "");
+  assert.match(await at(26_000, 24 * 60 + 10), /52%/);
+  // تعذّر القراءة لا يرسل شيئاً، والسؤال عنها يقول ذلك صراحة
+  assert.equal(await at(null), "");
+  assert.match(await answer(t.ctx, "قراءات قاعدة البيانات"), /تعذّرت/);
+
+  const off = setup({ config: { alerts: { reads: false } } });
+  off.s.reads = 49_000;
+  await runAlerts(off.ctx);
+  assert.equal(off.s.sent.length, 0);
+});
+
+test("يوم الحد يبدأ منتصف الليل بتوقيت المحيط الهادئ، صيفاً وشتاءً", () => {
+  assert.equal(quotaDayStart(new Date("2026-12-12T12:01:05.250Z")).toISOString(), "2026-12-12T08:00:00.000Z");
+  assert.equal(quotaDayStart(new Date("2026-12-12T07:59:00Z")).toISOString(), "2026-12-11T08:00:00.000Z");
+  assert.equal(quotaDayStart(new Date("2026-07-12T12:00:00Z")).toISOString(), "2026-07-12T07:00:00.000Z");
 });
 
 test("زر «فتح الاسترجاع» في تنبيه الاسترجاع وتذكيره، وبلا عنوان للإدارة لا زر", async () => {

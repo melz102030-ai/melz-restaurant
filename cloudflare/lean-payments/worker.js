@@ -17,7 +17,7 @@ import {
   toHalalas,
 } from "./payments.js";
 import { nightlyReconciliation, processReconciliation } from "./reconcile.js";
-import { handleUpdate, processTelegramSettings, runAlerts, validWebhook } from "./telegram.js";
+import { handleUpdate, processTelegramSettings, quotaDayStart, runAlerts, validWebhook } from "./telegram.js";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -643,11 +643,44 @@ async function authenticaBalance(env) {
   }
 }
 
+// قراءات Firestore منذ تجدد الحد اليومي. من خدمة المراقبة في Google، فلا تُحسب من الحد
+// نفسه. يحتاج حساب الخادم دور Monitoring Viewer. null: تعذّرت القراءة
+async function firestoreReadsToday(env, now = new Date()) {
+  if (env.FIRESTORE_EMULATOR_ORIGIN) return null;
+  try {
+    const minutes = Math.floor((now.getTime() - quotaDayStart(now).getTime()) / 60_000);
+    if (minutes < 1) return 0;
+    const token = await getFirestoreAdminToken(env, "https://www.googleapis.com/auth/monitoring.read");
+    const params = new URLSearchParams({
+      filter: 'metric.type="firestore.googleapis.com/document/read_ops_count"',
+      "interval.startTime": new Date(now.getTime() - minutes * 60_000).toISOString(),
+      "interval.endTime": now.toISOString(),
+      "aggregation.alignmentPeriod": `${minutes * 60}s`,
+      "aggregation.perSeriesAligner": "ALIGN_SUM",
+      "aggregation.crossSeriesReducer": "REDUCE_SUM",
+    });
+    const res = await fetch(`https://monitoring.googleapis.com/v3/projects/${env.FIREBASE_PROJECT_ID}/timeSeries?${params}`, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) {
+      console.error("firestore-reads-failed", res.status);
+      return null;
+    }
+    const points = ((await res.json()).timeSeries ?? []).flatMap((s) => s.points ?? []);
+    return points.reduce((sum, p) => sum + Number(p.value?.int64Value ?? p.value?.doubleValue ?? 0), 0);
+  } catch (e) {
+    console.error("firestore-reads-failed", String(e).slice(0, 120));
+    return null;
+  }
+}
+
 const telegramContext = (env) => ({
   env,
   store: firestoreStore(env, getFirestoreAdminToken(env)),
   telegram: telegramClient(env),
   balance: () => authenticaBalance(env),
+  reads: () => firestoreReadsToday(env),
   now: new Date(),
 });
 

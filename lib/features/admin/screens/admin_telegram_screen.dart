@@ -20,6 +20,7 @@ const _alertLabels = {
   'support': 'طلب دعم جديد',
   'balance': 'قرب انتهاء رصيد الرسائل',
   'reconciliation': 'فروقات المطابقة اليومية',
+  'reads': 'اقتراب حد قراءات قاعدة البيانات',
 };
 
 class _AdminTelegramScreenState extends State<AdminTelegramScreen> {
