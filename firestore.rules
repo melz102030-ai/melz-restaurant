@@ -229,7 +229,7 @@ service cloud.firestore {
       function _paymentFieldsOk() {
         let changed = request.resource.data.diff(resource.data).affectedKeys();
         return !changed.hasAny(['paymentStatus', 'paymentReceiptUrl', 'leanPaymentIntentId',
-            'paymentId', 'paidAt', 'paidAmount', 'paymentConfirmedBy', 'paymentIssue', 'checkoutId', 'refundedAt', 'refundedAmount']) ||
+            'paymentId', 'paidAt', 'paidAmount', 'paymentConfirmedBy', 'paymentIssue', 'paymentOpen', 'paymentCheck', 'checkoutId', 'refundedAt', 'refundedAmount']) ||
           (hasPerm('orders') && resource.data.paymentMethod == 'manualBankTransfer' &&
             changed.hasOnly(['paymentStatus', 'updatedAt']) &&
             request.resource.data.paymentStatus in ['pending', 'paid', 'refunded']);

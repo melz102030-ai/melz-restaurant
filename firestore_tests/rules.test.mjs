@@ -266,7 +266,7 @@ test("الدفع الإلكتروني (مدى، Apple Pay): لا تسليم قب
     await assertSucceeds(updateDoc(doc(staff("kitchen1"), "orders/o1"), { status: "preparing", updatedAt: new Date() }));
 
     // حقول الدفع للخادم وحده، حتى للمدير
-    for (const field of ["paymentStatus", "paymentId", "paidAt", "paidAmount", "paymentConfirmedBy", "paymentIssue", "checkoutId", "refundedAt", "refundedAmount"]) {
+    for (const field of ["paymentStatus", "paymentId", "paidAt", "paidAmount", "paymentConfirmedBy", "paymentIssue", "paymentOpen", "paymentCheck", "checkoutId", "refundedAt", "refundedAmount"]) {
       await assertFails(updateDoc(doc(staff("admin1"), "orders/o1"), { [field]: "x" }));
       await assertFails(updateDoc(doc(staff("ordersAdmin"), "orders/o1"), { [field]: "x" }));
     }

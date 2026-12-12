@@ -137,11 +137,12 @@ class OrderService {
 
   // الطلبات المدفوعة إلكترونياً التي بقي للعميل منها مبلغ (ملغاة أو نقصت أصنافها).
   // فلترة واحدة في Firestore (paymentStatus) والباقي في Dart لتجنب Composite Index
-  // الدفع الإلكتروني بانتظار التأكيد (D-023). التحويل البنكي معلّق أيضاً فيُستبعد هنا
+  // الدفع الإلكتروني بانتظار التأكيد (D-023). paymentOpen يضعه الخادم على الطلب
+  // الإلكتروني المعلّق وحده، فلا تُقرأ الطلبات النقدية (PAY-005)
   static Stream<List<OrderModel>> streamAwaitingOnlinePayment() {
     return _db
         .collection(_colOrders)
-        .where('paymentStatus', isEqualTo: PaymentStatus.pending.name)
+        .where('paymentOpen', isEqualTo: true)
         .snapshots()
         .map((snap) {
           final orders = snap.docs

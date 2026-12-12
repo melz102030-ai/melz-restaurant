@@ -159,6 +159,7 @@ async function applyPaid(payment, paymentId, checkout, { store, now, by = "webho
   if (mismatch) {
     await store.updateCheckout(checkout.id, {
       state: checkout.state === "ordered" ? "ordered" : "mismatch",
+      open: false,
       mismatch,
       mismatchPaymentId: paymentId,
       updatedAt: now,
@@ -185,10 +186,10 @@ async function applyPaid(payment, paymentId, checkout, { store, now, by = "webho
       return "duplicate-payment";
     }
     if (order.paymentStatus === "pending") {
-      await store.patchOrder(checkout.id, { ...paid, paymentIssue: null, paymentCheck: null, updatedAt: now });
+      await store.patchOrder(checkout.id, { ...paid, paymentOpen: false, paymentIssue: null, paymentCheck: null, updatedAt: now });
     }
   }
-  await store.updateCheckout(checkout.id, { state: "ordered", paymentId, updatedAt: now });
+  await store.updateCheckout(checkout.id, { state: "ordered", open: false, paymentId, updatedAt: now });
   return "paid";
 }
 
@@ -291,20 +292,39 @@ export const RECHECK_AFTER_MS = 60 * 1000;
 export const PAYMENT_ALERT_MS = 5 * 60 * 1000;
 const SLOW_RECHECK_AFTER_MS = 30 * 60 * 1000;
 const STOP_RECHECK_AFTER_MS = 24 * 60 * 60 * 1000;
+// حدود للدورة الواحدة (PAY-005): اتصالات الخادم محدودة العدد. ما زاد ينتظر الدورة التالية
+export const MAX_ORDERS_PER_SWEEP = 6;
+const MAX_FOUND_PER_SWEEP = 2;
+const RECENT_PAGES = 2;
+const DAY_PAGES = 8;
+
+const ageOf = (doc, now) => now.getTime() - new Date(doc.createdAt).getTime();
 
 export async function processPendingPayments({ env, store, moyasar, now = new Date() }) {
   if (!onlinePaymentsMode(env)) return [];
   const results = [];
-  for (const order of await store.listPendingOrders()) {
-    if (order.paymentStatus !== "pending" || !isOnlineMethod(order.paymentMethod)) continue;
-    const age = now.getTime() - new Date(order.createdAt).getTime();
-    if (!(age >= RECHECK_AFTER_MS) || age > STOP_RECHECK_AFTER_MS) continue;
-    if (age > SLOW_RECHECK_AFTER_MS && now.getUTCMinutes() % 10 !== 0) continue;
+  const slowTick = now.getUTCMinutes() % 10 === 0;
+  const ctx = { env, store, moyasar, now, by: "recheck" };
 
+  // paymentOpen على الطلبات الإلكترونية المعلّقة وحدها، فلا يُقرأ نقد ولا طلب انتهى أمره
+  const pending = (await store.listPendingOrders())
+    .filter((o) => o.paymentStatus === "pending" && isOnlineMethod(o.paymentMethod))
+    .map((order) => ({ order, age: ageOf(order, now) }));
+  // ملغى لم يُدفع ومضى يومه: لا يُقرأ بعد الآن. غير الملغى يبقى ظاهراً للإدارة حتى تتصرف
+  for (const { order } of pending.filter(({ order, age }) => order.status === "cancelled" && age > STOP_RECHECK_AFTER_MS).slice(0, MAX_FOUND_PER_SWEEP)) {
+    await store.patchOrder(order.id, { paymentOpen: false, updatedAt: now });
+  }
+  const due = pending
+    .filter(({ age }) => age >= RECHECK_AFTER_MS && age <= STOP_RECHECK_AFTER_MS && (age <= SLOW_RECHECK_AFTER_MS || slowTick))
+    .sort((x, y) => x.age - y.age);
+  // الأحدث أولاً لأن عميله ينتظر. ولو زاد العدد يدور الدور على الباقي فلا يُنسى طلب
+  const fresh = due.slice(0, MAX_ORDERS_PER_SWEEP / 2);
+  const rest = due.slice(fresh.length);
+  const turn = rest.length ? (Math.floor(now.getTime() / 60_000) * (MAX_ORDERS_PER_SWEEP - fresh.length)) % rest.length : 0;
+  const others = [...rest.slice(turn), ...rest.slice(0, turn)].slice(0, MAX_ORDERS_PER_SWEEP - fresh.length);
+  for (const { order } of [...fresh, ...others]) {
     const checkout = await store.getCheckout(order.checkoutId ?? order.id);
-    const check = checkout
-      ? await confirmFromMoyasar(null, checkout, { env, store, moyasar, now, by: "recheck" })
-      : { result: "unknown", reason: "no-checkout" };
+    const check = checkout ? await confirmFromMoyasar(null, checkout, ctx) : { result: "unknown", reason: "no-checkout" };
     if (check.result === "paid" || check.result === "duplicate-payment") {
       results.push([order.id, check.result]);
       continue;
@@ -314,19 +334,56 @@ export async function processPendingPayments({ env, store, moyasar, now = new Da
     results.push([order.id, reason]);
   }
 
-  // دفع ثم أغلق المتصفح قبل العودة، ولم يصل إشعاره: لا طلب ولا رقم دفعة. يُبحث في ميسر برقم
-  // الجلسة المرفق بالدفعة، والمدفوعة المطابقة تُنشئ الطلب مدفوعاً كما يفعل الإشعار
-  if (!moyasar || !secretKeyOk(env)) return results;
-  for (const checkout of await store.listOpenCheckouts()) {
+  if (moyasar && secretKeyOk(env)) results.push(...(await findLostPayments(ctx, slowTick)));
+  return results;
+}
+
+// دفع ثم أغلق المتصفح قبل العودة، ولم يصل إشعاره: لا طلب ولا رقم دفعة. تُقرأ قائمة دفعات
+// ميسر (الأحدث أولاً) مرة واحدة لكل الجلسات المفتوحة معاً، والمدفوعة المطابقة تُنشئ الطلب
+// مدفوعاً كما يفعل الإشعار. كل دقيقة لجلسات آخر نصف ساعة، وكل 10 دقائق لآخر 24 ساعة
+async function findLostPayments(ctx, slowTick) {
+  const { store, moyasar, now } = ctx;
+  const listed = slowTick
+    ? await store.listOpenCheckouts()
+    : await store.listRecentCheckouts(new Date(now.getTime() - SLOW_RECHECK_AFTER_MS));
+  const open = new Map();
+  let oldest = Infinity;
+  let closed = 0;
+  for (const checkout of listed) {
     if (!["initiated", "failed"].includes(checkout.state)) continue;
-    const age = now.getTime() - new Date(checkout.createdAt).getTime();
-    if (!(age >= RECHECK_AFTER_MS) || age > STOP_RECHECK_AFTER_MS) continue;
-    if (age > SLOW_RECHECK_AFTER_MS && now.getUTCMinutes() % 10 !== 0) continue;
-    if (await store.getOrder(checkout.id)) continue;
-    const check = await findPaidByCheckout(checkout, { env, store, moyasar, now, by: "recheck" });
-    if (check.result === "paid" || check.result === "mismatch" || check.result === "duplicate-payment") {
-      results.push([checkout.id, `found-${check.result}`]);
+    const age = ageOf(checkout, now);
+    if (age > STOP_RECHECK_AFTER_MS) {
+      // جلسة متروكة انتهى وقتها: لا تُقرأ بعد اليوم. إشعار ميسر المتأخر يبقى مقبولاً لها
+      if (checkout.open !== false && closed < MAX_FOUND_PER_SWEEP) {
+        closed++;
+        await store.updateCheckout(checkout.id, { open: false, updatedAt: now });
+      }
+    } else if (age >= RECHECK_AFTER_MS) {
+      open.set(checkout.id, checkout);
+      oldest = Math.min(oldest, new Date(checkout.createdAt).getTime());
     }
+  }
+
+  const results = [];
+  let page = 1;
+  for (let i = 0; open.size > 0 && i < (slowTick ? DAY_PAGES : RECENT_PAGES); i++) {
+    const res = await moyasar.listPayments(page);
+    const payments = res.ok && Array.isArray(res.body?.payments) ? res.body.payments : null;
+    if (!payments) break;
+    for (const p of payments) {
+      const checkout = open.get(p?.metadata?.checkout_id);
+      if (!checkout || p.status !== "paid" || typeof p.id !== "string") continue;
+      open.delete(checkout.id);
+      // طلبه موجود ومعلّق: يتابعه الفحص أعلاه
+      if (await store.getOrder(checkout.id)) continue;
+      const result = await applyPaid(p, p.id, checkout, ctx);
+      results.push([checkout.id, `found-${result}`]);
+      if (results.length >= MAX_FOUND_PER_SWEEP) return results;
+    }
+    const last = Date.parse(payments.at(-1)?.created_at);
+    page = res.body.meta?.next_page;
+    // لا دفعة لجلسة قبل إنشائها
+    if (!page || last < oldest) break;
   }
   return results;
 }
@@ -340,6 +397,8 @@ export function onlinePaymentFields(checkout, pay) {
     paidAmount: pay.paidAmount ?? null,
     paymentConfirmedBy: pay.paymentConfirmedBy ?? null,
     paymentIssue: null,
+    // ما دام الدفع معلّقاً يتابعه الفحص الدوري وتنبيه الإدارة بهذا الحقل (PAY-005)
+    paymentOpen: pay.paymentStatus === "pending",
     checkoutId: checkout.id,
   };
 }

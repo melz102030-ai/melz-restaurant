@@ -5,6 +5,8 @@ import assert from "node:assert/strict";
 import {
   onlinePaymentsMode,
   paymentMismatch,
+  MAX_ORDERS_PER_SWEEP,
+  onlinePaymentFields,
   processPendingPayments,
   processRefund,
   processReturn,
@@ -40,12 +42,14 @@ function memoryStore({ checkouts = [], orders = [] } = {}) {
       assert.ok(s.orders.has(id), "تعديل طلب غير موجود");
       s.orders.set(id, { ...s.orders.get(id), ...f });
     },
-    listPendingOrders: async () => [...s.orders.values()].filter((o) => o.paymentStatus === "pending"),
-    listOpenCheckouts: async () => [...s.checkouts.values()].filter((c) => ["initiated", "failed"].includes(c.state)),
+    // كما يستعلم الخادم: بالعلامة وحدها، وبسقف 300
+    listPendingOrders: async () => [...s.orders.values()].filter((o) => o.paymentOpen === true).slice(0, 300),
+    listOpenCheckouts: async () => [...s.checkouts.values()].filter((c) => c.open === true).slice(0, 300),
+    listRecentCheckouts: async (since) => [...s.checkouts.values()].filter((c) => new Date(c.createdAt) >= since).slice(0, 300),
     createOrder: async (checkout, pay) => {
       if (s.orders.has(checkout.id)) return false;
       s.created++;
-      s.orders.set(checkout.id, { id: checkout.id, ...checkout.order, ...pay, paymentId: pay.paymentId ?? null });
+      s.orders.set(checkout.id, { id: checkout.id, ...checkout.order, ...onlinePaymentFields(checkout, pay) });
       return true;
     },
   };
@@ -59,6 +63,7 @@ const checkout = (over = {}) => ({
   total: 57.5,
   order: { paymentMethod: "mada", total: 57.5, customerId: "uid-1" },
   state: "initiated",
+  open: true,
   createdAt: new Date(NOW.getTime() - 60_000).toISOString(),
   ...over,
 });
@@ -602,7 +607,11 @@ test("العكس (D-022): لا يُجرَّب في الجزئي، ولا بعد 
 
 // ميسر وهمية للقراءة فقط: ترد بالدفعة كما تُعطى، وتعدّ الطلبات
 function readMoyasar(resp, list = { ok: true, body: { payments: [] } }) {
-  const m = { calls: 0, searches: 0 };
+  const m = { calls: 0, searches: 0, lists: 0 };
+  m.listPayments = async (page) => {
+    m.lists += 1;
+    return typeof list === "function" ? list(page) : list;
+  };
   m.findPayments = async () => {
     m.searches += 1;
     return list;
@@ -683,7 +692,7 @@ test("الطبقة الأولى: رقم دفعة جلسة أخرى، أو ميس
 // ─── الفحص الدوري (D-023، الطبقة الثالثة) ───────────────────────────────────
 
 const pendingOrder = (over = {}) => ({
-  id: CHK, checkoutId: CHK, paymentMethod: "mada", paymentStatus: "pending", total: 57.5,
+  id: CHK, checkoutId: CHK, paymentMethod: "mada", paymentStatus: "pending", paymentOpen: true, total: 57.5,
   createdAt: new Date(NOW.getTime() - 2 * 60_000), ...over,
 });
 const sweep = (store, moyasar, e = refundEnv, now = NOW) => processPendingPayments({ env: e, store, moyasar, now });
@@ -772,7 +781,9 @@ test("الفحص الدوري: دفع وأغلق المتصفح ولم يصل ا
   assert.equal(order.paymentConfirmedBy, "recheck");
   // الجلسة صارت ordered فلا يُبحث عنها ثانية
   await sweep(store, moyasar);
-  assert.equal(moyasar.searches, 1);
+  assert.equal(moyasar.lists, 1);
+  assert.equal(store.s.checkouts.get(CHK).open, false);
+  assert.equal(order.paymentOpen, false);
   assert.equal(store.s.created, 1);
 });
 
@@ -790,10 +801,105 @@ test("الفحص الدوري للجلسات: لا طلب من دفعة غير �
   const fresh = memoryStore({ checkouts: [checkout({ createdAt: new Date(NOW.getTime() - 10_000).toISOString() })] });
   const m1 = readMoyasar(found());
   await sweep(fresh, m1);
-  assert.equal(m1.searches, 0);
+  assert.equal(m1.lists, 0);
 
   const noKey = memoryStore({ checkouts: [checkout({ createdAt: old })] });
   const m2 = readMoyasar(found());
   await sweep(noKey, m2, env);
-  assert.equal(m2.searches, 0);
+  assert.equal(m2.lists, 0);
+});
+
+// ─── PAY-005: الفحص الدوري لا يقرأ إلا ما يتابعه ────────────────────────────
+
+const minutesAgo = (m, from = NOW) => new Date(from.getTime() - m * 60_000);
+const PAST_HOUR = new Date("2026-12-08T12:01:00Z"); // دقيقة ليست دورة الـ10 دقائق
+
+test("PAY-005: مئات الطلبات النقدية المعلّقة لا تحجب طلباً إلكترونياً", async () => {
+  const cash = Array.from({ length: 400 }, (_, i) =>
+    pendingOrder({ id: `cash_${i}`, paymentMethod: "cashOnDelivery", paymentOpen: undefined, createdAt: minutesAgo(5) }));
+  const store = memoryStore({ checkouts: [checkout({ returnPaymentId: PAY })], orders: [...cash, pendingOrder()] });
+  assert.equal((await store.listPendingOrders()).length, 1);
+  assert.deepEqual(await sweep(store, readMoyasar(found({ id: PAY }))), [[CHK, "paid"]]);
+});
+
+test("PAY-005: العلامة تُفتح للطلب المعلّق وحده، وتُغلق بالتأكيد", async () => {
+  const store = memoryStore({ checkouts: [checkout()] });
+  await processReturn({ uid: "uid-1", checkoutId: CHK, status: "paid" }, { env, store, now: NOW });
+  assert.equal(store.s.orders.get(CHK).paymentStatus, "pending");
+  assert.equal(store.s.orders.get(CHK).paymentOpen, true);
+  await run(event(), store);
+  assert.equal(store.s.orders.get(CHK).paymentStatus, "paid");
+  assert.equal(store.s.orders.get(CHK).paymentOpen, false);
+  assert.equal(store.s.checkouts.get(CHK).open, false);
+
+  const direct = memoryStore({ checkouts: [checkout()] });
+  await run(event(), direct);
+  assert.equal(direct.s.orders.get(CHK).paymentOpen, false);
+});
+
+test("PAY-005: عدد الاتصالات بميسر محدود في الدورة، والدور يصل لكل الطلبات", async () => {
+  const ids = Array.from({ length: 25 }, (_, i) => `chk_many_00000000${String(i).padStart(2, "0")}`);
+  const store = memoryStore({
+    checkouts: ids.map((id) => checkout({ id, state: "ordered", open: false, returnPaymentId: PAY })),
+    orders: ids.map((id, i) => pendingOrder({ id, checkoutId: id, createdAt: minutesAgo(2 + i * 0.5) })),
+  });
+  const seen = new Set();
+  const getCheckout = store.getCheckout;
+  store.getCheckout = async (id) => { seen.add(id); return getCheckout(id); };
+  for (let t = 0; t < 12; t++) {
+    const m = readMoyasar({ ok: false, definitive: false, error: "timeout" });
+    await sweep(store, m, refundEnv, new Date(NOW.getTime() + t * 60_000));
+    assert.ok(m.calls + m.searches + m.lists <= MAX_ORDERS_PER_SWEEP, "تجاوز سقف الدورة");
+  }
+  assert.equal(seen.size, ids.length);
+});
+
+test("PAY-005: جلسات كثيرة تُفحص بقراءة واحدة لقائمة الدفعات", async () => {
+  const many = Array.from({ length: 80 }, (_, i) => checkout({ id: `chk_open_00000000${String(i).padStart(2, "0")}`, createdAt: minutesAgo(5) }));
+  const store = memoryStore({ checkouts: [...many, checkout({ createdAt: minutesAgo(5) })] });
+  const m = readMoyasar(found(), { ok: true, body: { payments: [payment({ id: PAY, created_at: minutesAgo(4).toISOString() })], meta: { next_page: null } } });
+  assert.deepEqual(await sweep(store, m, refundEnv, PAST_HOUR), [[CHK, "found-paid"]]);
+  assert.equal(m.lists, 1);
+  assert.equal(m.searches, 0);
+});
+
+test("PAY-005: الصفحات تُقرأ حتى ما قبل أقدم جلسة ثم يتوقف، وتعذّر القراءة لا يغيّر شيئاً", async () => {
+  const pages = {
+    1: { payments: [payment({ id: "pay_other_1", metadata: {}, created_at: minutesAgo(2).toISOString() })], meta: { next_page: 2 } },
+    2: { payments: [payment({ id: PAY, created_at: minutesAgo(9).toISOString() })], meta: { next_page: 3 } },
+  };
+  const store = memoryStore({ checkouts: [checkout({ createdAt: minutesAgo(10) })] });
+  const m = readMoyasar(found(), (page) => ({ ok: true, body: pages[page] }));
+  assert.deepEqual(await sweep(store, m, refundEnv, PAST_HOUR), [[CHK, "found-paid"]]);
+  assert.equal(m.lists, 2);
+
+  const old = memoryStore({ checkouts: [checkout({ createdAt: minutesAgo(3) })] });
+  const m2 = readMoyasar(found(), () => ({ ok: true, body: { payments: [payment({ metadata: {}, created_at: minutesAgo(60).toISOString() })], meta: { next_page: 2 } } }));
+  await sweep(old, m2, refundEnv, PAST_HOUR);
+  assert.equal(m2.lists, 1);
+
+  const down = memoryStore({ checkouts: [checkout({ createdAt: minutesAgo(3) })] });
+  const m3 = readMoyasar(found(), { ok: false, definitive: false, error: "timeout" });
+  assert.deepEqual(await sweep(down, m3, refundEnv, PAST_HOUR), []);
+  assert.equal(m3.lists, 1);
+  assert.equal(down.s.checkouts.get(CHK).open, true);
+});
+
+test("PAY-005: بعد 24 ساعة تُغلق الجلسة المتروكة والطلب الملغى، ويبقى غير الملغى ظاهراً، والإشعار المتأخر مقبول", async () => {
+  const day = 25 * 60;
+  const store = memoryStore({
+    checkouts: [checkout({ createdAt: minutesAgo(day) })],
+    orders: [
+      pendingOrder({ id: "o_cancelled", status: "cancelled", createdAt: minutesAgo(day) }),
+      pendingOrder({ id: "o_waiting", status: "pending", createdAt: minutesAgo(day) }),
+    ],
+  });
+  const m = readMoyasar(found());
+  await sweep(store, m);
+  assert.equal(m.calls + m.searches + m.lists, 0);
+  assert.equal(store.s.checkouts.get(CHK).open, false);
+  assert.equal(store.s.checkouts.get(CHK).state, "initiated");
+  assert.equal(store.s.orders.get("o_cancelled").paymentOpen, false);
+  assert.equal(store.s.orders.get("o_waiting").paymentOpen, true);
+  assert.equal((await run(event(), store)).body.result, "paid");
 });

@@ -496,6 +496,20 @@ function firestoreStore(env, tokenPromise) {
     if (!res.ok) throw new Error(`firestore-patch-failed ${path}: ${await res.text()}`);
   };
 
+  const isTrue = (field) => ({
+    fieldFilter: { field: { fieldPath: field }, op: "EQUAL", value: { booleanValue: true } },
+  });
+  const queryDocs = async (collectionId, where, limit) => {
+    const res = await fsFetch(env, await token(), ":runQuery", {
+      method: "POST",
+      body: JSON.stringify({ structuredQuery: { from: [{ collectionId }], where, ...(limit && { limit }) } }),
+    });
+    if (!res.ok) throw new Error(`${collectionId}-query-failed: ${res.status}`);
+    return (await res.json())
+      .filter((r) => r.document)
+      .map((r) => ({ id: r.document.name.split("/").pop(), ...docFields(r.document.fields) }));
+  };
+
   return {
     getEvent: (id) => getDoc(`/payment_events/${id}`),
     saveEvent: (id, fields) => createDoc(`payment_events/${id}`, fields),
@@ -530,69 +544,23 @@ function firestoreStore(env, tokenPromise) {
       if (!res.ok) throw new Error(`reconciliation-save-failed: ${res.status}`);
     },
     getOrders: async (ids) => [...(await batchGetDocs(env, await token(), "orders", ids)).values()],
-    listOrdersCreated: async (start, end) => {
+    listOrdersCreated: (start, end) => {
       const at = (op, date) => ({
         fieldFilter: { field: { fieldPath: "createdAt" }, op, value: { timestampValue: date.toISOString() } },
       });
-      const res = await fsFetch(env, await token(), ":runQuery", {
-        method: "POST",
-        body: JSON.stringify({
-          structuredQuery: {
-            from: [{ collectionId: "orders" }],
-            where: { compositeFilter: { op: "AND", filters: [at("GREATER_THAN_OR_EQUAL", start), at("LESS_THAN", end)] } },
-          },
-        }),
+      return queryDocs("orders", {
+        compositeFilter: { op: "AND", filters: [at("GREATER_THAN_OR_EQUAL", start), at("LESS_THAN", end)] },
       });
-      if (!res.ok) throw new Error(`day-orders-read-failed: ${res.status}`);
-      const rows = await res.json();
-      return rows
-        .filter((r) => r.document)
-        .map((r) => ({ id: r.document.name.split("/").pop(), ...docFields(r.document.fields) }));
     },
-    // الطلبات بانتظار الدفع (والتحويل البنكي معها، يستبعده الفحص الدوري بطريقة الدفع)
-    listPendingOrders: async () => {
-      const res = await fsFetch(env, await token(), ":runQuery", {
-        method: "POST",
-        body: JSON.stringify({
-          structuredQuery: {
-            from: [{ collectionId: "orders" }],
-            where: {
-              fieldFilter: { field: { fieldPath: "paymentStatus" }, op: "EQUAL", value: { stringValue: "pending" } },
-            },
-            limit: 100,
-          },
-        }),
-      });
-      if (!res.ok) throw new Error(`pending-orders-read-failed: ${res.status}`);
-      const rows = await res.json();
-      return rows
-        .filter((r) => r.document)
-        .map((r) => ({ id: r.document.name.split("/").pop(), ...docFields(r.document.fields) }));
-    },
-    // جلسات دفع لم يُنشأ منها طلب بعد (الأحدث أولاً)
-    listOpenCheckouts: async () => {
-      const res = await fsFetch(env, await token(), ":runQuery", {
-        method: "POST",
-        body: JSON.stringify({
-          structuredQuery: {
-            from: [{ collectionId: "checkouts" }],
-            where: {
-              fieldFilter: {
-                field: { fieldPath: "state" },
-                op: "IN",
-                value: { arrayValue: { values: [{ stringValue: "initiated" }, { stringValue: "failed" }] } },
-              },
-            },
-            limit: 200,
-          },
-        }),
-      });
-      if (!res.ok) throw new Error(`open-checkouts-read-failed: ${res.status}`);
-      const rows = await res.json();
-      return rows
-        .filter((r) => r.document)
-        .map((r) => ({ id: r.document.name.split("/").pop(), ...docFields(r.document.fields) }));
-    },
+    // استعلامات الفحص الدوري (PAY-005): كل منها بحقل واحد، فيكفيه الفهرس التلقائي، ولا
+    // يقرأ إلا ما يتابعه: طلبات إلكترونية معلّقة، وجلسات دفع لم تنتهِ
+    listPendingOrders: () => queryDocs("orders", isTrue("paymentOpen"), 300),
+    listOpenCheckouts: () => queryDocs("checkouts", isTrue("open"), 300),
+    listRecentCheckouts: (since) => queryDocs("checkouts", {
+      fieldFilter: {
+        field: { fieldPath: "createdAt" }, op: "GREATER_THAN_OR_EQUAL", value: { timestampValue: since.toISOString() },
+      },
+    }, 300),
   };
 }
 
@@ -660,6 +628,7 @@ async function handleCreateCheckout(request, env) {
       total: priced.total,
       order: { ...priced, customerId: uid, ...customerContact(profile, uid) },
       state: "initiated",
+      open: true,
       createdAt: now,
       updatedAt: now,
     });
@@ -723,9 +692,9 @@ function moyasarClient(env) {
   return {
     getPayment: (id) => call("/payments/" + encodeURIComponent(id)),
     voidPayment: (id) => call("/payments/" + encodeURIComponent(id) + "/void", { method: "POST" }),
-    // الدفعات المرفق بها رقم الجلسة (البيانات المرفقة قابلة للبحث في قائمة الدفعات)
-    // صفحة من كل الدفعات، الأحدث أولاً (للمطابقة)
+    // صفحة من كل الدفعات، الأحدث أولاً (للمطابقة، وللفحص الدوري)
     listPayments: (page) => call("/payments?page=" + encodeURIComponent(page)),
+    // الدفعات المرفق بها رقم الجلسة (البيانات المرفقة قابلة للبحث في قائمة الدفعات)
     findPayments: (checkoutId) => call("/payments?metadata%5Bcheckout_id%5D=" + encodeURIComponent(checkoutId)),
     refund: (id, amount) => call("/payments/" + encodeURIComponent(id) + "/refund", {
       method: "POST",
