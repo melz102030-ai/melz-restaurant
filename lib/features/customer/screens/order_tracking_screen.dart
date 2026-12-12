@@ -758,9 +758,9 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
                       Text(
                         order.paymentStatus == PaymentStatus.paid
                             ? order.refundDue > 0
-                                ? 'سنعيد ${order.refundDue.toStringAsFixed(2)} ${AppStrings.sar} لبطاقتك'
-                                : (order.refundedAmount ?? 0) > 0
-                                    ? 'مدفوع · أُعيد ${order.refundedAmount!.toStringAsFixed(2)} ${AppStrings.sar}'
+                                ? 'سنعيد ${order.refundDue.toStringAsFixed(2)} ${AppStrings.sar} ${order.refundByHand ? 'لك' : 'لبطاقتك'}'
+                                : order.returnedTotal > 0
+                                    ? 'مدفوع · أُعيد ${order.returnedTotal.toStringAsFixed(2)} ${AppStrings.sar}'
                                     : 'مدفوع'
                             : order.paymentStatus == PaymentStatus.refunded
                                 ? order.paymentStatus.label

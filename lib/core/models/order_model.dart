@@ -284,6 +284,8 @@ class OrderModel {
   final double? paidAmount;
   // ما استرجعه المدير من لوحة ميسر حتى الآن (يكتبه الخادم من إشعار ميسر)
   final double? refundedAmount;
+  // ما أرجعه المطعم بنفسه خارج ميسر وأكده المدير (يكتبه الخادم)
+  final double? manualRefundedAmount;
   // معرّفات أصناف القائمة (menuItemId) التي أبلغ المطبخ بعدم توفرها —
   // تُكتَب من المطبخ، يقرأها تطبيق العميل ليعرض تنبيهاً ويحذف الأصناف
   // المعنية من الطلب ثم يُصفّرها بعد أن يوافق العميل
@@ -330,6 +332,7 @@ class OrderModel {
     this.paymentCheck,
     this.paidAmount,
     this.refundedAmount,
+    this.manualRefundedAmount,
     this.unavailableItemIds = const [],
   });
 
@@ -352,9 +355,14 @@ class OrderModel {
     if (!online || paymentStatus != PaymentStatus.paid) return 0;
     final paid = paidAmount ?? total;
     final kept = status == OrderStatus.cancelled ? 0 : total;
-    final due = paid - kept - (refundedAmount ?? 0);
+    final due = paid - kept - returnedTotal;
     return due > 0.009 ? due : 0;
   }
+
+  double get returnedTotal => (refundedAmount ?? 0) + (manualRefundedAmount ?? 0);
+
+  // ميسر تسترد مرة واحدة للدفعة: ما بقي بعدها يرجعه المطعم بنفسه ثم يؤكده المدير
+  bool get refundByHand => refundDue > 0 && (refundedAmount ?? 0) > 0;
 
   // أرفق العميل إيصال التحويل والإدارة لم تؤكد وصوله بعد
   bool get awaitsTransferReview =>
@@ -440,6 +448,7 @@ class OrderModel {
       paymentCheck: map['paymentCheck'] as String?,
       paidAmount: (map['paidAmount'] as num?)?.toDouble(),
       refundedAmount: (map['refundedAmount'] as num?)?.toDouble(),
+      manualRefundedAmount: (map['manualRefundedAmount'] as num?)?.toDouble(),
       unavailableItemIds: List<String>.from(map['unavailableItemIds'] ?? []),
     );
   }
@@ -547,6 +556,7 @@ class OrderModel {
       paymentCheck: this.paymentCheck,
       paidAmount: this.paidAmount,
       refundedAmount: this.refundedAmount,
+      manualRefundedAmount: this.manualRefundedAmount,
     );
   }
 }

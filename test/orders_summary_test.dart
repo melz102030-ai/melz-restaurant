@@ -39,6 +39,21 @@ OrderModel _order({
 }
 
 void main() {
+  test('المستحق بعد استرداد ميسر يرجعه المطعم بنفسه، ويختفي بعد تأكيده (PAY-006)', () {
+    OrderModel paid(Map<String, dynamic> extra) => OrderModel.fromMap({
+          'total': 30, 'paidAmount': 35, 'status': 'cancelled',
+          'paymentMethod': 'mada', 'paymentStatus': 'paid', ...extra,
+        }, 'x');
+    expect(paid({}).refundDue, 35);
+    expect(paid({}).refundByHand, false);
+    expect(paid({'refundedAmount': 5}).refundDue, 30);
+    expect(paid({'refundedAmount': 5}).refundByHand, true);
+    final done = paid({'refundedAmount': 5, 'manualRefundedAmount': 30});
+    expect(done.refundDue, 0);
+    expect(done.refundByHand, false);
+    expect(done.returnedTotal, 35);
+  });
+
   test('الإيرادات مفصولة عن رسوم التوصيل، ومن المسلَّم فقط', () {
     final s = summarizeOrders([
       _order(total: 60, deliveryFee: 10),

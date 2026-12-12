@@ -381,7 +381,7 @@ class _OnlinePaymentRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final status = order.paymentStatus;
     final paid = status == PaymentStatus.paid;
-    final refundedSoFar = order.refundedAmount ?? 0;
+    final refundedSoFar = order.returnedTotal;
     final due = order.refundDue;
     final label = paid
         ? 'مدفوع'
@@ -464,17 +464,21 @@ class _RefundButtonState extends State<RefundButton> {
 
   Future<void> _refund() async {
     final order = widget.order;
-    final amount = '${order.refundDue.toStringAsFixed(2)} ${AppStrings.sar}';
+    final byHand = order.refundByHand;
+    final due = order.refundDue;
+    final amount = '${due.toStringAsFixed(2)} ${AppStrings.sar}';
     final ok = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('استرجاع المبلغ'),
-        content: Text('يرجع $amount لبطاقة "${order.customerName}". لا يمكن التراجع عن هذا.'),
+        title: Text(byHand ? 'هل أرجعت المبلغ للعميل؟' : 'استرجاع المبلغ'),
+        content: Text(byHand
+            ? 'تؤكد أن $amount وصلت إلى "${order.customerName}" بتحويل منكم. لا يمكن التراجع عن هذا.'
+            : 'يرجع $amount لبطاقة "${order.customerName}". لا يمكن التراجع عن هذا.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('تراجع')),
           ElevatedButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: Text('استرجاع $amount'),
+            child: Text(byHand ? 'نعم، أُرجع $amount' : 'استرجاع $amount'),
           ),
         ],
       ),
@@ -483,6 +487,11 @@ class _RefundButtonState extends State<RefundButton> {
     setState(() => _busy = true);
     final messenger = ScaffoldMessenger.of(context);
     try {
+      if (byHand) {
+        await OrderService.confirmManualRefund(order.id, due);
+        messenger.showSnackBar(SnackBar(content: Text('سُجّل إرجاع $amount للعميل')));
+        return;
+      }
       final refunded = await OrderService.refundOrder(order.id);
       messenger.showSnackBar(SnackBar(
           content: Text('استُرجع ${refunded.toStringAsFixed(2)} ${AppStrings.sar} للعميل')));
@@ -500,11 +509,12 @@ class _RefundButtonState extends State<RefundButton> {
 
   @override
   Widget build(BuildContext context) {
-    final due = widget.order.refundDue;
+    final byHand = widget.order.refundByHand;
+    final due = '${widget.order.refundDue.toStringAsFixed(2)} ${AppStrings.sar}';
     return Row(
       children: [
         Expanded(
-          child: Text('مستحق للعميل: ${due.toStringAsFixed(2)} ${AppStrings.sar}',
+          child: Text(byHand ? 'أرجعوا للعميل بتحويل منكم: $due' : 'مستحق للعميل: $due',
               style: TextStyle(color: AppColors.error, fontSize: 12.5, fontWeight: FontWeight.w600)),
         ),
         FilledButton.tonal(
@@ -516,7 +526,7 @@ class _RefundButtonState extends State<RefundButton> {
           ),
           child: _busy
               ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-              : const Text('استرجاع'),
+              : Text(byHand ? 'تم الإرجاع' : 'استرجاع'),
         ),
       ],
     );

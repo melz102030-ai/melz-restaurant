@@ -254,6 +254,11 @@ test("القراءات: تنبيه عند 50% و75% و90% مرة لكل حد ف�
   // تعذّر القراءة لا يرسل شيئاً، والسؤال عنها يقول ذلك صراحة
   assert.equal(await at(null), "");
   assert.match(await answer(t.ctx, "قراءات قاعدة البيانات"), /تعذّرت/);
+  // سبب التعذّر من Google يظهر في الرد، ولا يُحسب رقماً في التنبيه
+  assert.equal(await at("denied"), "");
+  assert.match(await answer(t.ctx, "قراءات القاعدة"), /Monitoring Viewer/);
+  t.s.reads = "disabled";
+  assert.match(await answer(t.ctx, "قراءات القاعدة"), /غير مفعّلة/);
 
   const off = setup({ config: { alerts: { reads: false } } });
   off.s.reads = 49_000;
@@ -265,6 +270,25 @@ test("يوم الحد يبدأ منتصف الليل بتوقيت المحيط �
   assert.equal(quotaDayStart(new Date("2026-12-12T12:01:05.250Z")).toISOString(), "2026-12-12T08:00:00.000Z");
   assert.equal(quotaDayStart(new Date("2026-12-12T07:59:00Z")).toISOString(), "2026-12-11T08:00:00.000Z");
   assert.equal(quotaDayStart(new Date("2026-07-12T12:00:00Z")).toISOString(), "2026-07-12T07:00:00.000Z");
+});
+
+test("رصيد الرسائل في التجريبي: لا رصيد لها، لا خطأ قراءة", async () => {
+  const t = setup();
+  t.s.balance = null;
+  t.ctx.env = { ...t.ctx.env, FIREBASE_PROJECT_ID: "melz-staging" };
+  assert.match(await answer(t.ctx, "رصيد"), /فلا رصيد لها/);
+  t.ctx.env = { ...t.ctx.env, FIREBASE_PROJECT_ID: "melz-live" };
+  assert.match(await answer(t.ctx, "رصيد"), /تعذّرت/);
+});
+
+test("PAY-006: الباقي بعد استرداد ميسر يُطلب بتحويل، ويرد البوت بعد تأكيد المدير", async () => {
+  const t = setup({ orders: [order({ status: "cancelled", total: 30, refundedAmount: 5 })] });
+  await runAlerts(t.ctx);
+  assert.match(t.texts()[0], /بتحويل منكم[\s\S]*30\.00[\s\S]*أكّدوه/);
+  assert.match(await answer(t.ctx, "استرجاع"), /30\.00 ر\.س · بتحويل منكم/);
+  Object.assign(t.s.orders[0], { paymentStatus: "refunded", manualRefundedAmount: 30, manualRefundedAt: "2026-12-12T17:40:00Z" });
+  await runAlerts(t.ctx);
+  assert.match(t.texts()[1], /تم الاسترجاع: 30\.00 ر\.س، 8:40 م/);
 });
 
 test("زر «فتح الاسترجاع» في تنبيه الاسترجاع وتذكيره، وبلا عنوان للإدارة لا زر", async () => {

@@ -135,6 +135,12 @@ class OrderService {
     return (data['refundedAmount'] as num?)?.toDouble() ?? 0;
   }
 
+  // المدير أرجع الباقي للعميل خارج ميسر ويؤكده. المبلغ المرسل للمقارنة فقط: يرفض الخادم
+  // إن تغيّر المستحق بعد أن رآه المدير
+  static Future<void> confirmManualRefund(String orderId, double amount) => _postToServer(
+      '$kWorkerUrl/orders/refund/manual', {'orderId': orderId, 'amount': amount},
+      failure: 'تعذّر التأكيد، حدّث الصفحة وحاول مجدداً');
+
   // الطلبات المدفوعة إلكترونياً التي بقي للعميل منها مبلغ (ملغاة أو نقصت أصنافها).
   // فلترة واحدة في Firestore (paymentStatus) والباقي في Dart لتجنب Composite Index
   // الدفع الإلكتروني بانتظار التأكيد (D-023). paymentOpen يضعه الخادم على الطلب

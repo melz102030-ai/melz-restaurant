@@ -7,6 +7,7 @@ import {
   paymentMismatch,
   MAX_ORDERS_PER_SWEEP,
   onlinePaymentFields,
+  processManualRefund,
   processPendingPayments,
   processRefund,
   processReturn,
@@ -441,6 +442,8 @@ function fakeMoyasar({ amount = 5750, refunded = 0, refundFails = null, voidResu
   m.refund = async (id, value) => {
     m.calls.push(value);
     if (refundFails) return refundFails;
+    // كما ظهر في التجريبي (T2-40): استرداد واحد للدفعة ولو كان جزئياً
+    if (m.refunded > 0) return { ok: false, definitive: true, error: "already refunded" };
     if (m.refunded + value > m.amount) return { ok: false, definitive: true, error: "exceeds" };
     m.refunded += value;
     return { ok: true, body: { id, amount: m.amount, refunded: m.refunded, status: "refunded" } };
@@ -475,13 +478,63 @@ test("الاسترجاع: الطلب الملغى يُسترجع كاملاً، 
   assert.deepEqual(moyasar.calls, [5750]);
 });
 
-test("الاسترجاع الجزئي: الفرق فقط، والطلب يبقى مدفوعاً، وما استرجعته ميسر سابقاً يُطرح", async () => {
-  // نقص صنف: الإجمالي صار 45 بعد أن دُفع 57.50، واستُرجع 2.50 من قبل
+const confirmManual = (store, moyasar, over = {}) =>
+  processManualRefund({ uid: "admin-1", profile: { role: "admin", permissions: { orders: true } }, orderId: "chk_0123456789abcdef", amount: 45, ...over }, { env: refundEnv, store, moyasar, now: NOW });
+
+test("PAY-006: الباقي بعد استرجاع جزئي لا يُطلب من ميسر، ويؤكده المدير بعد إرجاعه بنفسه", async () => {
   const store = refundStore(paidOrder({ total: 45 }));
-  const moyasar = fakeMoyasar({ refunded: 250 });
+  const moyasar = fakeMoyasar();
+  assert.equal((await refund(store, moyasar)).status, 200);
+  store.s.orders.get("chk_0123456789abcdef").status = "cancelled";
+
+  const again = await refund(store, moyasar);
+  assert.equal(again.status, 409);
+  assert.equal(again.body.error, "manual-refund-needed");
+  assert.deepEqual(moyasar.calls, [1250]);
+
+  // مبلغ غير المستحق، أو بلا مبلغ: لا يُسجَّل
+  for (const amount of [44, 57.5, undefined, "45"]) {
+    assert.equal((await confirmManual(store, moyasar, { amount })).body.error, "amount-changed");
+  }
+  assert.equal((await confirmManual(store, moyasar, { profile: { role: "kitchen" } })).status, 403);
+
+  assert.equal((await confirmManual(store, moyasar)).status, 200);
+  const order = store.s.orders.get("chk_0123456789abcdef");
+  assert.equal(order.paymentStatus, "refunded");
+  // المطابقة تقارن refundedAmount بميسر، فيبقى ما استردته ميسر فعلاً
+  assert.equal(order.refundedAmount, 12.5);
+  assert.equal(order.manualRefundedAmount, 45);
+  assert.equal(order.manualRefundedBy, "admin-1");
+  assert.equal(store.s.log.at(-1).kind, "manual");
+  assert.equal(store.s.locks.size, 0);
+  assert.equal((await confirmManual(store, moyasar)).body.error, "nothing-due");
+  assert.deepEqual(moyasar.calls, [1250]);
+});
+
+test("PAY-006: لا تأكيد يدوي قبل استرداد ميسر، ونقص ثانٍ بعده يبقي الطلب مدفوعاً", async () => {
+  const unused = refundStore(paidOrder({ status: "cancelled" }));
+  assert.equal((await confirmManual(unused, fakeMoyasar(), { amount: 57.5 })).body.error, "use-refund");
+  assert.equal(unused.s.orders.get("chk_0123456789abcdef").manualRefundedAmount, undefined);
+
+  const store = refundStore(paidOrder({ total: 40, refundedAmount: 12.5 }));
+  assert.equal((await confirmManual(store, fakeMoyasar({ refunded: 1250 }), { amount: 5 })).status, 200);
+  const order = store.s.orders.get("chk_0123456789abcdef");
+  assert.equal(order.paymentStatus, "paid");
+  assert.equal(order.manualRefundedAmount, 5);
+  // ثم أُلغي: الباقي 40 فقط
+  order.status = "cancelled";
+  assert.equal((await confirmManual(store, fakeMoyasar({ refunded: 1250 }), { amount: 40 })).status, 200);
+  assert.equal(store.s.orders.get("chk_0123456789abcdef").manualRefundedAmount, 45);
+  assert.equal(store.s.orders.get("chk_0123456789abcdef").paymentStatus, "refunded");
+});
+
+test("الاسترجاع الجزئي: الفرق فقط، والطلب يبقى مدفوعاً", async () => {
+  // نقص صنف: الإجمالي صار 45 بعد أن دُفع 57.50
+  const store = refundStore(paidOrder({ total: 45 }));
+  const moyasar = fakeMoyasar();
   const res = await refund(store, moyasar);
   assert.equal(res.status, 200);
-  assert.deepEqual(moyasar.calls, [1000]);
+  assert.deepEqual(moyasar.calls, [1250]);
   const order = store.s.orders.get("chk_0123456789abcdef");
   assert.equal(order.paymentStatus, "paid");
   assert.equal(order.refundedAmount, 12.5);
@@ -597,10 +650,12 @@ test("العكس (D-022): لا يُجرَّب في الجزئي، ولا بعد 
   assert.equal(part.voidCalls, 0);
   assert.deepEqual(part.calls, [1250]);
 
+  // بعد استرداد سابق لا يُرسل لميسر شيء: لا عكس ولا استرداد (PAY-006)
   const rest = fakeMoyasar({ voidResult: "ok", refunded: 1250 });
-  assert.equal((await refund(refundStore(paidOrder({ status: "cancelled" })), rest)).status, 200);
+  const res = await refund(refundStore(paidOrder({ status: "cancelled" })), rest);
+  assert.equal(res.body.error, "manual-refund-needed");
   assert.equal(rest.voidCalls, 0);
-  assert.deepEqual(rest.calls, [4500]);
+  assert.deepEqual(rest.calls, []);
 });
 
 // ─── التحقق من ميسر مباشرة (D-023) ───────────────────────────────────────────

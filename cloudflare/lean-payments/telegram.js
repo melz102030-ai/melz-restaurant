@@ -37,8 +37,12 @@ const STATUSES = {
 export function refundDue(o) {
   if (!isOnlineMethod(o.paymentMethod) || o.paymentStatus !== "paid") return 0;
   const kept = o.status === "cancelled" ? 0 : toHalalas(o.total ?? 0);
-  return Math.max(0, toHalalas(o.paidAmount ?? o.total ?? 0) - kept - toHalalas(o.refundedAmount ?? 0)) / 100;
+  return Math.max(0, toHalalas(o.paidAmount ?? o.total ?? 0) - kept - toHalalas(o.refundedAmount ?? 0) -
+    toHalalas(o.manualRefundedAmount ?? 0)) / 100;
 }
+
+// ميسر تسترد مرة واحدة للدفعة، فالباقي بعدها يرجعه المطعم بنفسه (PAY-006)
+const byHand = (o) => refundDue(o) > 0 && o.refundedAmount > 0;
 
 // ─── رصيد رسائل التحقق ──────────────────────────────────────────────────────
 // عند 20 ثم 15 ثم 10 ثم 5 ثم كل نقص نقطة. alerted: آخر حد نُبّه عليه
@@ -135,13 +139,13 @@ async function collect(ctx, on) {
       const due = refundDue(o);
       if (due <= 0) continue;
       found.push({
-        key: `refund_${o.id}_${toHalalas(due)}`,
+        key: `refund_${o.id}_${toHalalas(due)}${byHand(o) ? "_hand" : ""}`,
         kind: "refund",
         ref: o.id,
         amount: due,
         keyboard: refundsButton(ctx.env),
         remindAt: new Date(now.getTime() + REFUND_REMINDER_MS),
-        text: `مبلغ يُسترجع للعميل\nالطلب ${number(o)}${o.status === "cancelled" ? " (ملغى)" : " (نقصت أصنافه)"} · ${money(due)}${ctx.env.ADMIN_URL ? "" : "\nمن الإدارة: الطلبات، ثم «استرجاع»"}`,
+        text: `${byHand(o) ? "مبلغ ترجعونه للعميل بتحويل منكم، فميسر لا تسترده مرة ثانية" : "مبلغ يُسترجع للعميل"}\nالطلب ${number(o)}${o.status === "cancelled" ? " (ملغى)" : " (نقصت أصنافه)"} · ${money(due)}${byHand(o) ? "\nبعد التحويل أكّدوه من تبويب «استرجاع»" : ctx.env.ADMIN_URL ? "" : "\nمن الإدارة: الطلبات، ثم «استرجاع»"}`,
       });
     }
   }
@@ -177,7 +181,8 @@ function outcome(a, doc) {
   if (a.kind === "refund") {
     if (refundDue(doc) > 0) return null;
     if (!(doc.refundedAmount > 0)) return "لم يعد على الطلب مبلغ يُسترجع";
-    return `تم الاسترجاع: ${money(a.amount)}${doc.refundedAt ? `، ${clock(doc.refundedAt)}` : ""}`;
+    const at = doc.manualRefundedAt ?? doc.refundedAt;
+    return `تم الاسترجاع: ${money(a.amount)}${at ? `، ${clock(at)}` : ""}`;
   }
   if (a.kind === "support") return doc.status === "closed" ? "أُغلق طلب الدعم" : null;
   if (a.kind === "reconciliation") {
@@ -282,7 +287,7 @@ export async function runAlerts(ctx) {
   // تنبيه واحد لكل حد في اليوم
   if (ctx.slow && on("reads")) {
     const value = await ctx.reads();
-    if (value !== null) {
+    if (typeof value === "number") {
       const day = quotaDayStart(now).toISOString().slice(0, 10);
       const before = config.reads?.day === day ? config.reads.alerted ?? 0 : 0;
       const level = READ_STEPS.find((p) => value >= (READS_LIMIT * p) / 100) ?? 0;
@@ -394,7 +399,7 @@ async function pendingPayments({ store, now }) {
 async function refunds({ store }) {
   const orders = (await store.listPaidOnline()).filter((o) => refundDue(o) > 0);
   if (orders.length === 0) return "لا مبالغ للاسترجاع";
-  const lines = orders.slice(0, 20).map((o) => `${number(o)} · ${money(refundDue(o))}`);
+  const lines = orders.slice(0, 20).map((o) => `${number(o)} · ${money(refundDue(o))}${byHand(o) ? " · بتحويل منكم" : ""}`);
   return [`للاسترجاع: ${orders.length} · ${money(sum(orders, refundDue))}`, ...lines].join("\n");
 }
 
@@ -440,19 +445,27 @@ async function oneOrder({ store }, n) {
     `${o.orderType === "delivery" ? "توصيل" : "استلام"} · ${money(o.total)} · ${METHODS[o.paymentMethod] ?? ""} · ${paid}`,
     ...(o.items ?? []).slice(0, 25).map((i) => `• ${i.displayQuantity ?? i.quantity} × ${i.name}`),
     o.refundedAmount > 0 && `استُرجع ${money(o.refundedAmount)}`,
-    due > 0 && `يُسترجع للعميل ${money(due)}`,
+    o.manualRefundedAmount > 0 && `حُوّل للعميل ${money(o.manualRefundedAmount)}`,
+    due > 0 && `يُسترجع للعميل ${money(due)}${byHand(o) ? " بتحويل منكم" : ""}`,
     o.paymentId && `مرجع ميسر ${reference(o.paymentId)}`,
   ].filter(Boolean).join("\n");
 }
 
 const balanceText = async (ctx) => {
   const value = await ctx.balance();
-  return value === null ? "تعذّرت قراءة رصيد الرسائل" : `رصيد رسائل التحقق: ${value} نقطة`;
+  if (value !== null) return `رصيد رسائل التحقق: ${value} نقطة`;
+  return ctx.env.FIREBASE_PROJECT_ID?.endsWith("-staging")
+    ? "النسخة التجريبية برمز ثابت بلا رسائل، فلا رصيد لها"
+    : "تعذّرت قراءة رصيد الرسائل";
 };
 
 const readsText = async (ctx) => {
   const value = await ctx.reads();
-  return value === null ? "تعذّرت قراءة العدد. تأكد من صلاحية حساب الخادم في Google" : readsLine(value);
+  if (typeof value === "number") return readsLine(value);
+  return {
+    denied: "تعذّرت قراءة العدد: حساب الخادم بلا صلاحية Monitoring Viewer، أو لم تسرِ بعد",
+    disabled: "تعذّرت قراءة العدد: خدمة Cloud Monitoring API غير مفعّلة في Google",
+  }[value] ?? "تعذّرت قراءة العدد من Google، حاول بعد قليل";
 };
 
 // words: ما يكتبه السائل بعد توحيد الحروف (plain)
@@ -465,7 +478,7 @@ const TOPICS = [
   { id: "refunds", label: "مبالغ للاسترجاع", words: /استرجاع|استرداد|ترجيع/, run: refunds },
   { id: "recon", label: "المطابقة", words: /مطابق|فروق/, run: reconciliation },
   { id: "balance", label: "رصيد الرسائل", words: /رصيد|نقاط|رسايل|رسائل/, run: balanceText },
-  { id: "reads", label: "قراءات قاعدة البيانات", words: /قراءات|قاعده البيانات/, run: readsText },
+  { id: "reads", label: "قراءات القاعدة", words: /قراءات|قاعده البيانات/, run: readsText },
   { id: "support", label: "الدعم", words: /دعم|تذاكر|شكاو/, run: support },
   { id: "status", label: "حالة المطعم", words: /مفتوح|مغلق|حاله المطعم/, run: restaurant },
   { id: "orders", label: "الطلبات الجارية", words: /طلبات|جاريه/, run: currentOrders },

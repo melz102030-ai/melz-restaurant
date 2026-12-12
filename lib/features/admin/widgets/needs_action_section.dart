@@ -54,7 +54,9 @@ class _NeedsActionSectionState extends ConsumerState<NeedsActionSection> {
 
     const none = <OrderModel>[];
     final now = DateTime.now();
-    final refunds = ref.watch(pendingRefundsProvider).valueOrNull ?? none;
+    final allRefunds = ref.watch(pendingRefundsProvider).valueOrNull ?? none;
+    final refunds = allRefunds.where((o) => !o.refundByHand).toList();
+    final byHand = allRefunds.where((o) => o.refundByHand).toList();
     final unconfirmed = (ref.watch(awaitingPaymentProvider).valueOrNull ?? none)
         .where((o) => now.difference(o.createdAt) >= kPaymentAlertAfter)
         .toList();
@@ -67,19 +69,27 @@ class _NeedsActionSectionState extends ConsumerState<NeedsActionSection> {
             .where((r) => r.needsReview)
             .toList()
         : const <Reconciliation>[];
-    if (refunds.isEmpty && unconfirmed.isEmpty && transfers.isEmpty && mismatched.isEmpty) {
+    if (allRefunds.isEmpty && unconfirmed.isEmpty && transfers.isEmpty && mismatched.isEmpty) {
       return const SizedBox.shrink();
     }
 
-    final refundTotal = refunds.fold(0.0, (sum, o) => sum + o.refundDue);
+    String dueLabel(List<OrderModel> list) =>
+        '${ordersCountLabel(list.length)} · ${list.fold(0.0, (sum, o) => sum + o.refundDue).toStringAsFixed(2)} ${AppStrings.sar}';
     final rows = [
       if (refunds.isNotEmpty)
         _ActionRow(
           icon: Icons.currency_exchange,
           color: AppColors.error,
           title: 'مبالغ تُسترجع للعملاء',
-          detail:
-              '${ordersCountLabel(refunds.length)} · ${refundTotal.toStringAsFixed(2)} ${AppStrings.sar}',
+          detail: dueLabel(refunds),
+          onTap: () => context.go('/admin/orders', extra: 'refunds'),
+        ),
+      if (byHand.isNotEmpty)
+        _ActionRow(
+          icon: Icons.account_balance_outlined,
+          color: AppColors.error,
+          title: 'مبالغ ترجعونها للعملاء بتحويل',
+          detail: dueLabel(byHand),
           onTap: () => context.go('/admin/orders', extra: 'refunds'),
         ),
       if (unconfirmed.isNotEmpty)

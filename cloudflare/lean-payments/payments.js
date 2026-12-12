@@ -424,41 +424,57 @@ export const refundKeyOk = secretKeyOk;
 // ما يبقى للمطعم من الدفعة بالهللة: لا شيء إن أُلغي الطلب، وإلا إجماليه الحالي
 const keptHalalas = (order) => (order.status === "cancelled" ? 0 : toHalalas(order.total));
 
+// ما أرجعه المطعم خارج ميسر وأكده المدير (PAY-006). حقل مستقل عن refundedAmount، فتبقى
+// المطابقة مع ميسر صحيحة
+const manualHalalas = (order) => toHalalas(order.manualRefundedAmount ?? 0);
+
 export function refundDueHalalas(order, paymentAmount, alreadyRefunded) {
-  return Math.max(0, paymentAmount - keptHalalas(order) - alreadyRefunded);
+  return Math.max(0, paymentAmount - keptHalalas(order) - alreadyRefunded - manualHalalas(order));
 }
 
-// الاسترجاع للمدير بصلاحية الطلبات وحده (D-021)، والمطبخ لا يسترجع
-export async function processRefund({ uid, profile, orderId }, { env, store, moyasar, now = new Date() }) {
-  if (!refundKeyOk(env)) return reply(503, { error: "not-configured", message: "الاسترجاع غير مفعّل بعد" });
+// طلب الاسترجاع بعد فحص المتصل والطلب، ومعه دفعته من ميسر. error: رد جاهز بالرفض
+async function loadRefund({ profile, orderId }, { env, store, moyasar }) {
+  if (!refundKeyOk(env)) return { error: reply(503, { error: "not-configured", message: "الاسترجاع غير مفعّل بعد" }) };
   if (!hasAdminPermission(profile, "orders")) {
-    return reply(403, { error: "forbidden", message: "الاسترجاع للمدير بصلاحية الطلبات" });
+    return { error: reply(403, { error: "forbidden", message: "الاسترجاع للمدير بصلاحية الطلبات" }) };
   }
-  const role = profile.role;
-  if (typeof orderId !== "string" || !ID_RE.test(orderId)) return reply(400, { error: "invalid-order" });
+  if (typeof orderId !== "string" || !ID_RE.test(orderId)) return { error: reply(400, { error: "invalid-order" }) };
 
   const order = await store.getOrder(orderId);
-  if (!order) return reply(404, { error: "order-not-found", message: "الطلب غير موجود" });
+  if (!order) return { error: reply(404, { error: "order-not-found", message: "الطلب غير موجود" }) };
   if (!isOnlineMethod(order.paymentMethod) || !order.paymentId || !["paid", "refunded"].includes(order.paymentStatus)) {
-    return reply(409, { error: "not-refundable", message: "هذا الطلب لم يُدفع إلكترونياً" });
+    return { error: reply(409, { error: "not-refundable", message: "هذا الطلب لم يُدفع إلكترونياً" }) };
   }
 
   // الحقيقة من ميسر: المبلغ المدفوع وما استُرجع منه حتى الآن
   const fetched = await moyasar.getPayment(order.paymentId);
-  if (!fetched.ok) return reply(502, { error: "moyasar-unavailable", message: "تعذّر الوصول لميسر، حاول بعد قليل" });
+  if (!fetched.ok) return { error: reply(502, { error: "moyasar-unavailable", message: "تعذّر الوصول لميسر، حاول بعد قليل" }) };
   const payment = fetched.body;
   if (payment?.id !== order.paymentId || !Number.isInteger(payment.amount) ||
       payment.amount !== toHalalas(order.paidAmount ?? order.total)) {
-    return reply(409, { error: "payment-mismatch", message: "بيانات الدفعة لا تطابق الطلب، راجع المدير" });
+    return { error: reply(409, { error: "payment-mismatch", message: "بيانات الدفعة لا تطابق الطلب، راجع المدير" }) };
   }
   // الدفعة المعكوسة رجعت كلها، وحقل refunded فيها صفر
   const refundedBefore = payment.status === "voided"
     ? payment.amount
     : Number.isInteger(payment.refunded) ? payment.refunded : 0;
-  const due = refundDueHalalas(order, payment.amount, refundedBefore);
+  return { order, payment, refundedBefore, due: refundDueHalalas(order, payment.amount, refundedBefore) };
+}
+
+// الاسترجاع للمدير بصلاحية الطلبات وحده (D-021)، والمطبخ لا يسترجع
+export async function processRefund({ uid, profile, orderId }, { env, store, moyasar, now = new Date() }) {
+  const loaded = await loadRefund({ profile, orderId }, { env, store, moyasar });
+  if (loaded.error) return loaded.error;
+  const { order, payment, refundedBefore, due } = loaded;
+  const role = profile.role;
   if (due < 1) {
-    await syncRefunded(store, orderId, payment, refundedBefore, now);
+    await syncRefunded(store, order, payment, refundedBefore, now);
     return reply(409, { error: "nothing-due", message: "لا مبلغ مستحق للاسترجاع" });
+  }
+  // ميسر تقبل الاسترداد مرة واحدة للدفعة (PAY-006): الباقي يرجع خارجها ثم يؤكده المدير
+  if (refundedBefore > 0) {
+    await syncRefunded(store, order, payment, refundedBefore, now);
+    return reply(409, { error: "manual-refund-needed", message: "ميسر تسمح باسترداد واحد للدفعة. أرجع الباقي للعميل ثم أكّد الإرجاع" });
   }
 
   // قفل حتى لا يُسترجع مرتين بضغطتين متتاليتين أو من جهازين
@@ -479,7 +495,7 @@ export async function processRefund({ uid, profile, orderId }, { env, store, moy
   if (due === payment.amount && refundedBefore === 0 && payment.status === "paid") {
     const voided = await moyasar.voidPayment(order.paymentId);
     if (voided.ok) {
-      await syncRefunded(store, orderId, payment, payment.amount, now);
+      await syncRefunded(store, order, payment, payment.amount, now);
       await store.logRefund({ ...log, kind: "void", result: "done", refundedAfter: payment.amount });
       await store.deleteRefundLock(orderId);
       return reply(200, { ok: true, refundedAmount: payment.amount / 100, amount: due / 100, voided: true });
@@ -502,18 +518,56 @@ export async function processRefund({ uid, profile, orderId }, { env, store, moy
   }
 
   const refundedAfter = Number.isInteger(result.body?.refunded) ? result.body.refunded : refundedBefore + due;
-  await syncRefunded(store, orderId, { ...payment, ...result.body }, refundedAfter, now);
+  await syncRefunded(store, order, { ...payment, ...result.body }, refundedAfter, now);
   await store.logRefund({ ...log, kind: "refund", result: "done", refundedAfter });
   await store.deleteRefundLock(orderId);
   return reply(200, { ok: true, refundedAmount: refundedAfter / 100, amount: due / 100 });
 }
 
-async function syncRefunded(store, orderId, payment, refundedHalalas, now) {
+async function syncRefunded(store, order, payment, refundedHalalas, now) {
   if (refundedHalalas < 1) return;
-  const full = refundedHalalas >= payment.amount;
-  await store.patchOrder(orderId, full
+  const full = refundedHalalas + manualHalalas(order) >= payment.amount;
+  await store.patchOrder(order.id, full
     ? { paymentStatus: "refunded", refundedAmount: refundedHalalas / 100, refundedAt: now, updatedAt: now }
     : { refundedAmount: refundedHalalas / 100, refundedAt: now, updatedAt: now });
+}
+
+// المدير أرجع الباقي للعميل خارج ميسر (تحويل بنكي مثلاً) ويؤكد ذلك. يُقبل فقط بعد أن
+// استُخدم استرداد ميسر الوحيد، وبالمبلغ المستحق نفسه الذي رآه المدير. لا يحرّك مالاً
+export async function processManualRefund({ uid, profile, orderId, amount }, { env, store, moyasar, now = new Date() }) {
+  const loaded = await loadRefund({ profile, orderId }, { env, store, moyasar });
+  if (loaded.error) return loaded.error;
+  const { order, payment, refundedBefore, due } = loaded;
+  if (due < 1) return reply(409, { error: "nothing-due", message: "لا مبلغ مستحق للعميل" });
+  if (refundedBefore < 1) return reply(409, { error: "use-refund", message: "استخدم زر الاسترجاع لهذا الطلب" });
+  if (typeof amount !== "number" || toHalalas(amount) !== due) {
+    return reply(409, { error: "amount-changed", message: "تغيّر المبلغ المستحق، حدّث الصفحة" });
+  }
+
+  const lock = { orderId, by: uid, role: profile.role, amountHalalas: due, createdAt: now };
+  if (!(await store.createRefundLock(orderId, lock))) {
+    const held = await store.getRefundLock(orderId);
+    if (held && now.getTime() - new Date(held.createdAt).getTime() < REFUND_LOCK_MS) {
+      return reply(409, { error: "refund-in-progress", message: "العملية قيد التنفيذ، حدّث الصفحة بعد دقيقة" });
+    }
+    await store.replaceRefundLock(orderId, lock);
+  }
+  // مجموع مطلق لا زيادة، فإعادة الكتابة لا تضاعفه
+  const manual = manualHalalas(order) + due;
+  await store.patchOrder(orderId, {
+    ...(refundedBefore + manual >= payment.amount && { paymentStatus: "refunded" }),
+    refundedAmount: refundedBefore / 100,
+    manualRefundedAmount: manual / 100,
+    manualRefundedAt: now,
+    manualRefundedBy: uid,
+    updatedAt: now,
+  });
+  await store.logRefund({
+    orderId, paymentId: order.paymentId, by: uid, role: profile.role, amountHalalas: due, refundedBefore, at: now,
+    kind: "manual", result: "done",
+  });
+  await store.deleteRefundLock(orderId);
+  return reply(200, { ok: true, amount: due / 100 });
 }
 
 

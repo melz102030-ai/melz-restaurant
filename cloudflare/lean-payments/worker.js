@@ -10,6 +10,7 @@ import {
   isOnlineMethod,
   onlinePaymentFields,
   onlinePaymentsMode,
+  processManualRefund,
   processPendingPayments,
   processRefund,
   processReturn,
@@ -644,7 +645,7 @@ async function authenticaBalance(env) {
 }
 
 // قراءات Firestore منذ تجدد الحد اليومي. من خدمة المراقبة في Google، فلا تُحسب من الحد
-// نفسه. يحتاج حساب الخادم دور Monitoring Viewer. null: تعذّرت القراءة
+// نفسه. يحتاج حساب الخادم دور Monitoring Viewer. عند التعذّر يرجع السبب نصاً، أو null
 async function firestoreReadsToday(env, now = new Date()) {
   if (env.FIRESTORE_EMULATOR_ORIGIN) return null;
   try {
@@ -664,8 +665,9 @@ async function firestoreReadsToday(env, now = new Date()) {
       signal: AbortSignal.timeout(8000),
     });
     if (!res.ok) {
-      console.error("firestore-reads-failed", res.status);
-      return null;
+      const why = await res.text();
+      console.error("firestore-reads-failed", res.status, why.slice(0, 200));
+      return why.includes("SERVICE_DISABLED") ? "disabled" : res.status === 403 ? "denied" : null;
     }
     const points = ((await res.json()).timeSeries ?? []).flatMap((s) => s.points ?? []);
     return points.reduce((sum, p) => sum + Number(p.value?.int64Value ?? p.value?.doubleValue ?? 0), 0);
@@ -892,7 +894,7 @@ async function runNightlyReconciliation(env) {
   }
 }
 
-async function handleRefund(request, env) {
+async function handleRefund(request, env, process = processRefund) {
   if (!onlinePaymentsMode(env)) return onlineDisabled();
   let body;
   try {
@@ -904,8 +906,8 @@ async function handleRefund(request, env) {
   if (caller.error) return caller.error;
   try {
     const store = firestoreStore(env, getFirestoreAdminToken(env));
-    const { status, body: out } = await processRefund(
-      { uid: caller.uid, profile: caller.profile, orderId: body?.orderId },
+    const { status, body: out } = await process(
+      { uid: caller.uid, profile: caller.profile, orderId: body?.orderId, amount: body?.amount },
       { env, store, moyasar: moyasarClient(env) },
     );
     return json(out, status);
@@ -1729,6 +1731,7 @@ export default {
     if (url.pathname === "/checkouts") return handleCreateCheckout(request, env);
     if (url.pathname === "/checkouts/return") return handleCheckoutReturn(request, env);
     if (url.pathname === "/orders/refund") return handleRefund(request, env);
+    if (url.pathname === "/orders/refund/manual") return handleRefund(request, env, processManualRefund);
     if (url.pathname === "/payments/reconciliation") return handleReconciliation(request, env);
     if (url.pathname === "/telegram/settings") return handleTelegramSettings(request, env);
     if (url.pathname === "/telegram/webhook") return handleTelegramWebhook(request, env);
