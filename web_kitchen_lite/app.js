@@ -621,6 +621,8 @@ function openUnavailableItemsModal(order) {
   var uniqueItems = [];
   var seen = {};
   order.items.forEach(function (item) {
+    // اسم الوجبة المجمّعة ليس صنفاً في المنيو: يُحدَّد ما نفد من أصنافها
+    if (String(item.menuItemId).indexOf('combo_') === 0) return;
     if (!seen[item.menuItemId]) {
       seen[item.menuItemId] = true;
       uniqueItems.push(item);

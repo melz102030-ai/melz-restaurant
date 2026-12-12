@@ -359,6 +359,11 @@ class OrderModel {
     return due > 0.009 ? due : 0;
   }
 
+  // هل يبقى شيء بعد ما أبلغ المطبخ بنفاده؟ سطر الوجبة المجمّعة (combo_) لا يُعد وحده بلا
+  // أصنافها (↳)، كما يحسبه الخادم
+  bool get hasItemsLeft => items.any((i) =>
+      !i.menuItemId.startsWith('combo_') && !unavailableItemIds.contains(i.menuItemId));
+
   double get returnedTotal => (refundedAmount ?? 0) + (manualRefundedAmount ?? 0);
 
   // ميسر تسترد مرة واحدة للدفعة: ما بقي بعدها يرجعه المطعم بنفسه ثم يؤكده المدير

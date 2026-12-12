@@ -265,6 +265,60 @@ test("أوقات العمل بتوقيت الرياض بغض النظر عن ا�
   );
 });
 
+// وجبة مجمّعة من أصناف بأسعارها في المنيو، كما يبنيها الخادم ثم يحدد المطبخ ما نفد
+const mealOrder = (mealPrice, prices, { quantity = 1, extra = [] } = {}) => {
+  const items = new Map(Object.entries(prices).map(([id, p]) => [id, { id, name: id, price: p }]));
+  const meal = { id: "m", name: "وجبة", price: mealPrice, items: Object.keys(prices).map((itemId) => ({ itemId })) };
+  const r = priceOrder({
+    request: { paymentMethod: "cash", orderType: "pickup", items: extra, combos: [{ comboId: "m", quantity }] },
+    settings: OPEN_SETTINGS, zones: [], itemsById: items, combosById: new Map([["m", meal]]),
+  });
+  return { ...r, status: "confirmed" };
+};
+const without = (order, ...ids) => removeUnavailableItems({ ...order, unavailableItemIds: ids });
+
+test("وجبة نقص منها صنف: يُخصم سعره من الوجبة، وتبقى بسطرها وبقية أصنافها", () => {
+  const order = mealOrder(40, { burger: 24, fries: 8, cola: 8 });
+  assert.equal(order.total, 40);
+  assert.deepEqual(order.items.map((i) => i.price), [40, 0, 0, 0]);
+  const r = without(order, "cola");
+  assert.equal(r.total, 32);
+  assert.deepEqual(r.items.map((i) => [i.menuItemId, i.price]), [["combo_m", 32], ["burger", 0], ["fries", 0]]);
+  // نقص ثانٍ بعد الأول
+  assert.equal(without({ ...order, ...r }, "fries").total, 24);
+  // الكمية 2: يُخصم من كل وجبة
+  assert.equal(without(mealOrder(40, { burger: 24, fries: 8, cola: 8 }, { quantity: 2 }), "cola").total, 64);
+});
+
+test("وجبة سعرها غير مجموع أصنافها: الأنصبة بالنسبة، ومجموعها سعر الوجبة بالهللة", () => {
+  assert.equal(without(mealOrder(30, { burger: 24, fries: 8, cola: 8 }), "cola").total, 24);
+  for (const [meal, prices] of [[30, { a: 7, b: 11, c: 13 }], [29.99, { a: 1, b: 1, c: 1 }], [10, { a: 0, b: 0, c: 0 }], [50, { a: 12.5, b: 3.33, c: 0 }]]) {
+    const order = mealOrder(meal, prices);
+    const shares = order.items.slice(1).map((i) => i.comboShare);
+    assert.ok(shares.every((s) => s >= 0), `نصيب سالب: ${shares}`);
+    assert.equal(Math.round(shares.reduce((s, x) => s + x, 0) * 100), Math.round(meal * 100));
+  }
+});
+
+test("نفدت كل أصناف الوجبة: تزول بسعرها، وإن لم يبق غيرها فلا يُعتمد الطلب", () => {
+  const order = mealOrder(40, { burger: 24, fries: 8, cola: 8 }, { extra: [{ itemId: "fries", quantity: 1 }] });
+  assert.equal(order.total, 48);
+  const r = without(order, "burger", "cola");
+  // البطاطس المستقلة 8، والوجبة بقي منها بطاطس بـ 8
+  assert.equal(r.total, 16);
+  rejectsWith(() => without(order, "burger", "fries", "cola"), "nothing-left");
+  const alone = { ...order, items: [...order.items, { menuItemId: "salad", name: "سلطة", price: 5, quantity: 1 }] };
+  const left = without(alone, "burger", "fries", "cola");
+  assert.deepEqual(left.items.map((i) => i.menuItemId), ["salad"]);
+  assert.equal(left.total, 5);
+});
+
+test("طلب قديم بلا أنصبة محفوظة: يبقى سعر الوجبة كما كان", () => {
+  const order = mealOrder(40, { burger: 24, cola: 16 });
+  const old = { ...order, items: order.items.map(({ comboShare: _omit, ...i }) => i) };
+  assert.equal(without(old, "cola").total, 40);
+});
+
 test("إزالة الأصناف غير المتوفرة تعيد الحساب من الأسطر المحفوظة ورسوم التوصيل", () => {
   const order = {
     status: "confirmed",

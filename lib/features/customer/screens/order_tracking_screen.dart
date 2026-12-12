@@ -180,11 +180,8 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
     final removedIds = order.unavailableItemIds.toSet();
     final removedNames = order.items
         .where((i) => removedIds.contains(i.menuItemId))
-        .map((i) => i.name)
-        .toList();
-    final remaining = order.items
-        .where((i) => !removedIds.contains(i.menuItemId))
-        .length;
+        .map((i) => i.name.replaceFirst('↳ ', ''))
+        .toSet();
     // المدفوع إلكترونياً له نفس الخيارات، والمدير الذي حدّد الناقص يسترجع ما يلزم من ميسر
     final paidOnline = order.paymentMethod == PaymentMethod.mada ||
         order.paymentMethod == PaymentMethod.applePay;
@@ -226,7 +223,7 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
         ),
         actionsOverflowDirection: VerticalDirection.down,
         actions: [
-          if (remaining > 0)
+          if (order.hasItemsLeft)
             ElevatedButton(
               onPressed: () {
                 Navigator.pop(ctx);

@@ -39,6 +39,18 @@ OrderModel _order({
 }
 
 void main() {
+  test('وجبة نفدت كل أصنافها لا تُعد باقية في الطلب', () {
+    OrderItem line(String id, String name) => _item(id, name, 1);
+    OrderModel order(List<OrderItem> items, List<String> out) => OrderModel.fromMap({
+          ..._order(total: 40, items: items).toMap(), 'unavailableItemIds': out,
+        }, 'x');
+    final meal = [line('combo_m', 'وجبة'), line('a', '↳ برجر'), line('b', '↳ كولا')];
+    expect(order(meal, ['b']).hasItemsLeft, true);
+    expect(order(meal, ['a', 'b']).hasItemsLeft, false);
+    expect(order([...meal, line('c', 'سلطة')], ['a', 'b']).hasItemsLeft, true);
+    expect(order([line('c', 'سلطة')], ['c']).hasItemsLeft, false);
+  });
+
   test('المستحق بعد استرداد ميسر يرجعه المطعم بنفسه، ويختفي بعد تأكيده (PAY-006)', () {
     OrderModel paid(Map<String, dynamic> extra) => OrderModel.fromMap({
           'total': 30, 'paidAmount': 35, 'status': 'cancelled',
