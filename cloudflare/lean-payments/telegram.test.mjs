@@ -26,7 +26,7 @@ function setup({ orders = [], tickets = [], checkouts = [], recon = [], config =
     alerts: new Map(), sent: [], calls: [], balanceCalls: 0, fail, orders, checkouts, balance,
   };
   const ctx = {
-    env, now: NOW,
+    env, now: NOW, slow: true,
     telegram: async (method, body) => {
       s.calls.push([method, body]);
       if (method === "getMe") return { ok: true, result: { username: "melz_bot" } };
@@ -47,6 +47,7 @@ function setup({ orders = [], tickets = [], checkouts = [], recon = [], config =
       releaseAlert: async (k) => s.alerts.delete(k),
       listDueReminders: async (now) => [...s.alerts].filter(([, a]) => a.remindAt && a.remindAt <= now).map(([id, a]) => ({ id, ...a })),
       updateAlert: async (k, f) => s.alerts.set(k, { ...s.alerts.get(k), ...f }),
+      listAlertsSince: async (d) => [...s.alerts].filter(([, a]) => new Date(a.createdAt) >= d).map(([id, a]) => ({ id, ...a })),
       listOpenAlerts: async () => [...s.alerts].filter(([, a]) => a.open === true).map(([id, a]) => ({ id, ...a })),
       getOrders: async (ids) => s.orders.filter((o) => ids.includes(o.id)),
       getTickets: async (ids) => tickets.filter((t) => ids.includes(t.id)),
@@ -196,6 +197,40 @@ test("فشل الرد يُعاد، وإيقاف النوع يغلق الحالة
   await runAlerts(off.ctx);
   assert.equal(off.s.sent.length, 1);
   assert.equal([...off.s.alerts.values()][0].open, false);
+});
+
+test("الدورة العادية كل دقيقة: الحديث يصل فوراً ويُرد عليه، بلا قراءة القوائم الكاملة", async () => {
+  const tickets = [{ id: "t1", status: "open", category: "شكوى", createdAt: ago(1), messages: [] }];
+  const t = setup({ tickets, orders: [order({ status: "cancelled" })] });
+  t.ctx.slow = false;
+  for (const heavy of ["listCancelledPaid", "listOpenTickets", "listOpenReconciliations", "listOpenAlerts", "listDueReminders"]) {
+    t.ctx.store[heavy] = () => assert.fail(heavy);
+  }
+  await runAlerts(t.ctx);
+  assert.equal(t.s.sent.length, 2);
+  tickets[0].status = "closed";
+  Object.assign(t.s.orders[0], { paymentStatus: "refunded", refundedAmount: 35 });
+  await runAlerts(t.ctx);
+  await runAlerts(t.ctx);
+  assert.equal(t.s.sent.length, 4);
+});
+
+test("حالة قديمة وطلب أُلغي بساعة جهاز خاطئة: تلتقطهما الدورة الشاملة", async () => {
+  const t = setup({ orders: [order({ status: "cancelled", updatedAt: ago(300) })] });
+  t.ctx.slow = false;
+  await runAlerts(t.ctx);
+  assert.equal(t.s.sent.length, 0);
+  t.ctx.slow = true;
+  await runAlerts(t.ctx);
+  assert.equal(t.s.sent.length, 1);
+  Object.assign(t.s.orders[0], { paymentStatus: "refunded", refundedAmount: 35 });
+  t.ctx.now = new Date(NOW.getTime() + 3 * 60 * 60_000);
+  t.ctx.slow = false;
+  await runAlerts(t.ctx);
+  assert.equal(t.s.sent.length, 1);
+  t.ctx.slow = true;
+  await runAlerts(t.ctx);
+  assert.equal(t.s.sent.length, 2);
 });
 
 test("زر «فتح الاسترجاع» في تنبيه الاسترجاع وتذكيره، وبلا عنوان للإدارة لا زر", async () => {

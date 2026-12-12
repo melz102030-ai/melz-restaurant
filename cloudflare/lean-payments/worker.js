@@ -572,6 +572,7 @@ function firestoreStore(env, tokenPromise) {
     },
     listDueReminders: (now) => queryDocs("telegram_alerts", filter("remindAt", "LESS_THAN_OR_EQUAL", now), 10),
     updateAlert: (key, fields) => patchDoc(`/telegram_alerts/${key}`, fields),
+    listAlertsSince: (since) => queryDocs("telegram_alerts", filter("createdAt", "GREATER_THAN_OR_EQUAL", since), 100),
     listOpenAlerts: () => queryDocs("telegram_alerts", isTrue("open"), 100),
     getTickets: async (ids) => [...(await batchGetDocs(env, await token(), "support_tickets", ids)).values()],
     getReconciliations: async (days) => [...(await batchGetDocs(env, await token(), "reconciliations", days)).values()],
@@ -650,9 +651,9 @@ const telegramContext = (env) => ({
   now: new Date(),
 });
 
-async function runTelegramAlerts(env) {
+async function runTelegramAlerts(env, slow) {
   try {
-    await runAlerts(telegramContext(env));
+    await runAlerts({ ...telegramContext(env), slow });
   } catch (e) {
     console.error("telegram-alerts-failed", String(e).slice(0, 200));
   }
@@ -1703,10 +1704,10 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
-    // كل دقيقتين، في الدقائق التي لا يقرأ فيها فحص الدفعات قائمته الطويلة
-    if (env.TELEGRAM_BOT_TOKEN && new Date(event.scheduledTime ?? Date.now()).getUTCMinutes() % 2 === 1) {
-      ctx.waitUntil(runTelegramAlerts(env));
-    }
+    // البوت كل دقيقة، عدا التي يقرأ فيها فحص الدفعات قائمته الطويلة: عدد الاتصالات في
+    // الدورة محدود، وتأكيد الدفع أولى من التنبيه
+    const tick = new Date(event.scheduledTime ?? Date.now()).getUTCMinutes() % 10;
+    if (env.TELEGRAM_BOT_TOKEN && tick !== 0) ctx.waitUntil(runTelegramAlerts(env, tick === 1));
     if (!onlinePaymentsMode(env)) return;
     ctx.waitUntil(runPendingPaymentsCheck(env));
     ctx.waitUntil(runNightlyReconciliation(env));

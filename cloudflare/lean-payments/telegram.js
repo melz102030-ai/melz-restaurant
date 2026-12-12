@@ -51,7 +51,8 @@ export function balanceStep(alerted, value) {
 }
 
 // كلما اقترب الرصيد من النفاد زاد تكرار السؤال
-const balanceEvery = (value) => (value === null || value === undefined || value > 40 ? 30 : value > 20 ? 10 : 2) * MINUTE;
+// أقل من الدقائق الكاملة بقليل: الجدولة تسبق موعدها أو تتأخر ثوانيَ
+const balanceEvery = (value) => -20_000 + (value === null || value === undefined || value > 40 ? 30 : value > 20 ? 10 : 2) * MINUTE;
 
 // ─── التنبيهات ──────────────────────────────────────────────────────────────
 
@@ -94,8 +95,9 @@ const shortHash = (text) => {
 };
 
 // كل حالة برسالة واحدة: يُحجز مفتاحها قبل الإرسال، ويُفك إن تعذّر الإرسال ليُعاد
+// الدورة العادية كل دقيقة وتقرأ الحديث فقط. والشاملة (slow) كل 10 دقائق وتقرأ ما فاتها
 async function collect(ctx, on) {
-  const { store, now } = ctx;
+  const { store, now, slow } = ctx;
   const found = [];
   const age = (d) => now.getTime() - new Date(d.createdAt).getTime();
 
@@ -112,8 +114,8 @@ async function collect(ctx, on) {
     }
   }
   if (on("refund")) {
-    const recent = await store.listOrdersUpdatedSince(new Date(now.getTime() - 10 * MINUTE));
-    const orders = new Map([...(await store.listCancelledPaid()), ...recent].map((o) => [o.id, o]));
+    const recent = await store.listOrdersUpdatedSince(new Date(now.getTime() - (slow ? 30 : 4) * MINUTE));
+    const orders = new Map([...(slow ? await store.listCancelledPaid() : []), ...recent].map((o) => [o.id, o]));
     for (const o of orders.values()) {
       const due = refundDue(o);
       if (due <= 0) continue;
@@ -129,14 +131,13 @@ async function collect(ctx, on) {
     }
   }
   if (on("support")) {
-    // وقت التذكرة من جهاز العميل وقد يكون خاطئاً، فكل 10 دقائق تُقرأ كل المفتوحة
-    const all = now.getUTCMinutes() % 10 === 1;
-    for (const t of await (all ? store.listOpenTickets() : store.listTicketsSince(new Date(now.getTime() - HOUR)))) {
+    // وقت التذكرة من جهاز العميل وقد يكون خاطئاً، فالدورة الشاملة تقرأ كل المفتوحة
+    for (const t of await (slow ? store.listOpenTickets() : store.listTicketsSince(new Date(now.getTime() - 10 * MINUTE)))) {
       if (t.status !== "open") continue;
       found.push({ key: `support_${t.id}`, kind: "support", ref: t.id, text: `طلب دعم جديد\n${String(t.category ?? "").slice(0, 40)}` });
     }
   }
-  if (on("reconciliation")) {
+  if (slow && on("reconciliation")) {
     for (const r of await store.listOpenReconciliations()) {
       found.push({ key: `recon_${r.id}_${shortHash(r.diffKey)}`, kind: "reconciliation", ref: r.id, text: `فروقات في مطابقة ${r.id}: ${r.diffsCount}\n${diffLines(r)}` });
     }
@@ -175,8 +176,11 @@ function outcome(a, doc) {
 
 // رد على رسالة التنبيه نفسها حين تنتهي حالتها، أياً كان من عالجها
 async function followUp(ctx, on, deliver) {
-  const { store, now } = ctx;
-  const open = await store.listOpenAlerts();
+  const { store, now, slow } = ctx;
+  // حالة مفتوحة منذ أيام لا تُقرأ كل دقيقة
+  const open = slow
+    ? await store.listOpenAlerts()
+    : (await store.listAlertsSince(new Date(now.getTime() - 2 * HOUR))).filter((a) => a.open === true);
   if (open.length === 0) return;
   const refs = (...kinds) => [...new Set(open.filter((a) => kinds.includes(a.kind)).map((a) => a.ref))];
   const byId = (list) => new Map(list.map((d) => [d.id, d]));
@@ -242,7 +246,7 @@ export async function runAlerts(ctx) {
 
   // نقص الأصناف ثم الإلغاء يترك للطلب تذكيرين: يُرسل واحد
   const reminded = new Set();
-  for (const a of await store.listDueReminders(now)) {
+  for (const a of ctx.slow ? await store.listDueReminders(now) : []) {
     const order = on("refund") && a.ref && !reminded.has(a.ref) ? await store.getOrder(a.ref) : null;
     const due = order ? refundDue(order) : 0;
     if (due > 0 && !(await deliver(`تذكير: لم يُسترجع المبلغ بعد\nالطلب ${number(order)} · ${money(due)}`, { keyboard: refundsButton(ctx.env), replyTo: a.messageId }))) continue;
