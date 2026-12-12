@@ -47,6 +47,7 @@ class _AuthRefreshNotifier extends ChangeNotifier {
 final _routerProvider = Provider<GoRouter>((ref) {
   final refreshNotifier = _AuthRefreshNotifier(ref);
   ref.onDispose(refreshNotifier.dispose);
+  var firstLocation = true;
 
   return GoRouter(
     navigatorKey: _rootKey,
@@ -55,6 +56,8 @@ final _routerProvider = Provider<GoRouter>((ref) {
     redirect: (context, state) {
       final user = ref.read(authProvider);
       final loc = state.matchedLocation;
+      final isFirst = firstLocation;
+      firstLocation = false;
       final isStaffAuthRoute = loc == '/staff-login';
       final isAdminRoute = loc.startsWith('/admin');
       final isDriverRoute = loc.startsWith('/driver');
@@ -84,6 +87,12 @@ final _routerProvider = Provider<GoRouter>((ref) {
         if (isStaffHost && !staffArea && (user == null || user.role == UserRole.customer)) {
           return '/staff-login';
         }
+      }
+
+      // فتح المنيو أو تحديثه يبدأ باختيار الاستلام أو التوصيل. السلة والتتبع والدفع تفتح
+      // كما هي، واختيار العميل محفوظ لها (order_type_provider.dart)
+      if (isFirst && loc == '/home' && (user == null || user.role == UserRole.customer)) {
+        return '/order-type';
       }
 
       if (user == null) {

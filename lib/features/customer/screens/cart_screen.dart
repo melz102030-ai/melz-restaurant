@@ -635,7 +635,10 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                         const SizedBox(height: 16),
                         _OrderTypeToggle(
                           orderType: _orderType,
-                          onChanged: (t) => setState(() => _orderType = t),
+                          onChanged: (t) {
+                            setState(() => _orderType = t);
+                            ref.read(orderTypeProvider.notifier).state = t;
+                          },
                         ),
                       ],
 

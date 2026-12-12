@@ -225,6 +225,7 @@ async function customerPlacesOrder(browser, phone) {
   activePage = page;
   watch(page);
   await page.goto(`${BASE}/#/home`);
+  await tapElement(page, /استلام من الفرع/);
   await openItemPastNotice(page, /صوصات/, /صوص كوكتيل/);
 
   step = "العميل: اختيار ٥ كوكتيل و٣ كاتشب";
