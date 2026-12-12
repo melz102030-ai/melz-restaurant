@@ -340,11 +340,13 @@
   .order-top .order-id { font-size: 15px; color: var(--text-primary); background: var(--surface); }
   .order-top .pill { font-size: 15px; padding: 4px 10px; background: var(--surface); }
   .order-top + .order-head { padding-top: 12px; }
-  /* الدفع الإلكتروني في رأس البطاقة: أخضر مملوء إن دُفع، وبرتقالي فاتح إن لم يتأكد */
+  /* الدفع الإلكتروني في رأس البطاقة: أخضر مملوء إن دُفع، وبرتقالي فاتح إن لم يتأكد.
+     والنقد والتحويل أزرق */
   .pay-badge {
     font-size: 13px; font-weight: bold; padding: 4px 11px; border-radius: 20px; white-space: nowrap;
   }
   .pay-badge.paid { background: #16a34a; color: #fff; }
+  .pay-badge.unpaid { background: #1d6fd1; color: #fff; }
   .pay-badge.waiting { background: rgba(255,152,0,.16); color: #b26a00; }
   .paid-refund-note {
     font-size: 12.5px; font-weight: bold; color: #b26a00; margin-top: 10px;

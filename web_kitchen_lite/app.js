@@ -509,6 +509,8 @@ var PAYMENT_LABEL = {
   cash: 'نقداً عند الاستلام', card: 'بطاقة بنكية', applePay: 'Apple Pay', mada: 'مدى',
   manualBankTransfer: 'تحويل بنكي',
 };
+// شارة رأس البطاقة لغير الدفع الإلكتروني
+var UNPAID_BADGE = { cash: 'نقداً', manualBankTransfer: 'تحويل بنكي' };
 // الصيغ 05 و5 و9665 للرقم نفسه
 function isSamePhone(name, phone) {
   var a = String(name).trim();
@@ -727,7 +729,7 @@ function buildOrderCard(order, index) {
     // الدفع الإلكتروني ظاهر حتى والطلب مطوي. لا يُسلَّم قبل تأكيد ميسر (والقواعد ترفضه أيضاً)
     isOnlinePayment(order) ? el('span', { class: 'pay-badge' + (isPaidOnline(order) ? ' paid' : ' waiting') }, [
       isPaidOnline(order) ? paidLabel(order) : 'بانتظار الدفع',
-    ]) : null,
+    ]) : UNPAID_BADGE[order.paymentMethod] ? el('span', { class: 'pay-badge unpaid' }, [UNPAID_BADGE[order.paymentMethod]]) : null,
     el('div', { class: 'order-total' }, [order.total.toFixed(2) + ' ر.س']),
     el('span', { class: 'fold-icon' }, [cardOpen ? '▲' : '▼']),
   ]));
@@ -1130,7 +1132,8 @@ function buildReceiptPlainText(order) {
   lines.push('طلب رقم ' + pad4(order.orderNumber));
   lines.push(df.format(order.createdAt));
   lines.push(sep);
-  lines.push('العميل: ' + order.customerName);
+  // من لم يسجّل اسماً يُحفظ جواله مكان الاسم، فلا يُكرَّر
+  if (!isSamePhone(order.customerName, order.customerPhone)) lines.push('العميل: ' + order.customerName);
   lines.push('الجوال: ' + order.customerPhone);
   lines.push('النوع: ' + (order.orderType === 'delivery' ? 'توصيل' : 'استلام من المطعم'));
   if (order.orderType === 'delivery' && order.deliveryAddress) lines.push('العنوان: ' + order.deliveryAddress);
@@ -1164,11 +1167,12 @@ function buildReceiptPlainText(order) {
       });
     if (item.note && item.note.trim()) lines.push('ملاحظة: ' + item.note);
   });
+  // مع الأصناف وقبل الحساب، حتى يراها من يجهّز الطلب
+  if (order.notes && order.notes.trim()) { lines.push(sep); lines.push('ملاحظات العميل: ' + order.notes.trim()); }
   lines.push(sep);
   if (order.deliveryFee > 0) lines.push('التوصيل: ' + order.deliveryFee.toFixed(2));
   lines.push('الإجمالي: ' + order.total.toFixed(2));
   lines.push(paymentLine(order));
-  if (order.notes) { lines.push(sep); lines.push('ملاحظات: ' + order.notes); }
   lines.push(sep);
   lines.push('شكراً لطلبك من ' + state.settings.restaurantName);
   return lines.join('\n');
