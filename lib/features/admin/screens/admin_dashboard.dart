@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_animate/flutter_animate.dart';
-import 'package:fl_chart/fl_chart.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../../core/constants/app_colors.dart';
@@ -12,6 +10,7 @@ import '../../../core/services/settings_service.dart';
 import '../../../shared/widgets/gradient_container.dart';
 import '../../../shared/widgets/loading_widget.dart';
 import '../providers/admin_provider.dart';
+import '../widgets/needs_action_section.dart';
 
 class AdminDashboard extends ConsumerWidget {
   const AdminDashboard({super.key});
@@ -30,7 +29,6 @@ class AdminDashboard extends ConsumerWidget {
     // لتُستبعد بسقف علوي حقيقي
     final statsAsync =
         ref.watch(adminOrderStatsProvider((from: todayStart, to: null)));
-    final dailyAsync = ref.watch(dailyStatsProvider);
     final settings = ref.watch(settingsProvider);
     final activeOrdersAsync = ref.watch(allOrdersProvider(null));
 
@@ -62,7 +60,6 @@ class AdminDashboard extends ConsumerWidget {
       body: RefreshIndicator(
         onRefresh: () async {
           ref.invalidate(adminOrderStatsProvider);
-          ref.invalidate(dailyStatsProvider);
         },
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(16),
@@ -92,107 +89,7 @@ class AdminDashboard extends ConsumerWidget {
 
               const SizedBox(height: 24),
 
-              // Daily revenue chart
-              dailyAsync.when(
-                data: (dailyData) {
-                  if (dailyData.isEmpty) return const SizedBox.shrink();
-                  return Container(
-                    padding: const EdgeInsets.all(20),
-                    decoration: BoxDecoration(
-                      color: AppColors.cardBackground,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: Colors.black.withOpacity(0.06)),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'الإيرادات - آخر 7 أيام',
-                          style: TextStyle(
-                            color: AppColors.textPrimary,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 16,
-                          ),
-                        ),
-                        const SizedBox(height: 20),
-                        SizedBox(
-                          height: 200,
-                          child: BarChart(
-                            BarChartData(
-                              alignment: BarChartAlignment.spaceAround,
-                              maxY: dailyData
-                                  .map((d) => (d['revenue'] as double))
-                                  .fold(0.0, (a, b) => a > b ? a : b) * 1.2,
-                              barTouchData: BarTouchData(
-                                touchTooltipData: BarTouchTooltipData(
-                                  getTooltipColor: (_) => AppColors.surface,
-                                  getTooltipItem: (group, _, rod, __) {
-                                    return BarTooltipItem(
-                                      '${rod.toY.toStringAsFixed(0)} ر.س',
-                                      TextStyle(color: AppColors.purple),
-                                    );
-                                  },
-                                ),
-                              ),
-                              titlesData: FlTitlesData(
-                                show: true,
-                                bottomTitles: AxisTitles(
-                                  sideTitles: SideTitles(
-                                    showTitles: true,
-                                    getTitlesWidget: (v, _) {
-                                      final idx = v.toInt();
-                                      if (idx >= dailyData.length) return const SizedBox();
-                                      final date = dailyData[idx]['date'] as String;
-                                      final parts = date.split('-');
-                                      return Text(
-                                        '${parts[2]}/${parts[1]}',
-                                        style: TextStyle(
-                                          color: AppColors.textHint,
-                                          fontSize: 10,
-                                        ),
-                                      );
-                                    },
-                                  ),
-                                ),
-                                leftTitles: const AxisTitles(
-                                  sideTitles: SideTitles(showTitles: false),
-                                ),
-                                topTitles: const AxisTitles(
-                                  sideTitles: SideTitles(showTitles: false),
-                                ),
-                                rightTitles: const AxisTitles(
-                                  sideTitles: SideTitles(showTitles: false),
-                                ),
-                              ),
-                              gridData: const FlGridData(show: false),
-                              borderData: FlBorderData(show: false),
-                              barGroups: dailyData.asMap().entries.map((e) {
-                                return BarChartGroupData(
-                                  x: e.key,
-                                  barRods: [
-                                    BarChartRodData(
-                                      toY: (e.value['revenue'] as double),
-                                      gradient: AppColors.primaryGradient,
-                                      width: 20,
-                                      borderRadius: const BorderRadius.vertical(
-                                        top: Radius.circular(6),
-                                      ),
-                                    ),
-                                  ],
-                                );
-                              }).toList(),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ).animate().fadeIn(delay: 200.ms);
-                },
-                loading: () => const LoadingWidget(),
-                error: (_, __) => const SizedBox.shrink(),
-              ),
-
-              const SizedBox(height: 24),
+              const NeedsActionSection(),
 
               // Active orders
               Row(

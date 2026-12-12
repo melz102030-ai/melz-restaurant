@@ -783,17 +783,18 @@ function buildOrderCard(order, index) {
     card.appendChild(buildDriverPanel(order));
   }
 
-  // Actions — زر أساسي واحد فقط (الخطوة التالية) بلون بنفسجي موحّد؛ الباقي
-  // أزرار محايدة (ghost) ما عدا الإلغاء (نص أحمر بلا تعبئة)
-  var actionsRow = el('div', { class: 'action-btns' });
-  actionsRow.appendChild(actionBtn('طباعة', 'ghost', function () { printOrder(order); }));
+  // جهتان: الخطوة التالية والطباعة معاً في جهة البداية، و«غير متوفر» و«إلغاء» في
+  // الطرف المقابل، فلا يُضغط الإلغاء خطأً مكان التأكيد
+  var mainBtns = el('div', { class: 'action-group' });
+  var awayBtns = el('div', { class: 'action-group away' });
+  mainBtns.appendChild(actionBtn('طباعة', 'ghost', function () { printOrder(order); }));
 
   if (!isTerminal) {
     var unavailBtn = actionBtn('غير متوفر', 'ghost', function () {
       openUnavailableItemsModal(order);
     });
     unavailBtn.style.color = 'var(--error)';
-    actionsRow.appendChild(unavailBtn);
+    awayBtns.appendChild(unavailBtn);
   }
 
   function doUpdate(newStatus, btnEl, minutesOverride) {
@@ -840,7 +841,7 @@ function buildOrderCard(order, index) {
   }
 
   if (order.status === 'pending') {
-    actionsRow.appendChild(actionBtn('تأكيد', 'primary', function (btnEl) {
+    mainBtns.prepend(actionBtn('تأكيد', 'primary', function (btnEl) {
       openWaitTimeModal(function (minutes) {
         if (order.driverId && !order.driverAcceptedAt) {
           openConfirmModal(
@@ -855,20 +856,20 @@ function buildOrderCard(order, index) {
     }));
   }
   if (order.status === 'confirmed') {
-    actionsRow.appendChild(actionBtn('بدء التحضير', 'primary', function (btnEl) { doUpdate('preparing', btnEl); }));
+    mainBtns.prepend(actionBtn('بدء التحضير', 'primary', function (btnEl) { doUpdate('preparing', btnEl); }));
   }
   if (order.status === 'preparing') {
-    actionsRow.appendChild(actionBtn('جاهز', 'primary', function (btnEl) { doUpdate('ready', btnEl); }));
+    mainBtns.prepend(actionBtn('جاهز', 'primary', function (btnEl) { doUpdate('ready', btnEl); }));
   }
   var handoffBlocked = isOnlinePayment(order) && order.paymentStatus !== 'paid';
   if (order.status === 'ready' && order.orderType === 'pickup' && !handoffBlocked) {
-    actionsRow.appendChild(actionBtn('تم التسليم', 'primary', function (btnEl) { doUpdate('delivered', btnEl); }));
+    mainBtns.prepend(actionBtn('تم التسليم', 'primary', function (btnEl) { doUpdate('delivered', btnEl); }));
   }
   if (order.status === 'outForDelivery') {
-    actionsRow.appendChild(actionBtn('تم التسليم', 'primary', function (btnEl) { doUpdate('delivered', btnEl); }));
+    mainBtns.prepend(actionBtn('تم التسليم', 'primary', function (btnEl) { doUpdate('delivered', btnEl); }));
   }
   if (order.status !== 'ready' && order.status !== 'outForDelivery' && !isTerminal) {
-    actionsRow.appendChild(actionBtn('إلغاء', 'danger', function (btnEl) {
+    awayBtns.appendChild(actionBtn('إلغاء', 'danger', function (btnEl) {
       var cancelText = 'هل تريد إلغاء طلب "' + order.customerName + '"؟ لا يمكن التراجع عن هذا.';
       if (isPaidOnline(order)) {
         cancelText = 'هذا الطلب ' + paidLabel(order) + ' (' + order.total.toFixed(2) + ' ر.س). ألغِه في الحالات الاضطرارية فقط، وتعيد الإدارة المبلغ للعميل.';
@@ -878,7 +879,7 @@ function buildOrderCard(order, index) {
     }));
   }
 
-  var actionsWrap = el('div', { class: 'order-actions' }, [actionsRow]);
+  var actionsWrap = el('div', { class: 'order-actions' }, [mainBtns, awayBtns]);
   card.appendChild(actionsWrap);
 
   return card;

@@ -356,6 +356,13 @@ class OrderModel {
     return due > 0.009 ? due : 0;
   }
 
+  // أرفق العميل إيصال التحويل والإدارة لم تؤكد وصوله بعد
+  bool get awaitsTransferReview =>
+      paymentMethod == PaymentMethod.manualBankTransfer &&
+      paymentStatus == PaymentStatus.pending &&
+      paymentReceiptUrl != null &&
+      status != OrderStatus.cancelled;
+
   // الوقت المتبقي حتى الجاهزية (سالب = تأخير)
   Duration? get remainingTime {
     if (estimatedMinutes == null || estimatedSetAt == null) return null;

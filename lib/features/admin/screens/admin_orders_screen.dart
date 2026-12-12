@@ -17,7 +17,9 @@ import '../../../shared/widgets/gradient_container.dart';
 import '../providers/admin_provider.dart';
 
 class AdminOrdersScreen extends ConsumerStatefulWidget {
-  const AdminOrdersScreen({super.key});
+  // يفتح تبويب «استرجاع» مباشرة (من «يحتاج إجراءك» في الرئيسية)
+  final bool openRefunds;
+  const AdminOrdersScreen({super.key, this.openRefunds = false});
 
   @override
   ConsumerState<AdminOrdersScreen> createState() => _AdminOrdersScreenState();
@@ -40,7 +42,11 @@ class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: _tabs.length + 1, vsync: this);
+    _tabController = TabController(
+      length: _tabs.length + 1,
+      vsync: this,
+      initialIndex: widget.openRefunds ? _tabs.length : 0,
+    );
   }
 
   @override

@@ -212,14 +212,15 @@
   }
 
   .order-actions {
-    padding: 10px 12px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+    padding: 10px 12px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
     border-top: 1px solid var(--bg);
   }
   .text-btn {
     border: none; background: transparent; color: var(--text-hint); font-size: 12px; font-weight: bold;
     cursor: pointer; padding: 6px 4px; flex-shrink: 0;
   }
-  .action-btns { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; flex: 1; min-width: 0; }
+  .action-group { display: flex; gap: 8px; }
+  .action-group.away { margin-inline-start: auto; }
   .action-btn {
     border: 1.5px solid transparent; background: transparent; color: var(--text-secondary);
     font-size: 12px; font-weight: bold; padding: 8px 12px; border-radius: 9px;
@@ -227,7 +228,7 @@
   }
   .action-btn.ghost { border-color: var(--surface-light); color: var(--text-secondary); }
   .action-btn.danger { color: var(--error); border-color: rgba(244,67,54,.3); }
-  .action-btn.primary { background: var(--purple); color: #fff; border-color: var(--purple); }
+  .action-btn.primary { background: var(--purple); color: #fff; border-color: var(--purple); padding-inline: 20px; }
   .action-btn.loading { opacity: .6; pointer-events: none; }
 
   /* ── Modal ───────────────────────────────────────────────── */
