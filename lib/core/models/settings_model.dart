@@ -1,4 +1,5 @@
 import '../config/tenant.dart';
+import 'order_model.dart';
 import 'work_shift_model.dart';
 
 // سياسة قبول الدفع النقدي — الدفع الإلكتروني (بطاقة/آبل باي/مدى) غير مفعّل
@@ -133,6 +134,19 @@ class RestaurantSettings {
         return !isDelivery;
     }
   }
+
+  // طرق الدفع التي يراها العميل في السلة لنوع الطلب، بترتيب عرضها. الموقوفة لا تظهر أصلاً
+  List<PaymentMethod> paymentMethodsFor({
+    required bool isDelivery,
+    required bool online,
+    required bool applePay,
+  }) =>
+      [
+        if (cashAllowedFor(isDelivery: isDelivery)) PaymentMethod.cash,
+        if (bankTransferEnabled && hasBankTransferInfo) PaymentMethod.manualBankTransfer,
+        if (online) PaymentMethod.mada,
+        if (online && applePay) PaymentMethod.applePay,
+      ];
 
   bool get hasRestaurantLocation => restaurantLat != null && restaurantLng != null;
 
