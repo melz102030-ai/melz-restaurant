@@ -13,7 +13,6 @@ import '../../../core/services/app_theme_service.dart';
 import '../../../core/services/cloudinary_service.dart';
 import '../../../core/services/settings_service.dart';
 import '../../../shared/widgets/app_button.dart';
-import '../../../shared/widgets/gradient_container.dart';
 
 class AdminAppearanceScreen extends ConsumerStatefulWidget {
   const AdminAppearanceScreen({super.key});
