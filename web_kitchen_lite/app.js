@@ -1213,6 +1213,16 @@ function openPrintFailedModal(order, reason) {
   openModal('تعذّرت الطباعة', body, [actions]);
 }
 
+// النسخة التجريبية وحدها: جهاز بلا تطبيق الطباعة يعرض نص الفاتورة نفسه على الشاشة
+function openReceiptPreview(text) {
+  openModal('معاينة الفاتورة', el('div', { class: 'modal-body' }, [
+    el('div', { style: 'white-space:pre-wrap;width:240px;margin:0 auto;padding:14px 12px;' +
+      'background:#fff;color:#000;font-weight:bold;font-size:15px;line-height:1.7;border-radius:6px' }, [text]),
+  ]), [el('div', { class: 'modal-actions' }, [
+    el('button', { class: 'btn-ghost', onclick: closeModal }, ['إغلاق']),
+  ])]);
+}
+
 // هذه الصفحة مخصَّصة لأجهزة Sunmi التي عليها تطبيق الجسر (راجع
 // sunmi_print_bridge/). الفشل يظهر للموظف حتى لا يضيع طلب مؤكد بلا تذكرة، وجهاز
 // لم يتصل به الجسر قط (مثل كمبيوتر المدير) يكتفي بتنبيه صغير بدل نافذة مع كل طلب.
@@ -1238,6 +1248,8 @@ function printOrder(order, isRetry) {
     console.warn('Sunmi bridge print failed', e);
     if (bridgeSeenOnThisDevice()) {
       openPrintFailedModal(order, 'تطبيق الطباعة لا يستجيب. تأكد أنه يعمل على الجهاز.');
+    } else if (/-staging$/.test(firebase.app().options.projectId)) {
+      openReceiptPreview(text);
     } else {
       toast('لم تُطبع الفاتورة: لا يوجد تطبيق طباعة على هذا الجهاز');
     }
