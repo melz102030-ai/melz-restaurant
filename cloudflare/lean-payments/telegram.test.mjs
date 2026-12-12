@@ -33,6 +33,7 @@ function setup({ orders = [], tickets = [], checkouts = [], recon = [], config =
       if (method === "sendMessage") {
         if (s.fail) return { ok: false, error: "Forbidden: bot was kicked" };
         s.sent.push(body);
+        return { ok: true, result: { message_id: s.sent.length } };
       }
       return { ok: true, result: true };
     },
@@ -45,7 +46,11 @@ function setup({ orders = [], tickets = [], checkouts = [], recon = [], config =
       claimAlert: async (k, f) => (s.alerts.has(k) ? false : (s.alerts.set(k, f), true)),
       releaseAlert: async (k) => s.alerts.delete(k),
       listDueReminders: async (now) => [...s.alerts].filter(([, a]) => a.remindAt && a.remindAt <= now).map(([id, a]) => ({ id, ...a })),
-      clearReminder: async (k) => s.alerts.set(k, { ...s.alerts.get(k), remindAt: null }),
+      updateAlert: async (k, f) => s.alerts.set(k, { ...s.alerts.get(k), ...f }),
+      listOpenAlerts: async () => [...s.alerts].filter(([, a]) => a.open === true).map(([id, a]) => ({ id, ...a })),
+      getOrders: async (ids) => s.orders.filter((o) => ids.includes(o.id)),
+      getTickets: async (ids) => tickets.filter((t) => ids.includes(t.id)),
+      getReconciliations: async (ids) => recon.filter((r) => ids.includes(r.id)),
       listPendingOrders: async () => s.orders.filter((o) => o.paymentOpen),
       listCheckoutsToAlert: async () => s.checkouts.filter((c) => c.needsAlert),
       updateCheckout: async (id, f) => Object.assign(s.checkouts.find((c) => c.id === id), f),
@@ -117,11 +122,96 @@ test("مبلغ يُسترجع: للملغى والناقص، وتذكير بعد
   assert.match(t.texts()[1], /#1454 \(نقصت أصنافه\) · 5\.00/);
 
   t.s.orders[1].refundedAmount = 5;
+  await runAlerts(t.ctx);
+  assert.match(t.s.sent.pop().text, /تم الاسترجاع: 5\.00/);
   t.ctx.now = new Date(NOW.getTime() + 121 * 60_000);
   await runAlerts(t.ctx);
   await runAlerts(t.ctx);
   assert.equal(t.s.sent.length, 3);
   assert.match(t.texts()[2], /تذكير.*\n.*#1453/);
+});
+
+test("عند انتهاء الحالة يرد البوت على رسالتها مرة واحدة، ولا يرد قبل انتهائها", async () => {
+  const tickets = [{ id: "t1", status: "open", category: "شكوى", createdAt: ago(1), messages: [] }];
+  const recon = [{ id: "2026-12-11", status: "diff", diffsCount: 1, diffKey: "k", diffs: [] }];
+  const t = setup({ tickets, recon, orders: [
+    order({ status: "cancelled" }),
+    order({ id: "chk_0000000000000002", orderNumber: 1454, paymentStatus: "pending", paymentOpen: true }),
+    order({ id: "chk_0000000000000003", orderNumber: 1455, paymentStatus: "pending", paymentOpen: true }),
+  ] });
+  await runAlerts(t.ctx);
+  assert.equal(t.s.sent.length, 5);
+  await runAlerts(t.ctx);
+  assert.equal(t.s.sent.length, 5);
+  const original = (pattern) => t.s.sent.findIndex((m) => pattern.test(m.text)) + 1;
+  const refundId = original(/#1453/);
+
+  // استُرجع من الإدارة أو من لوحة ميسر: البوت يقرأ الطلب نفسه
+  Object.assign(t.s.orders[0], { paymentStatus: "refunded", refundedAmount: 35, refundedAt: "2026-12-12T17:40:00Z" });
+  Object.assign(t.s.orders[1], { paymentStatus: "paid", paymentOpen: false, paidAt: "2026-12-12T06:05:00Z" });
+  Object.assign(t.s.orders[2], { status: "cancelled" });
+  tickets[0].status = "closed";
+  recon[0].reviewedAt = NOW.toISOString();
+  await runAlerts(t.ctx);
+  await runAlerts(t.ctx);
+  const replies = t.s.sent.slice(5);
+  assert.equal(replies.length, 5);
+  const to = (id) => replies.find((m) => m.reply_parameters.message_id === id).text;
+  assert.match(to(refundId), /تم الاسترجاع: 35\.00 ر\.س، 8:40 م/);
+  assert.match(to(original(/#1454/)), /تأكد الدفع، 9:05 ص/);
+  assert.match(to(original(/#1455/)), /أُلغي الطلب/);
+  assert.match(to(original(/طلب دعم جديد/)), /أُغلق طلب الدعم/);
+  assert.match(to(original(/فروقات في مطابقة/)), /تمت المراجعة/);
+});
+
+test("نقص أصناف ثم إلغاء: رد واحد بالمبلغ الأخير", async () => {
+  const t = setup({ orders: [order({ total: 30 })] });
+  await runAlerts(t.ctx);
+  t.s.orders[0].status = "cancelled";
+  t.ctx.now = new Date(NOW.getTime() + 60_000);
+  await runAlerts(t.ctx);
+  assert.equal(t.s.sent.length, 2);
+  Object.assign(t.s.orders[0], { paymentStatus: "refunded", refundedAmount: 35 });
+  await runAlerts(t.ctx);
+  await runAlerts(t.ctx);
+  assert.equal(t.s.sent.length, 3);
+  assert.match(t.texts()[2], /تم الاسترجاع: 35\.00/);
+  assert.equal(t.s.sent[2].reply_parameters.message_id, 2);
+});
+
+test("فشل الرد يُعاد، وإيقاف النوع يغلق الحالة بلا رد", async () => {
+  const t = setup({ orders: [order({ status: "cancelled" })] });
+  await runAlerts(t.ctx);
+  Object.assign(t.s.orders[0], { paymentStatus: "refunded", refundedAmount: 35 });
+  t.s.fail = true;
+  await runAlerts(t.ctx);
+  t.s.fail = false;
+  await runAlerts(t.ctx);
+  assert.equal(t.s.sent.length, 2);
+
+  const off = setup({ orders: [order({ status: "cancelled" })] });
+  await runAlerts(off.ctx);
+  Object.assign(off.s.orders[0], { paymentStatus: "refunded", refundedAmount: 35 });
+  off.s.config.alerts = { refund: false };
+  await runAlerts(off.ctx);
+  assert.equal(off.s.sent.length, 1);
+  assert.equal([...off.s.alerts.values()][0].open, false);
+});
+
+test("زر «فتح الاسترجاع» في تنبيه الاسترجاع وتذكيره، وبلا عنوان للإدارة لا زر", async () => {
+  const t = setup({ orders: [order({ status: "cancelled" })] });
+  t.ctx.env = { ...env, ADMIN_URL: "https://admin.test" };
+  await runAlerts(t.ctx);
+  t.ctx.now = new Date(NOW.getTime() + 121 * 60_000);
+  await runAlerts(t.ctx);
+  assert.equal(t.s.sent.length, 2);
+  for (const m of t.s.sent) {
+    assert.equal(m.reply_markup.inline_keyboard[0][0].url, "https://admin.test/#/admin/orders?tab=refunds");
+  }
+  const bare = setup({ orders: [order({ status: "cancelled" })] });
+  await runAlerts(bare.ctx);
+  assert.equal(bare.s.sent[0].reply_markup, undefined);
+  assert.match(bare.texts()[0], /من الإدارة: الطلبات/);
 });
 
 test("الطلب النقدي الملغى والتحويل لا يظهران في الاسترجاع", () => {

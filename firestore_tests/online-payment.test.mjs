@@ -217,7 +217,7 @@ test("بوت تيليجرام على قاعدة بيانات حقيقية: ال�
   await put("support_tickets/tg_ticket", { status: "open", category: "شكوى", createdAt: now, updatedAt: now, messages: [] });
   await put("reconciliations/2026-01-01", { day: "2026-01-01", status: "diff", diffsCount: 1, diffKey: "k", reviewedAt: null, diffs: [] });
   await put("reconciliations/2026-01-02", { day: "2026-01-02", status: "diff", diffsCount: 1, diffKey: "k", reviewedAt: now, diffs: [] });
-  await put("telegram_alerts/tg_old", { orderId: "tg_cancelled", remindAt: new Date(now.getTime() - 60_000) });
+  await put("telegram_alerts/tg_old", { ref: "tg_cancelled", remindAt: new Date(now.getTime() - 60_000) });
 
   const sent = [];
   const realFetch = globalThis.fetch;
@@ -225,7 +225,7 @@ test("بوت تيليجرام على قاعدة بيانات حقيقية: ال�
     const url = new URL(typeof input === "string" ? input : input.url);
     if (url.hostname !== "api.telegram.org") return realFetch(input, init);
     if (url.pathname.endsWith("/sendMessage")) sent.push(JSON.parse(init.body).text);
-    return Response.json({ ok: true, result: true });
+    return Response.json({ ok: true, result: { message_id: sent.length } });
   };
   try {
     const tick = async () => {
@@ -243,6 +243,21 @@ test("بوت تيليجرام على قاعدة بيانات حقيقية: ال�
     const before = sent.length;
     await tick();
     assert.equal(sent.length, before);
+
+    // انتهت الحالات: رد واحد لكل منها
+    await put("orders/tg_cancelled", {
+      orderNumber: 900001, status: "cancelled", paymentMethod: "mada", paymentStatus: "refunded", orderType: "pickup",
+      total: 35, paidAmount: 35, refundedAmount: 35, refundedAt: now, customerId: "tg", createdAt: now, updatedAt: now, items: [],
+    });
+    await put("support_tickets/tg_ticket", { status: "closed", category: "شكوى", createdAt: now, updatedAt: now, messages: [] });
+    await put("reconciliations/2026-01-01", { day: "2026-01-01", status: "diff", diffsCount: 1, diffKey: "k", reviewedAt: now, diffs: [] });
+    await tick();
+    await tick();
+    const replies = sent.slice(before).join("\n");
+    assert.equal(sent.length, before + 3, replies);
+    assert.match(replies, /تم الاسترجاع: 35\.00/);
+    assert.match(replies, /أُغلق طلب الدعم/);
+    assert.match(replies, /تمت المراجعة/);
 
     const { webhookSecret } = await import("../cloudflare/lean-payments/telegram.js");
     const secret = await webhookSecret(bot);

@@ -509,6 +509,14 @@ var PAYMENT_LABEL = {
   cash: 'نقداً عند الاستلام', card: 'بطاقة بنكية', applePay: 'Apple Pay', mada: 'مدى',
   manualBankTransfer: 'تحويل بنكي',
 };
+// الصيغ 05 و5 و9665 للرقم نفسه
+function isSamePhone(name, phone) {
+  var a = String(name).trim();
+  if (!/^\+?[\d\s]+$/.test(a)) return false;
+  var last9 = function (v) { return String(v).replace(/\D/g, '').slice(-9); };
+  return last9(a).length === 9 && last9(a) === last9(phone);
+}
+
 function isOnlinePayment(order) {
   return order.paymentMethod === 'mada' || order.paymentMethod === 'applePay';
 }
@@ -730,7 +738,9 @@ function buildOrderCard(order, index) {
 
   var head = el('div', { class: 'order-head' }, [
     el('div', { class: 'order-info' }, [
-      el('div', { class: 'order-name' }, [order.customerName]),
+      // بلا اسم يُحفظ الجوال مكانه، فلا يُعرض مرتين
+      isSamePhone(order.customerName, order.customerPhone)
+        ? null : el('div', { class: 'order-name' }, [order.customerName]),
       el('div', { class: 'order-phone-row' }, [
         el('div', {
           class: 'order-phone', onclick: function () { window.location.href = 'tel:' + order.customerPhone; },

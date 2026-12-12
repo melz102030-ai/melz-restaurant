@@ -44,6 +44,8 @@ crons = ["* * * * *"]
 
 [env.staging.vars]
 FIREBASE_PROJECT_ID = "melz-staging"
+# زر «فتح الاسترجاع» في تنبيهات تيليجرام (STAFF_URL في staging/melz.json)
+ADMIN_URL = "https://melz-staging-admin.web.app"
 STAGING_FIXED_OTP = "1111"
 # الدفع الإلكتروني بمفاتيح ميسر التجريبية (المرحلة 2). لا يعمل إلا على مشروع -staging (payments.js)
 ONLINE_PAYMENTS = "test"

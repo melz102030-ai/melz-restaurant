@@ -17,6 +17,8 @@ const LINK_CODE_MS = 10 * MINUTE;
 const LINK_ATTEMPTS = 5;
 // سقف الرسائل في الدورة الواحدة. ما زاد يُرسل في التالية
 const MAX_SENDS = 5;
+// بعدها لا تُتابع الحالة، فلا تُقرأ بلا نهاية
+const FOLLOW_FOR_MS = 14 * DAY;
 
 export const ALERTS = ["unconfirmed", "mismatch", "refund", "support", "balance", "reconciliation"];
 
@@ -53,14 +55,21 @@ const balanceEvery = (value) => (value === null || value === undefined || value 
 
 // ─── التنبيهات ──────────────────────────────────────────────────────────────
 
-async function send(ctx, chatId, text, keyboard) {
+async function send(ctx, chatId, text, { keyboard, replyTo } = {}) {
   const title = ctx.env.FIREBASE_PROJECT_ID?.endsWith("-staging") ? "[تجريبي] " : "";
   return ctx.telegram("sendMessage", {
     chat_id: chatId,
     text: (title + text).slice(0, 4000),
     ...(keyboard && { reply_markup: keyboard }),
+    // إن حُذفت الرسالة الأصلية يصل الرد رسالة مستقلة
+    ...(replyTo && { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } }),
   });
 }
+
+// يفتح تبويب «استرجاع» في الإدارة. بلا عنوان للإدارة لا زر
+const refundsButton = (env) => (env.ADMIN_URL
+  ? { inline_keyboard: [[{ text: "فتح الاسترجاع", url: `${env.ADMIN_URL}/#/admin/orders?tab=refunds` }]] }
+  : undefined);
 
 const DIFF_LABELS = {
   "payment-without-order": "دفعة بلا طلب",
@@ -99,7 +108,7 @@ async function collect(ctx, on) {
         mismatch: "ميسر: الدفعة لا تطابق الطلب",
         "moyasar-unavailable": "تعذّر الوصول لميسر",
       }[o.paymentCheck] ?? "راجع الدفعة في لوحة ميسر";
-      found.push({ key: `unconfirmed_${o.id}`, text: `دفعة لم تتأكد\nالطلب ${number(o)} · ${money(o.total)} · ${METHODS[o.paymentMethod]}\n${why}` });
+      found.push({ key: `unconfirmed_${o.id}`, kind: "unconfirmed", ref: o.id, text: `دفعة لم تتأكد\nالطلب ${number(o)} · ${money(o.total)} · ${METHODS[o.paymentMethod]}\n${why}` });
     }
   }
   if (on("refund")) {
@@ -110,9 +119,12 @@ async function collect(ctx, on) {
       if (due <= 0) continue;
       found.push({
         key: `refund_${o.id}_${toHalalas(due)}`,
-        orderId: o.id,
+        kind: "refund",
+        ref: o.id,
+        amount: due,
+        keyboard: refundsButton(ctx.env),
         remindAt: new Date(now.getTime() + REFUND_REMINDER_MS),
-        text: `مبلغ يُسترجع للعميل\nالطلب ${number(o)}${o.status === "cancelled" ? " (ملغى)" : " (نقصت أصنافه)"} · ${money(due)}\nمن الإدارة: الطلبات، ثم «استرجاع»`,
+        text: `مبلغ يُسترجع للعميل\nالطلب ${number(o)}${o.status === "cancelled" ? " (ملغى)" : " (نقصت أصنافه)"} · ${money(due)}${ctx.env.ADMIN_URL ? "" : "\nمن الإدارة: الطلبات، ثم «استرجاع»"}`,
       });
     }
   }
@@ -121,15 +133,72 @@ async function collect(ctx, on) {
     const all = now.getUTCMinutes() % 10 === 1;
     for (const t of await (all ? store.listOpenTickets() : store.listTicketsSince(new Date(now.getTime() - HOUR)))) {
       if (t.status !== "open") continue;
-      found.push({ key: `support_${t.id}`, text: `طلب دعم جديد\n${String(t.category ?? "").slice(0, 40)}` });
+      found.push({ key: `support_${t.id}`, kind: "support", ref: t.id, text: `طلب دعم جديد\n${String(t.category ?? "").slice(0, 40)}` });
     }
   }
   if (on("reconciliation")) {
     for (const r of await store.listOpenReconciliations()) {
-      found.push({ key: `recon_${r.id}_${shortHash(r.diffKey)}`, text: `فروقات في مطابقة ${r.id}: ${r.diffsCount}\n${diffLines(r)}` });
+      found.push({ key: `recon_${r.id}_${shortHash(r.diffKey)}`, kind: "reconciliation", ref: r.id, text: `فروقات في مطابقة ${r.id}: ${r.diffsCount}\n${diffLines(r)}` });
     }
   }
   return found;
+}
+
+const clock = (date) => {
+  const t = new Date(new Date(date).getTime() + RIYADH);
+  const h = t.getUTCHours();
+  return `${h % 12 || 12}:${String(t.getUTCMinutes()).padStart(2, "0")} ${h < 12 ? "ص" : "م"}`;
+};
+
+// كيف انتهت الحالة: نص الرد، أو null إن لم تنتهِ، أو "" لإغلاقها بلا رد
+function outcome(a, doc) {
+  if (!doc) return "";
+  if (a.kind === "unconfirmed") {
+    if (doc.paymentStatus === "paid") return `تأكد الدفع${doc.paidAt ? `، ${clock(doc.paidAt)}` : ""}`;
+    if (doc.paymentStatus === "refunded") return "تأكد الدفع، ثم استُرجع المبلغ";
+    return doc.status === "cancelled" ? "أُلغي الطلب" : null;
+  }
+  if (a.kind === "refund") {
+    if (refundDue(doc) > 0) return null;
+    if (!(doc.refundedAmount > 0)) return "لم يعد على الطلب مبلغ يُسترجع";
+    return `تم الاسترجاع: ${money(a.amount)}${doc.refundedAt ? `، ${clock(doc.refundedAt)}` : ""}`;
+  }
+  if (a.kind === "support") return doc.status === "closed" ? "أُغلق طلب الدعم" : null;
+  if (a.kind === "reconciliation") {
+    if (doc.reviewedAt) return "تمت المراجعة";
+    if (doc.status === "ok") return "أُعيدت المطابقة: مطابق";
+    // فروقات أخرى لليوم نفسه لها تنبيه جديد
+    return doc.status === "diff" && !a.id.endsWith(`_${shortHash(doc.diffKey)}`) ? "" : null;
+  }
+  return "";
+}
+
+// رد على رسالة التنبيه نفسها حين تنتهي حالتها، أياً كان من عالجها
+async function followUp(ctx, on, deliver) {
+  const { store, now } = ctx;
+  const open = await store.listOpenAlerts();
+  if (open.length === 0) return;
+  const refs = (...kinds) => [...new Set(open.filter((a) => kinds.includes(a.kind)).map((a) => a.ref))];
+  const byId = (list) => new Map(list.map((d) => [d.id, d]));
+  const orders = byId(await store.getOrders(refs("unconfirmed", "refund")));
+  const tickets = byId(await store.getTickets(refs("support")));
+  const days = byId(await store.getReconciliations(refs("reconciliation")));
+
+  // نقص الأصناف ثم الإلغاء: تنبيهان لطلب واحد، والرد على آخرهما بمبلغه
+  const latest = new Map();
+  for (const a of open.filter((x) => x.kind === "refund")) {
+    const seen = latest.get(a.ref);
+    if (!seen || new Date(a.createdAt) > new Date(seen.createdAt)) latest.set(a.ref, a);
+  }
+  for (const a of open) {
+    const doc = (a.kind === "support" ? tickets : a.kind === "reconciliation" ? days : orders).get(a.ref);
+    let text = outcome(a, doc);
+    if (text === null && now.getTime() - new Date(a.createdAt).getTime() <= FOLLOW_FOR_MS) continue;
+    if (!on(a.kind) || (a.kind === "refund" && latest.get(a.ref) !== a)) text = "";
+    if (text && orders.has(a.ref)) text = `الطلب ${number(doc)}: ${text}`;
+    if (text && !(await deliver(text, { replyTo: a.messageId }))) continue;
+    await store.updateAlert(a.id, { open: false });
+  }
 }
 
 export async function runAlerts(ctx) {
@@ -139,23 +208,29 @@ export async function runAlerts(ctx) {
   const on = (kind) => config.alerts?.[kind] !== false;
   let sent = 0;
   let failure = null;
-  const deliver = async (text) => {
+  const deliver = async (text, options) => {
     if (failure || sent >= MAX_SENDS) return false;
-    const res = await send(ctx, config.chatId, text);
+    const res = await send(ctx, config.chatId, text, options);
     if (!res.ok) {
       failure = String(res.error).slice(0, 120);
       return false;
     }
     sent++;
-    return true;
+    return res.result ?? true;
   };
+
+  await followUp(ctx, on, deliver);
 
   const found = await collect(ctx, on);
   const known = new Set(found.length ? await store.knownAlerts(found.map((f) => f.key)) : []);
   for (const f of found.filter((x) => !known.has(x.key))) {
     if (failure || sent >= MAX_SENDS) break;
-    if (!(await store.claimAlert(f.key, { orderId: f.orderId ?? null, remindAt: f.remindAt ?? null, createdAt: now }))) continue;
-    if (!(await deliver(f.text))) await store.releaseAlert(f.key);
+    if (!(await store.claimAlert(f.key, {
+      kind: f.kind, ref: f.ref, amount: f.amount ?? null, remindAt: f.remindAt ?? null, createdAt: now,
+    }))) continue;
+    const message = await deliver(f.text, { keyboard: f.keyboard });
+    if (!message) await store.releaseAlert(f.key);
+    else await store.updateAlert(f.key, { open: true, messageId: message.message_id ?? null });
   }
 
   // دفعات رفضها الخادم لأنها لا تطابق جلستها، أو تكررت لجلسة مدفوعة
@@ -168,11 +243,11 @@ export async function runAlerts(ctx) {
   // نقص الأصناف ثم الإلغاء يترك للطلب تذكيرين: يُرسل واحد
   const reminded = new Set();
   for (const a of await store.listDueReminders(now)) {
-    const order = on("refund") && a.orderId && !reminded.has(a.orderId) ? await store.getOrder(a.orderId) : null;
+    const order = on("refund") && a.ref && !reminded.has(a.ref) ? await store.getOrder(a.ref) : null;
     const due = order ? refundDue(order) : 0;
-    if (due > 0 && !(await deliver(`تذكير: لم يُسترجع المبلغ بعد\nالطلب ${number(order)} · ${money(due)}`))) continue;
-    reminded.add(a.orderId);
-    await store.clearReminder(a.id);
+    if (due > 0 && !(await deliver(`تذكير: لم يُسترجع المبلغ بعد\nالطلب ${number(order)} · ${money(due)}`, { keyboard: refundsButton(ctx.env), replyTo: a.messageId }))) continue;
+    reminded.add(a.ref);
+    await store.updateAlert(a.id, { remindAt: null });
   }
 
   const last = config.balance ?? {};
@@ -463,7 +538,7 @@ export async function handleUpdate(update, ctx) {
   const code = /^\/link ([A-Za-z0-9]{8})$/.exec(text)?.[1];
   if (code) {
     const problem = await link(ctx, config, chat, code);
-    await send(ctx, chatId, problem ?? "تم الربط. هنا تصل التنبيهات، وتسأل النظام متى شئت", problem ? null : MENU);
+    await send(ctx, chatId, problem ?? "تم الربط. هنا تصل التنبيهات، وتسأل النظام متى شئت", problem ? {} : { keyboard: MENU });
     return problem ? "link-refused" : "linked";
   }
   if (!linked) return "ignored";
@@ -484,7 +559,7 @@ async function respond(ctx, chatId, run) {
     console.error("telegram-answer-failed", String(e).slice(0, 200));
     text = "تعذّر الجواب، حاول بعد قليل";
   }
-  await send(ctx, chatId, text ?? "اختر ما تريد معرفته، أو اكتب رقم الطلب", MENU);
+  await send(ctx, chatId, text ?? "اختر ما تريد معرفته، أو اكتب رقم الطلب", { keyboard: MENU });
 }
 
 // ─── صفحة الإدارة ───────────────────────────────────────────────────────────
@@ -542,7 +617,7 @@ export async function processTelegramSettings({ profile, body, webhookUrl }, ctx
   }
   if (action === "test") {
     if (!config?.chatId) return reply(409, { error: "not-linked", message: "اربط المجموعة أولاً" });
-    const res = await send(ctx, config.chatId, "رسالة تجربة من الإدارة", MENU);
+    const res = await send(ctx, config.chatId, "رسالة تجربة من الإدارة", { keyboard: MENU });
     await save({ lastError: res.ok ? null : String(res.error).slice(0, 120) });
     if (!res.ok) return reply(502, { error: "telegram-failed", message: "لم تصل الرسالة. تأكد أن البوت ما زال في المجموعة" });
     return reply(200, view(env, config));

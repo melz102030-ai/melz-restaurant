@@ -571,7 +571,10 @@ function firestoreStore(env, tokenPromise) {
       if (!res.ok && res.status !== 404) throw new Error(`telegram-alert-release-failed: ${res.status}`);
     },
     listDueReminders: (now) => queryDocs("telegram_alerts", filter("remindAt", "LESS_THAN_OR_EQUAL", now), 10),
-    clearReminder: (key) => patchDoc(`/telegram_alerts/${key}`, { remindAt: null }),
+    updateAlert: (key, fields) => patchDoc(`/telegram_alerts/${key}`, fields),
+    listOpenAlerts: () => queryDocs("telegram_alerts", isTrue("open"), 100),
+    getTickets: async (ids) => [...(await batchGetDocs(env, await token(), "support_tickets", ids)).values()],
+    getReconciliations: async (days) => [...(await batchGetDocs(env, await token(), "reconciliations", days)).values()],
     listCheckoutsToAlert: () => queryDocs("checkouts", isTrue("needsAlert"), 10),
     listCancelledPaid: () => queryDocs("orders", all(filter("status", "EQUAL", "cancelled"), filter("paymentStatus", "EQUAL", "paid")), 100),
     listPaidOnline: () => queryDocs("orders", filter("paymentStatus", "EQUAL", "paid")),

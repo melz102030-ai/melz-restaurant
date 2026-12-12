@@ -236,7 +236,10 @@ final _routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/admin/orders',
             builder: (_, state) =>
-                _adminPage(() => admin.AdminOrdersScreen(openRefunds: state.extra == 'refunds')),
+                _adminPage(() => admin.AdminOrdersScreen(
+                    // من الرئيسية، أو من زر تنبيه تيليجرام
+                    openRefunds: state.extra == 'refunds' ||
+                        state.uri.queryParameters['tab'] == 'refunds')),
           ),
           GoRoute(
             path: '/admin/reports',
