@@ -11,6 +11,10 @@ import '../models/settings_model.dart';
 // المبلغ هنا للعرض في النموذج فقط: الخادم يطابق مبلغ الدفعة بالجلسة، فتغييره لا يُنشئ طلباً.
 abstract class OnlinePayment {
   static const _storageKey = 'melz_checkout';
+  static const _noteKey = 'melz_order_note';
+
+  // ملاحظة الطلب في الذاكرة فقط، فتضيع بالخروج لصفحة الدفع. تُحفظ لهذه الرحلة، وتُقرأ مرة واحدة
+  static String takeNote() => html.window.sessionStorage.remove(_noteKey) ?? '';
 
   static bool isOnline(PaymentMethod m) => m == PaymentMethod.mada || m == PaymentMethod.applePay;
 
@@ -33,6 +37,7 @@ abstract class OnlinePayment {
     required PaymentMethod method,
     required String project,
     required String customerPhone,
+    String orderNote = '',
   }) {
     final payload = jsonEncode({
       'checkoutId': checkoutId,
@@ -47,6 +52,7 @@ abstract class OnlinePayment {
     // dart:html لا dart:js: تحويل كائنات المتصفح في dart:js تغيّر بين إصدارات Flutter
     // فتعطّل callMethod هنا بعد تحديث (place-order-failed: kx is not a function)
     html.window.sessionStorage[_storageKey] = payload;
+    html.window.sessionStorage[_noteKey] = orderNote;
     html.window.location.href = '/pay.html';
   }
 }

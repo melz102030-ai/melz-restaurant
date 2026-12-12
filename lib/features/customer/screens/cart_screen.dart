@@ -96,6 +96,16 @@ class _CartScreenState extends ConsumerState<CartScreen> {
 
     // استعادة نص الملاحظة المحفوظ من الـ provider
     _notesController.text = ref.read(cartOrderNoteProvider);
+    if (_notesController.text.isEmpty) {
+      // عاد من صفحة الدفع بلا طلب
+      final note = OnlinePayment.takeNote();
+      if (note.isNotEmpty) {
+        _notesController.text = note;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) ref.read(cartOrderNoteProvider.notifier).state = _notesController.text;
+        });
+      }
+    }
     _notesController.addListener(() {
       ref.read(cartOrderNoteProvider.notifier).state = _notesController.text;
     });
@@ -400,6 +410,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
           method: paymentMethod,
           project: checkout.project,
           customerPhone: user.phone,
+          orderNote: _notesController.text,
         );
         return;
       }

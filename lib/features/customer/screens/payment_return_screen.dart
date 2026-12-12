@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/providers/cart_provider.dart';
 import '../../../core/providers/combo_cart_provider.dart';
+import '../../../core/services/online_payment.dart';
 import '../../../core/services/order_service.dart';
 import '../../../shared/widgets/app_button.dart';
 
@@ -49,6 +50,7 @@ class _PaymentReturnScreenState extends ConsumerState<PaymentReturnScreen> {
         ref.read(cartProvider.notifier).clear();
         ref.read(comboCartProvider.notifier).clear();
         ref.read(cartOrderNoteProvider.notifier).state = '';
+        OnlinePayment.takeNote();
         context.go('/track/$orderId');
         return;
       }

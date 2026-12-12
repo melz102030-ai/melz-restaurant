@@ -230,9 +230,14 @@ class CartNotifier extends StateNotifier<List<CartItem>> {
     _restore();
   }
 
+  // العائد من صفحة الدفع يفتح الموقع من جديد، فيأتي clear() قبل انتهاء الاستعادة.
+  // بلا هذا كانت الاستعادة تُرجع أصناف الطلب المدفوع وتحفظها مجدداً
+  bool _cleared = false;
+
   Future<void> _restore() async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      if (_cleared) return;
       final raw = prefs.getString(_cartStorageKey);
       if (raw == null || raw.isEmpty) return;
       final list = jsonDecode(raw) as List;
@@ -318,6 +323,7 @@ class CartNotifier extends StateNotifier<List<CartItem>> {
   }
 
   void clear() {
+    _cleared = true;
     state = [];
     _persist();
   }
