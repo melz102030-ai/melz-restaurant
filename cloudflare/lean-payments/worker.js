@@ -17,6 +17,7 @@ import {
   toHalalas,
 } from "./payments.js";
 import { nightlyReconciliation, processReconciliation } from "./reconcile.js";
+import { handleUpdate, processTelegramSettings, runAlerts, validWebhook } from "./telegram.js";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -496,9 +497,10 @@ function firestoreStore(env, tokenPromise) {
     if (!res.ok) throw new Error(`firestore-patch-failed ${path}: ${await res.text()}`);
   };
 
-  const isTrue = (field) => ({
-    fieldFilter: { field: { fieldPath: field }, op: "EQUAL", value: { booleanValue: true } },
-  });
+  const filter = (field, op, value) => ({ fieldFilter: { field: { fieldPath: field }, op, value: toFs(value, field) } });
+  const isTrue = (field) => filter(field, "EQUAL", true);
+  const all = (...filters) => ({ compositeFilter: { op: "AND", filters } });
+  const isNull = (field) => ({ unaryFilter: { field: { fieldPath: field }, op: "IS_NULL" } });
   const queryDocs = async (collectionId, where, limit) => {
     const res = await fsFetch(env, await token(), ":runQuery", {
       method: "POST",
@@ -544,23 +546,47 @@ function firestoreStore(env, tokenPromise) {
       if (!res.ok) throw new Error(`reconciliation-save-failed: ${res.status}`);
     },
     getOrders: async (ids) => [...(await batchGetDocs(env, await token(), "orders", ids)).values()],
-    listOrdersCreated: (start, end) => {
-      const at = (op, date) => ({
-        fieldFilter: { field: { fieldPath: "createdAt" }, op, value: { timestampValue: date.toISOString() } },
-      });
-      return queryDocs("orders", {
-        compositeFilter: { op: "AND", filters: [at("GREATER_THAN_OR_EQUAL", start), at("LESS_THAN", end)] },
-      });
-    },
+    listOrdersCreated: (start, end) =>
+      queryDocs("orders", all(filter("createdAt", "GREATER_THAN_OR_EQUAL", start), filter("createdAt", "LESS_THAN", end))),
     // استعلامات الفحص الدوري (PAY-005): كل منها بحقل واحد، فيكفيه الفهرس التلقائي، ولا
     // يقرأ إلا ما يتابعه: طلبات إلكترونية معلّقة، وجلسات دفع لم تنتهِ
     listPendingOrders: () => queryDocs("orders", isTrue("paymentOpen"), 300),
     listOpenCheckouts: () => queryDocs("checkouts", isTrue("open"), 300),
-    listRecentCheckouts: (since) => queryDocs("checkouts", {
-      fieldFilter: {
-        field: { fieldPath: "createdAt" }, op: "GREATER_THAN_OR_EQUAL", value: { timestampValue: since.toISOString() },
-      },
-    }, 300),
+    listRecentCheckouts: (since) => queryDocs("checkouts", filter("createdAt", "GREATER_THAN_OR_EQUAL", since), 300),
+    // بوت تيليجرام: إعداده وحالاته للخادم وحده (القواعد ترفض الافتراضي). وما زاد عن حقل
+    // واحد هنا مساواة فقط، فلا يحتاج فهرساً مركباً
+    getTelegram: () => getDoc("/telegram/config"),
+    saveTelegram: async (fields) => {
+      const mask = Object.keys(fields).map((f) => `updateMask.fieldPaths=${encodeURIComponent(f)}`).join("&");
+      const res = await fsFetch(env, await token(), `/telegram/config?${mask}`, {
+        method: "PATCH",
+        body: JSON.stringify({ fields: toFsFields(fields) }),
+      });
+      if (!res.ok) throw new Error(`telegram-save-failed: ${res.status}`);
+    },
+    knownAlerts: async (keys) => [...(await batchGetDocs(env, await token(), "telegram_alerts", keys)).keys()],
+    claimAlert: (key, fields) => createDoc(`telegram_alerts/${key}`, fields),
+    releaseAlert: async (key) => {
+      const res = await fsFetch(env, await token(), `/telegram_alerts/${key}`, { method: "DELETE" });
+      if (!res.ok && res.status !== 404) throw new Error(`telegram-alert-release-failed: ${res.status}`);
+    },
+    listDueReminders: (now) => queryDocs("telegram_alerts", filter("remindAt", "LESS_THAN_OR_EQUAL", now), 10),
+    clearReminder: (key) => patchDoc(`/telegram_alerts/${key}`, { remindAt: null }),
+    listCheckoutsToAlert: () => queryDocs("checkouts", isTrue("needsAlert"), 10),
+    listCancelledPaid: () => queryDocs("orders", all(filter("status", "EQUAL", "cancelled"), filter("paymentStatus", "EQUAL", "paid")), 100),
+    listPaidOnline: () => queryDocs("orders", filter("paymentStatus", "EQUAL", "paid")),
+    listOrdersUpdatedSince: (since) => queryDocs("orders", filter("updatedAt", "GREATER_THAN_OR_EQUAL", since), 200),
+    listOpenTickets: () => queryDocs("support_tickets", filter("status", "EQUAL", "open"), 100),
+    listTicketsSince: (since) => queryDocs("support_tickets", filter("createdAt", "GREATER_THAN_OR_EQUAL", since), 50),
+    listOpenReconciliations: () => queryDocs("reconciliations", all(filter("status", "EQUAL", "diff"), isNull("reviewedAt")), 5),
+    getLastReconciliation: async () => {
+      const res = await fsFetch(env, await token(), "/reconciliations?pageSize=1&orderBy=" + encodeURIComponent("day desc"));
+      if (!res.ok) throw new Error(`reconciliation-read-failed: ${res.status}`);
+      const doc = (await res.json()).documents?.[0];
+      return doc ? { id: doc.name.split("/").pop(), ...docFields(doc.fields) } : null;
+    },
+    getSettings: async () => (await getDoc("/settings/restaurant")) ?? {},
+    getOrderByNumber: async (n) => (await queryDocs("orders", filter("orderNumber", "EQUAL", n), 1))[0] ?? null,
   };
 }
 
@@ -573,6 +599,97 @@ async function runPendingPaymentsCheck(env) {
     if (results.length) console.log("pending-payments", JSON.stringify(results));
   } catch (e) {
     console.error("pending-payments-failed", String(e));
+  }
+}
+
+// ─── بوت تيليجرام (telegram.js) ─────────────────────────────────────────────
+
+// رمز البوت جزء من العنوان، فلا يُكتب العنوان ولا نص الخطأ الخام في السجل
+const telegramClient = (env) => async (method, body) => {
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(8000),
+    });
+    const data = await res.json();
+    if (data.ok === true) return { ok: true, result: data.result };
+    console.error("telegram-failed", method, res.status);
+    return { ok: false, error: String(data.description ?? res.status) };
+  } catch {
+    console.error("telegram-unreachable", method);
+    return { ok: false, error: "unreachable" };
+  }
+};
+
+async function authenticaBalance(env) {
+  // النسخة التجريبية برمز ثابت بلا رسائل، فلا رصيد لها
+  if (!env.AUTHENTICA_KEY || stagingOtp(env)) return null;
+  try {
+    const res = await fetch(`${authenticaOrigin(env)}/api/v2/balance`, {
+      headers: { "X-Authorization": env.AUTHENTICA_KEY, Accept: "application/json" },
+      signal: AbortSignal.timeout(8000),
+    });
+    const value = Number((await res.json())?.data?.balance ?? NaN);
+    return res.ok && Number.isFinite(value) ? value : null;
+  } catch (e) {
+    console.error("authentica-balance-failed", String(e).slice(0, 120));
+    return null;
+  }
+}
+
+const telegramContext = (env) => ({
+  env,
+  store: firestoreStore(env, getFirestoreAdminToken(env)),
+  telegram: telegramClient(env),
+  balance: () => authenticaBalance(env),
+  now: new Date(),
+});
+
+async function runTelegramAlerts(env) {
+  try {
+    await runAlerts(telegramContext(env));
+  } catch (e) {
+    console.error("telegram-alerts-failed", String(e).slice(0, 200));
+  }
+}
+
+// تيليجرام يعيد إرسال ما لم يُرد عليه بـ 200، فلا يُعاد السؤال نفسه عند خطأ عندنا
+async function handleTelegramWebhook(request, env) {
+  if (!(await validWebhook(env, request.headers.get("X-Telegram-Bot-Api-Secret-Token")))) {
+    return json({ error: "unauthorized" }, 401);
+  }
+  let update;
+  try {
+    update = await request.json();
+  } catch {
+    return json({ error: "invalid-body" }, 400);
+  }
+  try {
+    return json({ result: await handleUpdate(update, telegramContext(env)) });
+  } catch (e) {
+    console.error("telegram-update-failed", String(e).slice(0, 200));
+    return json({ result: "error" });
+  }
+}
+
+async function handleTelegramSettings(request, env) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: "invalid-body" }, 400);
+  }
+  const caller = await verifiedCustomer(request, env);
+  if (caller.error) return caller.error;
+  try {
+    const webhookUrl = `${new URL(request.url).origin}/telegram/webhook`;
+    const { status, body: out } = await processTelegramSettings({ profile: caller.profile, body, webhookUrl }, telegramContext(env));
+    return json(out, status);
+  } catch (e) {
+    console.error("telegram-settings-failed", String(e).slice(0, 200));
+    return json({ error: "telegram-failed", message: "تعذّر الحفظ، حاول بعد قليل" }, 502);
   }
 }
 
@@ -1576,11 +1693,17 @@ export default {
     if (url.pathname === "/checkouts/return") return handleCheckoutReturn(request, env);
     if (url.pathname === "/orders/refund") return handleRefund(request, env);
     if (url.pathname === "/payments/reconciliation") return handleReconciliation(request, env);
+    if (url.pathname === "/telegram/settings") return handleTelegramSettings(request, env);
+    if (url.pathname === "/telegram/webhook") return handleTelegramWebhook(request, env);
     if (url.pathname === "/payments/moyasar/webhook") return handleMoyasarWebhook(request, env);
     return json({ error: "not-found" }, 404);
   },
 
-  async scheduled(_event, env, ctx) {
+  async scheduled(event, env, ctx) {
+    // كل دقيقتين، في الدقائق التي لا يقرأ فيها فحص الدفعات قائمته الطويلة
+    if (env.TELEGRAM_BOT_TOKEN && new Date(event.scheduledTime ?? Date.now()).getUTCMinutes() % 2 === 1) {
+      ctx.waitUntil(runTelegramAlerts(env));
+    }
     if (!onlinePaymentsMode(env)) return;
     ctx.waitUntil(runPendingPaymentsCheck(env));
     ctx.waitUntil(runNightlyReconciliation(env));

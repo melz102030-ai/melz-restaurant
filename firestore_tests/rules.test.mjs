@@ -299,10 +299,13 @@ test("الدفع الإلكتروني (مدى، Apple Pay): لا تسليم قب
   await seed(async (d) => {
     await setDoc(doc(d, "checkouts/c1"), { customerId: "guest1", amountHalalas: 1000 });
     await setDoc(doc(d, "payment_events/e1"), { type: "payment_paid" });
+    await setDoc(doc(d, "telegram/config"), { chatId: "-100" });
   });
   for (const db of [guest("guest1"), staff("admin1"), staff("kitchen1")]) {
     await assertFails(getDoc(doc(db, "checkouts/c1")));
     await assertFails(getDoc(doc(db, "payment_events/e1")));
+    await assertFails(getDoc(doc(db, "telegram/config")));
+    await assertFails(setDoc(doc(db, "telegram/config"), { chatId: "-200" }));
     await assertFails(setDoc(doc(db, "checkouts/c2"), { customerId: "guest1" }));
   }
 });

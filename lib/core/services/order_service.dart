@@ -167,6 +167,11 @@ class OrderService {
       '$kWorkerUrl/payments/reconciliation', {'action': 'review', 'day': day},
       failure: _reconcileFailure);
 
+  // تنبيهات تيليجرام: الإعداد كله في الخادم، والواجهة ترسل الأمر وتعرض الحالة
+  static Future<Map<String, dynamic>> telegramSettings(Map<String, dynamic> body) =>
+      _postToServer('$kWorkerUrl/telegram/settings', body,
+          failure: 'تعذّر الاتصال، حاول بعد قليل');
+
   static Stream<List<Reconciliation>> streamReconciliations() => _db
       .collection('reconciliations')
       .orderBy('day', descending: true)

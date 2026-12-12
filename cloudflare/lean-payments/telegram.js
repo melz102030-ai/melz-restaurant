@@ -1,0 +1,555 @@
+// بوت تيليجرام للإدارة (بطلب المالك 2026-12-12): تنبيهات، وأجوبة من النظام.
+// قراءة فقط: لا يلغي طلباً، ولا يسترجع مبلغاً، ولا يغيّر إعداداً من تيليجرام.
+// لا يرسل اسم عميل ولا جواله، فالمجموعة خارج نظامنا. ولا يجيب إلا المجموعة المربوطة.
+import { isOnlineMethod, safeEqual, secretKeyOk, toHalalas } from "./payments.js";
+import { isRestaurantOpen } from "./pricing.js";
+import { dayRange } from "./reconcile.js";
+import { hasAdminPermission } from "./staff.js";
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+const RIYADH = 3 * HOUR;
+
+export const UNCONFIRMED_AFTER_MS = 5 * MINUTE;
+export const REFUND_REMINDER_MS = 2 * HOUR;
+const LINK_CODE_MS = 10 * MINUTE;
+const LINK_ATTEMPTS = 5;
+// سقف الرسائل في الدورة الواحدة. ما زاد يُرسل في التالية
+const MAX_SENDS = 5;
+
+export const ALERTS = ["unconfirmed", "mismatch", "refund", "support", "balance", "reconciliation"];
+
+const reply = (status, body) => ({ status, body });
+const money = (v) => `${Number(v ?? 0).toFixed(2)} ر.س`;
+const sum = (list, f) => list.reduce((s, x) => s + f(x), 0);
+const number = (o) => (o?.orderNumber ? `#${o.orderNumber}` : `#${String(o?.id ?? "").slice(-6)}`);
+const reference = (id) => String(id ?? "").split("-").pop().slice(-12);
+const METHODS = { cash: "نقداً", mada: "مدى", applePay: "Apple Pay", manualBankTransfer: "تحويل بنكي", card: "بطاقة" };
+const STATUSES = {
+  pending: "قيد الانتظار", confirmed: "قيد التحضير", preparing: "قيد التحضير", ready: "جاهز",
+  outForDelivery: "في الطريق", delivered: "تم التسليم", cancelled: "ملغى",
+};
+
+// المستحق للعميل من دفعته الإلكترونية، كما في تبويب «استرجاع»
+export function refundDue(o) {
+  if (!isOnlineMethod(o.paymentMethod) || o.paymentStatus !== "paid") return 0;
+  const kept = o.status === "cancelled" ? 0 : toHalalas(o.total ?? 0);
+  return Math.max(0, toHalalas(o.paidAmount ?? o.total ?? 0) - kept - toHalalas(o.refundedAmount ?? 0)) / 100;
+}
+
+// ─── رصيد رسائل التحقق ──────────────────────────────────────────────────────
+// عند 20 ثم 15 ثم 10 ثم 5 ثم كل نقص نقطة. alerted: آخر حد نُبّه عليه
+const STEPS = [0, 1, 2, 3, 4, 5, 10, 15, 20];
+
+export function balanceStep(alerted, value) {
+  const level = STEPS.find((s) => Math.max(0, Math.floor(value)) <= s) ?? null;
+  if (level === null) return { alert: false, alerted: null };
+  return { alert: alerted === null || alerted === undefined || level < alerted, alerted: level };
+}
+
+// كلما اقترب الرصيد من النفاد زاد تكرار السؤال
+const balanceEvery = (value) => (value === null || value === undefined || value > 40 ? 30 : value > 20 ? 10 : 2) * MINUTE;
+
+// ─── التنبيهات ──────────────────────────────────────────────────────────────
+
+async function send(ctx, chatId, text, keyboard) {
+  const title = ctx.env.FIREBASE_PROJECT_ID?.endsWith("-staging") ? "[تجريبي] " : "";
+  return ctx.telegram("sendMessage", {
+    chat_id: chatId,
+    text: (title + text).slice(0, 4000),
+    ...(keyboard && { reply_markup: keyboard }),
+  });
+}
+
+const DIFF_LABELS = {
+  "payment-without-order": "دفعة بلا طلب",
+  "paid-not-confirmed": "مدفوعة ولم تتأكد عندنا",
+  "duplicate-payment": "دفعة مكررة",
+  amount: "المبلغ مختلف",
+  refund: "الاسترجاع مختلف",
+  "order-without-payment": "طلب بلا دفعة",
+};
+
+function diffLines(doc) {
+  const lines = (doc.diffs ?? []).slice(0, 8).map((d) =>
+    `• ${DIFF_LABELS[d.type] ?? d.type}${d.orderNumber ? ` #${d.orderNumber}` : ""}: ` +
+    [d.ours !== null && `عندنا ${money(d.ours)}`, d.moyasar !== null && `في ميسر ${money(d.moyasar)}`].filter(Boolean).join("، "));
+  return lines.join("\n");
+}
+
+const shortHash = (text) => {
+  let h = 5381;
+  for (const c of String(text ?? "")) h = ((h * 33) ^ c.codePointAt(0)) >>> 0;
+  return h.toString(36);
+};
+
+// كل حالة برسالة واحدة: يُحجز مفتاحها قبل الإرسال، ويُفك إن تعذّر الإرسال ليُعاد
+async function collect(ctx, on) {
+  const { store, now } = ctx;
+  const found = [];
+  const age = (d) => now.getTime() - new Date(d.createdAt).getTime();
+
+  if (on("unconfirmed")) {
+    for (const o of await store.listPendingOrders()) {
+      if (o.paymentStatus !== "pending" || o.status === "cancelled" || !isOnlineMethod(o.paymentMethod)) continue;
+      if (age(o) < UNCONFIRMED_AFTER_MS) continue;
+      const why = {
+        "not-paid": "ميسر: الدفعة لم تكتمل",
+        mismatch: "ميسر: الدفعة لا تطابق الطلب",
+        "moyasar-unavailable": "تعذّر الوصول لميسر",
+      }[o.paymentCheck] ?? "راجع الدفعة في لوحة ميسر";
+      found.push({ key: `unconfirmed_${o.id}`, text: `دفعة لم تتأكد\nالطلب ${number(o)} · ${money(o.total)} · ${METHODS[o.paymentMethod]}\n${why}` });
+    }
+  }
+  if (on("refund")) {
+    const recent = await store.listOrdersUpdatedSince(new Date(now.getTime() - 10 * MINUTE));
+    const orders = new Map([...(await store.listCancelledPaid()), ...recent].map((o) => [o.id, o]));
+    for (const o of orders.values()) {
+      const due = refundDue(o);
+      if (due <= 0) continue;
+      found.push({
+        key: `refund_${o.id}_${toHalalas(due)}`,
+        orderId: o.id,
+        remindAt: new Date(now.getTime() + REFUND_REMINDER_MS),
+        text: `مبلغ يُسترجع للعميل\nالطلب ${number(o)}${o.status === "cancelled" ? " (ملغى)" : " (نقصت أصنافه)"} · ${money(due)}\nمن الإدارة: الطلبات، ثم «استرجاع»`,
+      });
+    }
+  }
+  if (on("support")) {
+    // وقت التذكرة من جهاز العميل وقد يكون خاطئاً، فكل 10 دقائق تُقرأ كل المفتوحة
+    const all = now.getUTCMinutes() % 10 === 1;
+    for (const t of await (all ? store.listOpenTickets() : store.listTicketsSince(new Date(now.getTime() - HOUR)))) {
+      if (t.status !== "open") continue;
+      found.push({ key: `support_${t.id}`, text: `طلب دعم جديد\n${String(t.category ?? "").slice(0, 40)}` });
+    }
+  }
+  if (on("reconciliation")) {
+    for (const r of await store.listOpenReconciliations()) {
+      found.push({ key: `recon_${r.id}_${shortHash(r.diffKey)}`, text: `فروقات في مطابقة ${r.id}: ${r.diffsCount}\n${diffLines(r)}` });
+    }
+  }
+  return found;
+}
+
+export async function runAlerts(ctx) {
+  const { store, now } = ctx;
+  const config = await store.getTelegram();
+  if (!config?.chatId) return 0;
+  const on = (kind) => config.alerts?.[kind] !== false;
+  let sent = 0;
+  let failure = null;
+  const deliver = async (text) => {
+    if (failure || sent >= MAX_SENDS) return false;
+    const res = await send(ctx, config.chatId, text);
+    if (!res.ok) {
+      failure = String(res.error).slice(0, 120);
+      return false;
+    }
+    sent++;
+    return true;
+  };
+
+  const found = await collect(ctx, on);
+  const known = new Set(found.length ? await store.knownAlerts(found.map((f) => f.key)) : []);
+  for (const f of found.filter((x) => !known.has(x.key))) {
+    if (failure || sent >= MAX_SENDS) break;
+    if (!(await store.claimAlert(f.key, { orderId: f.orderId ?? null, remindAt: f.remindAt ?? null, createdAt: now }))) continue;
+    if (!(await deliver(f.text))) await store.releaseAlert(f.key);
+  }
+
+  // دفعات رفضها الخادم لأنها لا تطابق جلستها، أو تكررت لجلسة مدفوعة
+  for (const c of await store.listCheckoutsToAlert()) {
+    const duplicate = Boolean(c.duplicatePaymentId);
+    const text = `${duplicate ? "دفعة مكررة لطلب مدفوع" : "دفعة لا تطابق الطلب"}\nمبلغ الطلب ${money(c.total)} · مرجع ميسر ${reference(c.duplicatePaymentId ?? c.mismatchPaymentId)}`;
+    if (!on("mismatch") || (await deliver(text))) await store.updateCheckout(c.id, { needsAlert: false });
+  }
+
+  // نقص الأصناف ثم الإلغاء يترك للطلب تذكيرين: يُرسل واحد
+  const reminded = new Set();
+  for (const a of await store.listDueReminders(now)) {
+    const order = on("refund") && a.orderId && !reminded.has(a.orderId) ? await store.getOrder(a.orderId) : null;
+    const due = order ? refundDue(order) : 0;
+    if (due > 0 && !(await deliver(`تذكير: لم يُسترجع المبلغ بعد\nالطلب ${number(order)} · ${money(due)}`))) continue;
+    reminded.add(a.orderId);
+    await store.clearReminder(a.id);
+  }
+
+  const last = config.balance ?? {};
+  if (on("balance") && now.getTime() - new Date(last.checkedAt ?? 0).getTime() >= balanceEvery(last.value)) {
+    const value = await ctx.balance();
+    if (value !== null) {
+      const step = balanceStep(last.alerted, value);
+      const done = !step.alert || (await deliver(`رصيد رسائل التحقق: ${value} نقطة${value < 1 ? "\nلن يستطيع العملاء الدخول حتى يُشحن الرصيد" : ""}`));
+      await store.saveTelegram({ balance: { value, alerted: done ? step.alerted : last.alerted ?? null, checkedAt: now } });
+    }
+  }
+
+  if (failure !== (config.lastError ?? null) && (failure || sent > 0)) await store.saveTelegram({ lastError: failure });
+  return sent;
+}
+
+// ─── الأسئلة ────────────────────────────────────────────────────────────────
+
+const minutesOf = (hhmm) => {
+  const m = /^\s*(\d{1,2})\s*:\s*(\d{1,2})\s*$/.exec(String(hhmm ?? ""));
+  return m ? Number(m[1]) * 60 + Number(m[2]) : -1;
+};
+
+// يوم العمل كما في التقارير: يبدأ عند آخر إغلاق بعد منتصف الليل (settings_model.dart)
+export function businessDayStart(settings, at) {
+  const hours = settings?.workingHours;
+  const detailed = hours && typeof hours === "object" && Object.keys(hours).length > 0;
+  const shifts = detailed
+    ? Object.values(hours).flat().map((s) => [s?.open, s?.close])
+    : [[settings?.openTime, settings?.closeTime]];
+  let start = 0;
+  for (const [open, close] of shifts) {
+    const o = minutesOf(open);
+    const c = minutesOf(close);
+    if (o >= 0 && c >= 0 && c < o && c > start) start = c;
+  }
+  const shifted = new Date(at.getTime() + RIYADH - start * MINUTE);
+  const midnight = Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth(), shifted.getUTCDate());
+  return new Date(midnight + start * MINUTE - RIYADH);
+}
+
+// أرقام تقرير الإغلاق نفسها (closing_report.dart)
+export function salesText(title, orders) {
+  const live = orders.filter((o) => o.status !== "cancelled");
+  const delivered = live.filter((o) => o.status === "delivered");
+  const open = live.filter((o) => o.status !== "delivered");
+  const cancelled = orders.length - live.length;
+  const cash = delivered.filter((o) => o.paymentMethod === "cash");
+  const online = live.filter((o) => ["mada", "applePay", "card"].includes(o.paymentMethod) && o.paymentStatus === "paid");
+  const transfer = live.filter((o) => o.paymentMethod === "manualBankTransfer" && o.paymentStatus === "paid");
+  const total = (list) => money(sum(list, (o) => Number(o.total ?? 0)));
+  return [
+    title,
+    `المُسلَّمة: ${delivered.length} · ${total(delivered)}`,
+    cash.length && `نقداً: ${cash.length} · ${total(cash)}`,
+    online.length && `إلكتروني: ${online.length} · ${total(online)}`,
+    transfer.length && `تحويل مؤكد: ${transfer.length} · ${total(transfer)}`,
+    open.length && `لم تكتمل بعد: ${open.length} · ${total(open)}`,
+    cancelled && `الملغاة: ${cancelled}`,
+  ].filter(Boolean).join("\n");
+}
+
+async function sales(ctx, text) {
+  const { store, now } = ctx;
+  const day = /\d{4}-\d{2}-\d{2}/.exec(text)?.[0];
+  const start = businessDayStart(await store.getSettings(), now);
+  if (day) {
+    const range = dayRange(day);
+    if (!range) return "التاريخ غير صحيح. مثال: 2026-12-10";
+    const from = new Date(range.start.getTime() + (start.getTime() + RIYADH) % DAY);
+    return salesText(`مبيعات ${day}`, await store.listOrdersCreated(from, new Date(from.getTime() + DAY)));
+  }
+  if (/امس/.test(text)) {
+    return salesText("مبيعات أمس", await store.listOrdersCreated(new Date(start.getTime() - DAY), start));
+  }
+  if (/اسبوع|7/.test(text)) {
+    return salesText("مبيعات آخر 7 أيام", await store.listOrdersCreated(new Date(start.getTime() - 6 * DAY), now));
+  }
+  return salesText("مبيعات اليوم", await store.listOrdersCreated(start, now));
+}
+
+async function currentOrders({ store, now }) {
+  const orders = (await store.listOrdersCreated(new Date(now.getTime() - DAY), now))
+    .filter((o) => !["delivered", "cancelled"].includes(o.status));
+  if (orders.length === 0) return "لا طلبات جارية";
+  const lines = orders.slice(0, 20).map((o) =>
+    `${number(o)} · ${STATUSES[o.status] ?? o.status} · ${money(o.total)} · ${METHODS[o.paymentMethod] ?? ""}`);
+  return [`الطلبات الجارية: ${orders.length}`, ...lines].join("\n");
+}
+
+async function topItems({ store, now }) {
+  const start = businessDayStart(await store.getSettings(), now);
+  const counts = new Map();
+  for (const o of await store.listOrdersCreated(start, now)) {
+    if (o.status === "cancelled") continue;
+    for (const i of o.items ?? []) {
+      counts.set(i.name, (counts.get(i.name) ?? 0) + Number(i.displayQuantity ?? i.quantity ?? 0));
+    }
+  }
+  if (counts.size === 0) return "لا طلبات اليوم بعد";
+  const top = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 10);
+  return ["الأكثر طلباً اليوم", ...top.map(([name, n], i) => `${i + 1}. ${name}: ${n}`)].join("\n");
+}
+
+async function pendingPayments({ store, now }) {
+  const orders = (await store.listPendingOrders())
+    .filter((o) => o.paymentStatus === "pending" && o.status !== "cancelled" && isOnlineMethod(o.paymentMethod));
+  if (orders.length === 0) return "لا دفعات بانتظار التأكيد";
+  const lines = orders.slice(0, 20).map((o) =>
+    `${number(o)} · ${money(o.total)} · منذ ${Math.max(0, Math.round((now.getTime() - new Date(o.createdAt).getTime()) / MINUTE))} دقيقة`);
+  return [`بانتظار التأكيد: ${orders.length}`, ...lines].join("\n");
+}
+
+async function refunds({ store }) {
+  const orders = (await store.listPaidOnline()).filter((o) => refundDue(o) > 0);
+  if (orders.length === 0) return "لا مبالغ للاسترجاع";
+  const lines = orders.slice(0, 20).map((o) => `${number(o)} · ${money(refundDue(o))}`);
+  return [`للاسترجاع: ${orders.length} · ${money(sum(orders, refundDue))}`, ...lines].join("\n");
+}
+
+async function support({ store }) {
+  const open = (await store.listOpenTickets()).filter((t) => t.status === "open");
+  if (open.length === 0) return "لا طلبات دعم مفتوحة";
+  const waiting = open.filter((t) => t.messages?.at(-1)?.senderRole === "customer").length;
+  return `طلبات الدعم المفتوحة: ${open.length}\nبانتظار ردكم: ${waiting}`;
+}
+
+async function reconciliation({ store }) {
+  const r = await store.getLastReconciliation();
+  if (!r) return "لا مطابقات بعد";
+  const state = {
+    ok: "مطابق", partial: "فحص ناقص", failed: "لم تكتمل، تعذّر الوصول لميسر",
+    diff: `الفروقات: ${r.diffsCount}${r.reviewedAt ? " (تمت المراجعة)" : ""}`,
+  }[r.status];
+  return [
+    `مطابقة ${r.id}: ${state}`,
+    r.status !== "failed" && `طلباتنا: ${r.ordersCount} · ${money(r.ordersPaid)}`,
+    r.status !== "failed" && `ميسر: ${r.paymentsCount} · ${money(r.paymentsPaid)}`,
+    r.status === "diff" && diffLines(r),
+  ].filter(Boolean).join("\n");
+}
+
+async function restaurant({ env, store, now }) {
+  const s = await store.getSettings();
+  const online = secretKeyOk(env) && s.onlinePaymentEnabled === true;
+  return [
+    isRestaurantOpen(s, now.getTime()) ? "المطعم مفتوح الآن" : "المطعم مغلق الآن",
+    `التوصيل: ${s.deliveryEnabled === false ? "متوقف" : "يعمل"}`,
+    `الدفع الإلكتروني: ${online ? "يعمل" : "متوقف"}`,
+  ].join("\n");
+}
+
+async function oneOrder({ store }, n) {
+  const o = await store.getOrderByNumber(n);
+  if (!o) return `لا يوجد طلب برقم ${n}`;
+  const due = refundDue(o);
+  const paid = { pending: "لم يُدفع بعد", paid: "مدفوع", refunded: "مسترجع", failed: "فشل الدفع" }[o.paymentStatus] ?? "";
+  return [
+    `الطلب ${number(o)} · ${STATUSES[o.status] ?? o.status}`,
+    `${o.orderType === "delivery" ? "توصيل" : "استلام"} · ${money(o.total)} · ${METHODS[o.paymentMethod] ?? ""} · ${paid}`,
+    ...(o.items ?? []).slice(0, 25).map((i) => `• ${i.displayQuantity ?? i.quantity} × ${i.name}`),
+    o.refundedAmount > 0 && `استُرجع ${money(o.refundedAmount)}`,
+    due > 0 && `يُسترجع للعميل ${money(due)}`,
+    o.paymentId && `مرجع ميسر ${reference(o.paymentId)}`,
+  ].filter(Boolean).join("\n");
+}
+
+const balanceText = async (ctx) => {
+  const value = await ctx.balance();
+  return value === null ? "تعذّرت قراءة رصيد الرسائل" : `رصيد رسائل التحقق: ${value} نقطة`;
+};
+
+// words: ما يكتبه السائل بعد توحيد الحروف (plain)
+const TOPICS = [
+  { id: "sales", label: "مبيعات اليوم", words: /مبيع|بعنا|دخل|ايراد/, run: sales },
+  { id: "yesterday", label: "مبيعات أمس", run: (ctx) => sales(ctx, "امس") },
+  { id: "week", label: "آخر 7 أيام", run: (ctx) => sales(ctx, "اسبوع") },
+  { id: "top", label: "الأكثر طلباً", words: /اكثر|افضل|الاصناف/, run: topItems },
+  { id: "pending", label: "دفعات لم تتأكد", words: /تتاكد|معلق|تاكيد/, run: pendingPayments },
+  { id: "refunds", label: "مبالغ للاسترجاع", words: /استرجاع|استرداد|ترجيع/, run: refunds },
+  { id: "recon", label: "المطابقة", words: /مطابق|فروق/, run: reconciliation },
+  { id: "balance", label: "رصيد الرسائل", words: /رصيد|نقاط|رسايل|رسائل/, run: balanceText },
+  { id: "support", label: "الدعم", words: /دعم|تذاكر|شكاو/, run: support },
+  { id: "status", label: "حالة المطعم", words: /مفتوح|مغلق|حاله المطعم/, run: restaurant },
+  { id: "orders", label: "الطلبات الجارية", words: /طلبات|جاريه/, run: currentOrders },
+];
+
+export const COMMANDS = [
+  { command: "menu", description: "كل الأسئلة" },
+  { command: "sales", description: "مبيعات اليوم، أو بتاريخ: /sales 2026-12-10" },
+  { command: "orders", description: "الطلبات الجارية" },
+  { command: "order", description: "تفاصيل طلب برقمه: /order 1453" },
+  { command: "refunds", description: "مبالغ للاسترجاع" },
+  { command: "balance", description: "رصيد رسائل التحقق" },
+];
+
+const MENU = {
+  inline_keyboard: TOPICS.reduce((rows, t, i) => {
+    if (i % 2 === 0) rows.push([]);
+    rows.at(-1).push({ text: t.label, callback_data: t.id });
+    return rows;
+  }, []),
+};
+
+// توحيد الهمزات والتاء المربوطة والأرقام العربية
+export const plain = (text) => String(text ?? "")
+  .replace(/[ً-ْ]/g, "").replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي")
+  .replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d)).trim();
+
+export async function answer(ctx, text) {
+  const t = plain(text);
+  const command = /^\/([a-z]+)\s*(.*)$/i.exec(t);
+  const body = command ? command[2] : t;
+  const orderNumber = /(?:^|\D)(\d{3,9})(?!\d)/.exec(body.replace(/\d{4}-\d{2}-\d{2}/g, ""))?.[1];
+  if (command) {
+    const name = command[1].toLowerCase();
+    if (name === "order") return orderNumber ? oneOrder(ctx, Number(orderNumber)) : "اكتب رقم الطلب: /order 1453";
+    const topic = TOPICS.find((x) => x.id === name);
+    return topic ? topic.run(ctx, body) : null;
+  }
+  const topic = TOPICS.find((x) => x.words?.test(t));
+  if (orderNumber && (!topic || topic.id === "orders")) return oneOrder(ctx, Number(orderNumber));
+  return topic ? topic.run(ctx, t) : null;
+}
+
+// ─── الربط والرسائل الواردة ─────────────────────────────────────────────────
+
+const hex = async (text) =>
+  [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))]
+    .map((b) => b.toString(16).padStart(2, "0")).join("");
+
+// سر الإشعارات مشتق من رمز البوت، فلا سر ثانياً يُضبط
+export const webhookSecret = (env) => hex(`melz-telegram-webhook:${env.TELEGRAM_BOT_TOKEN}`);
+
+export async function validWebhook(env, header) {
+  return Boolean(env.TELEGRAM_BOT_TOKEN) && typeof header === "string" && safeEqual(header, await webhookSecret(env));
+}
+
+async function link(ctx, config, chat, code) {
+  const { store, now } = ctx;
+  if (!config?.linkHash || new Date(config.linkExpires) < now) return "الرمز منتهٍ. أنشئ رمزاً جديداً من الإدارة";
+  if (!(await safeEqual(await hex(code.toUpperCase()), config.linkHash))) {
+    const attempts = (config.linkAttempts ?? 0) + 1;
+    await store.saveTelegram(attempts >= LINK_ATTEMPTS ? { linkHash: null, linkAttempts: 0 } : { linkAttempts: attempts });
+    return "الرمز غير صحيح";
+  }
+  await store.saveTelegram({
+    chatId: String(chat.id),
+    chatTitle: String(chat.title ?? chat.first_name ?? "").slice(0, 80),
+    linkedAt: now,
+    linkHash: null,
+    linkAttempts: 0,
+    lastError: null,
+  });
+  return null;
+}
+
+export async function handleUpdate(update, ctx) {
+  const { store, telegram } = ctx;
+  const callback = update?.callback_query;
+  const message = update?.message ?? callback?.message;
+  const chat = message?.chat;
+  if (!chat?.id) return "ignored";
+  const chatId = String(chat.id);
+  const config = await store.getTelegram();
+  const linked = Boolean(config?.chatId) && config.chatId === chatId;
+
+  // المجموعة صارت «خارقة» فتغيّر رقمها
+  if (message.migrate_to_chat_id) {
+    if (linked) await store.saveTelegram({ chatId: String(message.migrate_to_chat_id) });
+    return "migrated";
+  }
+
+  if (callback) {
+    if (!linked) return "ignored";
+    await telegram("answerCallbackQuery", { callback_query_id: callback.id });
+    const topic = TOPICS.find((t) => t.id === callback.data);
+    if (!topic) return "ignored";
+    await respond(ctx, chatId, () => topic.run(ctx, ""));
+    return "answered";
+  }
+
+  const raw = typeof message.text === "string" ? message.text.trim() : "";
+  if (!raw) return "ignored";
+  const bot = config?.botUsername ? new RegExp(`@${config.botUsername}\\b`, "gi") : null;
+  const text = (bot ? raw.replace(bot, " ") : raw).replace(/\s+/g, " ").trim();
+
+  const code = /^\/link ([A-Za-z0-9]{8})$/.exec(text)?.[1];
+  if (code) {
+    const problem = await link(ctx, config, chat, code);
+    await send(ctx, chatId, problem ?? "تم الربط. هنا تصل التنبيهات، وتسأل النظام متى شئت", problem ? null : MENU);
+    return problem ? "link-refused" : "linked";
+  }
+  if (!linked) return "ignored";
+
+  // في المجموعة يجيب من خاطبه فقط: أمر، أو إشارة إليه، أو رد على رسالته
+  const addressed = chat.type === "private" || text.startsWith("/") || text !== raw.replace(/\s+/g, " ") ||
+    (message.reply_to_message?.from?.is_bot === true && message.reply_to_message.from.username === config.botUsername);
+  if (!addressed) return "ignored";
+  await respond(ctx, chatId, () => answer(ctx, text));
+  return "answered";
+}
+
+async function respond(ctx, chatId, run) {
+  let text;
+  try {
+    text = await run();
+  } catch (e) {
+    console.error("telegram-answer-failed", String(e).slice(0, 200));
+    text = "تعذّر الجواب، حاول بعد قليل";
+  }
+  await send(ctx, chatId, text ?? "اختر ما تريد معرفته، أو اكتب رقم الطلب", MENU);
+}
+
+// ─── صفحة الإدارة ───────────────────────────────────────────────────────────
+
+const CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+const newCode = () => [...crypto.getRandomValues(new Uint8Array(8))].map((b) => CODE_CHARS[b % CODE_CHARS.length]).join("");
+
+const view = (env, config) => ({
+  configured: Boolean(env.TELEGRAM_BOT_TOKEN),
+  linked: Boolean(config?.chatId),
+  chatTitle: config?.chatTitle ?? null,
+  botUsername: config?.botUsername ?? null,
+  sendFailed: Boolean(config?.lastError),
+  alerts: Object.fromEntries(ALERTS.map((k) => [k, config?.alerts?.[k] !== false])),
+});
+
+export async function processTelegramSettings({ profile, body, webhookUrl }, ctx) {
+  const { env, store, telegram, now } = ctx;
+  if (!hasAdminPermission(profile, "settings")) {
+    return reply(403, { error: "forbidden", message: "تنبيهات تيليجرام للمدير بصلاحية الإعدادات" });
+  }
+  let config = await store.getTelegram();
+  const save = async (fields) => {
+    await store.saveTelegram(fields);
+    config = { ...config, ...fields };
+  };
+  const action = body?.action;
+  if (action === "status") return reply(200, view(env, config));
+  if (!env.TELEGRAM_BOT_TOKEN) return reply(503, { error: "not-configured", message: "رمز البوت غير مضاف بعد" });
+
+  if (action === "link") {
+    const me = await telegram("getMe", {});
+    if (!me.ok) return reply(502, { error: "telegram-failed", message: "تيليجرام لم يقبل رمز البوت" });
+    const hook = await telegram("setWebhook", {
+      url: webhookUrl,
+      secret_token: await webhookSecret(env),
+      allowed_updates: ["message", "callback_query"],
+      drop_pending_updates: true,
+    });
+    if (!hook.ok) return reply(502, { error: "telegram-failed", message: "تعذّر ربط البوت، حاول بعد قليل" });
+    await telegram("setMyCommands", { commands: COMMANDS });
+    const code = newCode();
+    await save({
+      botUsername: String(me.result?.username ?? ""),
+      linkHash: await hex(code),
+      linkExpires: new Date(now.getTime() + LINK_CODE_MS),
+      linkAttempts: 0,
+    });
+    return reply(200, { ...view(env, config), code });
+  }
+  if (action === "set") {
+    if (!ALERTS.includes(body.alert) || typeof body.on !== "boolean") return reply(400, { error: "invalid-alert" });
+    await save({ alerts: { ...view(env, config).alerts, [body.alert]: body.on } });
+    return reply(200, view(env, config));
+  }
+  if (action === "test") {
+    if (!config?.chatId) return reply(409, { error: "not-linked", message: "اربط المجموعة أولاً" });
+    const res = await send(ctx, config.chatId, "رسالة تجربة من الإدارة", MENU);
+    await save({ lastError: res.ok ? null : String(res.error).slice(0, 120) });
+    if (!res.ok) return reply(502, { error: "telegram-failed", message: "لم تصل الرسالة. تأكد أن البوت ما زال في المجموعة" });
+    return reply(200, view(env, config));
+  }
+  if (action === "unlink") {
+    await save({ chatId: null, chatTitle: null, linkHash: null, lastError: null });
+    return reply(200, view(env, config));
+  }
+  return reply(400, { error: "invalid-action" });
+}

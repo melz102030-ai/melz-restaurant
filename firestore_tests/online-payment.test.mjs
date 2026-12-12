@@ -206,6 +206,65 @@ test("PAY-005: الفحص الدوري على قاعدة بيانات حقيقي
   }
 });
 
+test("بوت تيليجرام على قاعدة بيانات حقيقية: الاستعلامات تعمل، ورسالة واحدة لكل حالة، والأسئلة تُجاب", async () => {
+  const bot = { ...env, TELEGRAM_BOT_TOKEN: "123:emulator" };
+  const now = new Date();
+  await put("telegram/config", { chatId: "-100", botUsername: "melz_bot", alerts: {} });
+  await put("orders/tg_cancelled", {
+    orderNumber: 900001, status: "cancelled", paymentMethod: "mada", paymentStatus: "paid", orderType: "pickup",
+    total: 35, paidAmount: 35, customerId: "tg", createdAt: now, updatedAt: now, items: [],
+  });
+  await put("support_tickets/tg_ticket", { status: "open", category: "شكوى", createdAt: now, updatedAt: now, messages: [] });
+  await put("reconciliations/2026-01-01", { day: "2026-01-01", status: "diff", diffsCount: 1, diffKey: "k", reviewedAt: null, diffs: [] });
+  await put("reconciliations/2026-01-02", { day: "2026-01-02", status: "diff", diffsCount: 1, diffKey: "k", reviewedAt: now, diffs: [] });
+  await put("telegram_alerts/tg_old", { orderId: "tg_cancelled", remindAt: new Date(now.getTime() - 60_000) });
+
+  const sent = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const url = new URL(typeof input === "string" ? input : input.url);
+    if (url.hostname !== "api.telegram.org") return realFetch(input, init);
+    if (url.pathname.endsWith("/sendMessage")) sent.push(JSON.parse(init.body).text);
+    return Response.json({ ok: true, result: true });
+  };
+  try {
+    const tick = async () => {
+      const jobs = [];
+      await worker.scheduled({ scheduledTime: Date.parse("2026-12-12T12:01:00Z") }, bot, { waitUntil: (p) => jobs.push(p) });
+      await Promise.all(jobs);
+    };
+    await tick();
+    const text = sent.join("\n");
+    assert.match(text, /#900001 \(ملغى\) · 35\.00/);
+    assert.match(text, /تذكير/);
+    assert.match(text, /طلب دعم جديد/);
+    assert.match(text, /مطابقة 2026-01-01/);
+    assert.doesNotMatch(text, /مطابقة 2026-01-02/);
+    const before = sent.length;
+    await tick();
+    assert.equal(sent.length, before);
+
+    const { webhookSecret } = await import("../cloudflare/lean-payments/telegram.js");
+    const secret = await webhookSecret(bot);
+    const ask = async (q) => {
+      sent.length = 0;
+      const res = await worker.fetch(new Request("https://worker.test/telegram/webhook", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Telegram-Bot-Api-Secret-Token": secret },
+        body: JSON.stringify({ message: { text: q, chat: { id: -100, type: "group" } } }),
+      }), bot);
+      assert.equal(res.status, 200);
+      return sent[0];
+    };
+    assert.match(await ask("/order 900001"), /الطلب #900001 · ملغى/);
+    for (const q of ["/sales", "/orders", "/refunds", "/top", "/pending", "/support", "/recon", "/status", "/week"]) {
+      assert.doesNotMatch(await ask(q), /تعذّر/, q);
+    }
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
 test("مفتاح الإيقاف مطفأ: لا جلسة دفع، والطلب النقدي يعمل", async () => {
   await put("settings/restaurant", {
     isOpen: true, allowOrders: true, openTime: "", closeTime: "", minOrderAmount: 1,

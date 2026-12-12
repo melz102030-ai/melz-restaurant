@@ -90,6 +90,8 @@ class _AdminShellState extends ConsumerState<AdminShell> {
         (icon: Icons.fact_check_outlined, label: 'مطابقة المدفوعات', route: '/admin/reconciliation', perm: Perm.orders),
       (icon: Icons.support_agent_outlined, label: 'الدعم الفني', route: '/admin/support', perm: Perm.support),
       (icon: Icons.settings_outlined,     label: 'الإعدادات', route: '/admin/settings', perm: Perm.settings),
+      if (Tenant.onlinePaymentsAvailable)
+        (icon: Icons.send_outlined,       label: 'تنبيهات تيليجرام', route: '/admin/telegram', perm: Perm.settings),
       (icon: Icons.gavel_outlined,        label: 'السياسات والشروط', route: '/admin/legal', perm: Perm.settings),
       (icon: Icons.delete_sweep_outlined, label: 'مسح سجل الطلبات', route: '/admin/clear-history', perm: Perm.clearHistory),
     ]),

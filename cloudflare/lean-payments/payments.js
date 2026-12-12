@@ -162,6 +162,8 @@ async function applyPaid(payment, paymentId, checkout, { store, now, by = "webho
       open: false,
       mismatch,
       mismatchPaymentId: paymentId,
+      // تنبيه تيليجرام مرة واحدة للدفعة، ولو وصلت من الإشعار والعودة معاً
+      ...(checkout.mismatchPaymentId !== paymentId && { needsAlert: true }),
       updatedAt: now,
     });
     const order = await store.getOrder(checkout.id);
@@ -182,7 +184,11 @@ async function applyPaid(payment, paymentId, checkout, { store, now, by = "webho
   if (order) {
     if (order.paymentStatus === "paid" && order.paymentId !== paymentId) {
       // دفعة ثانية للجلسة نفسها: لا تُحتسب، ويستردها المالك من لوحة ميسر
-      await store.updateCheckout(checkout.id, { duplicatePaymentId: paymentId, updatedAt: now });
+      await store.updateCheckout(checkout.id, {
+        duplicatePaymentId: paymentId,
+        ...(checkout.duplicatePaymentId !== paymentId && { needsAlert: true }),
+        updatedAt: now,
+      });
       return "duplicate-payment";
     }
     if (order.paymentStatus === "pending") {
