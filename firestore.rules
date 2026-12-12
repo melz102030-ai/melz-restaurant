@@ -281,6 +281,8 @@ service cloud.firestore {
     match /legal/{docId}         { allow read: if true; allow write: if hasPerm('settings'); }
     // ملخصات الأيام المنتهية، يحفظها التقرير حتى لا يعيد قراءة كل الطلبات
     match /daily_summaries/{id}  { allow read, write: if hasPerm('reports') || canClearHistory(); }
+    // مطابقة الطلبات بدفعات ميسر: يكتبها الخادم وحده، ويقرؤها المدير بصلاحية الطلبات
+    match /reconciliations/{day} { allow read: if hasPerm('orders'); allow write: if false; }
     // مستند واحد تكتبه عدة شاشات: الإعدادات والمظهر وساعات العمل والتوصيل والكولاج
     // وزر فتح المطعم وإغلاقه في لوحة التحكم
     match /settings/{docId} {

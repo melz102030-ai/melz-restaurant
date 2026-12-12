@@ -500,3 +500,13 @@ test("مسح السجل: لا يمنحها إلا المدير الأعلى", as
   await seed((d) => setDoc(doc(d, "daily_summaries/2026-11-02"), { totalOrders: 1 }));
   await assertSucceeds(deleteDoc(doc(staff("ordersAdmin"), "daily_summaries/2026-11-02")));
 });
+
+test("المطابقة: يقرؤها المدير بصلاحية الطلبات وحده، ولا يكتبها أحد من المتصفح", async () => {
+  await seed((db) => setDoc(doc(db, "reconciliations/2026-12-12"), { day: "2026-12-12", status: "diff" }));
+  await assertSucceeds(getDoc(doc(staff("ordersAdmin"), "reconciliations/2026-12-12")));
+  for (const db of [staff("usersAdmin"), staff("kitchen1"), staff("driver1"), guest("guest1")]) {
+    await assertFails(getDoc(doc(db, "reconciliations/2026-12-12")));
+  }
+  await assertFails(updateDoc(doc(staff("ordersAdmin"), "reconciliations/2026-12-12"), { status: "ok" }));
+  await assertFails(setDoc(doc(staff("super1"), "reconciliations/2026-12-13"), { status: "ok" }));
+});

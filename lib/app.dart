@@ -243,6 +243,10 @@ final _routerProvider = Provider<GoRouter>((ref) {
             builder: (_, __) => _adminPage(() => admin.AdminReportsScreen()),
           ),
           GoRoute(
+            path: '/admin/reconciliation',
+            builder: (_, __) => _adminPage(() => admin.AdminReconciliationScreen()),
+          ),
+          GoRoute(
             path: '/admin/users',
             builder: (_, __) => _adminPage(() => admin.AdminUsersScreen()),
           ),
@@ -337,6 +341,7 @@ const Map<String, String> _adminRoutePermissions = {
   '/admin/drivers': Perm.users,
   '/admin/delivery-zones': Perm.delivery,
   '/admin/reports': Perm.reports,
+  '/admin/reconciliation': Perm.orders,
   '/admin/support': Perm.support,
   '/admin/settings': Perm.settings,
   '/admin/clear-history': Perm.clearHistory,

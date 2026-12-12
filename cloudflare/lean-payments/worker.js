@@ -16,6 +16,7 @@ import {
   processWebhook,
   toHalalas,
 } from "./payments.js";
+import { nightlyReconciliation, processReconciliation } from "./reconcile.js";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -518,6 +519,36 @@ function firestoreStore(env, tokenPromise) {
       return !existing;
     },
     createCheckout: (id, fields) => createDoc(`checkouts/${id}`, fields),
+    // المطابقة: مستند لكل يوم، يقرؤه المدير ويكتبه الخادم وحده
+    getReconciliation: (day) => getDoc(`/reconciliations/${day}`),
+    reviewReconciliation: (day, fields) => patchDoc(`/reconciliations/${day}`, fields),
+    saveReconciliation: async (day, fields) => {
+      const res = await fsFetch(env, await token(), `/reconciliations/${day}`, {
+        method: "PATCH",
+        body: JSON.stringify({ fields: toFsFields(fields) }),
+      });
+      if (!res.ok) throw new Error(`reconciliation-save-failed: ${res.status}`);
+    },
+    getOrders: async (ids) => [...(await batchGetDocs(env, await token(), "orders", ids)).values()],
+    listOrdersCreated: async (start, end) => {
+      const at = (op, date) => ({
+        fieldFilter: { field: { fieldPath: "createdAt" }, op, value: { timestampValue: date.toISOString() } },
+      });
+      const res = await fsFetch(env, await token(), ":runQuery", {
+        method: "POST",
+        body: JSON.stringify({
+          structuredQuery: {
+            from: [{ collectionId: "orders" }],
+            where: { compositeFilter: { op: "AND", filters: [at("GREATER_THAN_OR_EQUAL", start), at("LESS_THAN", end)] } },
+          },
+        }),
+      });
+      if (!res.ok) throw new Error(`day-orders-read-failed: ${res.status}`);
+      const rows = await res.json();
+      return rows
+        .filter((r) => r.document)
+        .map((r) => ({ id: r.document.name.split("/").pop(), ...docFields(r.document.fields) }));
+    },
     // الطلبات بانتظار الدفع (والتحويل البنكي معها، يستبعده الفحص الدوري بطريقة الدفع)
     listPendingOrders: async () => {
       const res = await fsFetch(env, await token(), ":runQuery", {
@@ -693,12 +724,49 @@ function moyasarClient(env) {
     getPayment: (id) => call("/payments/" + encodeURIComponent(id)),
     voidPayment: (id) => call("/payments/" + encodeURIComponent(id) + "/void", { method: "POST" }),
     // الدفعات المرفق بها رقم الجلسة (البيانات المرفقة قابلة للبحث في قائمة الدفعات)
+    // صفحة من كل الدفعات، الأحدث أولاً (للمطابقة)
+    listPayments: (page) => call("/payments?page=" + encodeURIComponent(page)),
     findPayments: (checkoutId) => call("/payments?metadata%5Bcheckout_id%5D=" + encodeURIComponent(checkoutId)),
     refund: (id, amount) => call("/payments/" + encodeURIComponent(id) + "/refund", {
       method: "POST",
       body: JSON.stringify({ amount }),
     }),
   };
+}
+
+async function handleReconciliation(request, env) {
+  if (!onlinePaymentsMode(env)) return onlineDisabled();
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: "invalid-body" }, 400);
+  }
+  const caller = await verifiedCustomer(request, env);
+  if (caller.error) return caller.error;
+  try {
+    const store = firestoreStore(env, getFirestoreAdminToken(env));
+    const { status, body: out } = await processReconciliation(
+      { uid: caller.uid, profile: caller.profile, action: body?.action, day: body?.day },
+      { env, store, moyasar: moyasarClient(env) },
+    );
+    return json(out, status);
+  } catch (e) {
+    console.error("reconciliation-failed", String(e));
+    return json({ error: "reconciliation-failed", message: "تعذّرت المطابقة، حاول بعد قليل" }, 502);
+  }
+}
+
+async function runNightlyReconciliation(env) {
+  try {
+    // التوكن يُطلب عند أول قراءة فقط: الدالة تنتهي فوراً خارج وقتها
+    let tokenPromise;
+    const lazyToken = { then: (ok, fail) => (tokenPromise ??= getFirestoreAdminToken(env)).then(ok, fail) };
+    const doc = await nightlyReconciliation({ env, store: firestoreStore(env, lazyToken), moyasar: moyasarClient(env) });
+    if (doc) console.log("reconciliation", doc.day, doc.status, doc.diffsCount);
+  } catch (e) {
+    console.error("nightly-reconciliation-failed", String(e));
+  }
 }
 
 async function handleRefund(request, env) {
@@ -1538,11 +1606,14 @@ export default {
     if (url.pathname === "/checkouts") return handleCreateCheckout(request, env);
     if (url.pathname === "/checkouts/return") return handleCheckoutReturn(request, env);
     if (url.pathname === "/orders/refund") return handleRefund(request, env);
+    if (url.pathname === "/payments/reconciliation") return handleReconciliation(request, env);
     if (url.pathname === "/payments/moyasar/webhook") return handleMoyasarWebhook(request, env);
     return json({ error: "not-found" }, 404);
   },
 
   async scheduled(_event, env, ctx) {
-    if (onlinePaymentsMode(env)) ctx.waitUntil(runPendingPaymentsCheck(env));
+    if (!onlinePaymentsMode(env)) return;
+    ctx.waitUntil(runPendingPaymentsCheck(env));
+    ctx.waitUntil(runNightlyReconciliation(env));
   },
 };

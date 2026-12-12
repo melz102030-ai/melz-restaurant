@@ -6,6 +6,7 @@ import '../constants/app_config.dart';
 import '../models/closing_report.dart';
 import '../models/orders_summary.dart';
 import '../models/order_model.dart';
+import '../models/reconciliation.dart';
 import '../models/settings_model.dart';
 
 // رفض الخادم للطلب، ورسالته جاهزة للعرض للعميل كما هي
@@ -153,6 +154,24 @@ class OrderService {
           return orders;
         });
   }
+
+  // المطابقة اليومية مع ميسر: الخادم يقارن ويحفظ النتيجة، والواجهة تعرضها فقط
+  static const _reconcileFailure = 'تعذّرت المطابقة، حاول بعد قليل';
+
+  static Future<void> reconcileDay(String day) => _postToServer(
+      '$kWorkerUrl/payments/reconciliation', {'action': 'run', 'day': day},
+      failure: _reconcileFailure);
+
+  static Future<void> reviewReconciliation(String day) => _postToServer(
+      '$kWorkerUrl/payments/reconciliation', {'action': 'review', 'day': day},
+      failure: _reconcileFailure);
+
+  static Stream<List<Reconciliation>> streamReconciliations() => _db
+      .collection('reconciliations')
+      .orderBy('day', descending: true)
+      .limit(30)
+      .snapshots()
+      .map((snap) => snap.docs.map((d) => Reconciliation.fromMap(d.data())).toList());
 
   static Stream<List<OrderModel>> streamPendingRefunds() {
     return _db

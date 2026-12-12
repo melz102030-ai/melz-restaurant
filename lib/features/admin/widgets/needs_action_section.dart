@@ -4,10 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/config/tenant.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_permissions.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/models/order_model.dart';
+import '../../../core/models/reconciliation.dart';
 import '../../../core/providers/auth_provider.dart';
 import '../providers/admin_provider.dart';
 
@@ -59,7 +61,13 @@ class _NeedsActionSectionState extends ConsumerState<NeedsActionSection> {
     final transfers = (ref.watch(recentOrdersProvider).valueOrNull ?? none)
         .where((o) => o.awaitsTransferReview)
         .toList();
-    if (refunds.isEmpty && unconfirmed.isEmpty && transfers.isEmpty) {
+    // بلا دفع إلكتروني لا مطابقات، فلا يُفتح اتصال لها
+    final mismatched = Tenant.onlinePaymentsAvailable
+        ? (ref.watch(reconciliationsProvider).valueOrNull ?? const <Reconciliation>[])
+            .where((r) => r.needsReview)
+            .toList()
+        : const <Reconciliation>[];
+    if (refunds.isEmpty && unconfirmed.isEmpty && transfers.isEmpty && mismatched.isEmpty) {
       return const SizedBox.shrink();
     }
 
@@ -81,6 +89,14 @@ class _NeedsActionSectionState extends ConsumerState<NeedsActionSection> {
           title: 'دفعات لم تتأكد',
           detail: ordersCountLabel(unconfirmed.length),
           onTap: () => context.go('/admin/orders'),
+        ),
+      if (mismatched.isNotEmpty)
+        _ActionRow(
+          icon: Icons.fact_check_outlined,
+          color: AppColors.error,
+          title: 'فروقات مع ميسر',
+          detail: mismatched.map((r) => r.day).take(3).join(' · '),
+          onTap: () => context.go('/admin/reconciliation'),
         ),
       if (transfers.isNotEmpty)
         _ActionRow(

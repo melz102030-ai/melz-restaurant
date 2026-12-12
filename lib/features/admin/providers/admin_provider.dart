@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/models/closing_report.dart';
 import '../../../core/models/order_model.dart';
+import '../../../core/models/reconciliation.dart';
 import '../../../core/models/user_model.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../../../core/services/order_service.dart';
@@ -29,6 +30,11 @@ final awaitingPaymentProvider = StreamProvider<List<OrderModel>>((ref) {
 
 final pendingRefundsProvider = StreamProvider<List<OrderModel>>((ref) {
   return OrderService.streamPendingRefunds();
+});
+
+// مطابقات آخر 30 يوماً، الأحدث أولاً
+final reconciliationsProvider = StreamProvider<List<Reconciliation>>((ref) {
+  return OrderService.streamReconciliations();
 });
 
 final allUsersProvider = StreamProvider<List<UserModel>>((ref) {
