@@ -252,8 +252,7 @@ async function customerPlacesOrder(browser, phone) {
   await tapElement(page, /^متابعة$/);
   await enterOtp(page);
 
-  step = "العميل: تأكيد استلام الطلب";
-  await tapElement(page, /حسناً، تتبّع طلبي/);
+  step = "العميل: الانتقال لتتبع الطلب";
   await page.waitForFunction(() => window.location.hash.startsWith("#/track/"), null, { timeout: 20000 });
   const orderId = (await page.evaluate(() => window.location.hash)).split("/").pop();
 
