@@ -67,6 +67,48 @@ export function paymentMismatch(payment, checkout) {
 
 const reply = (status, body) => ({ status, body });
 
+// ─── الدفع مرتين (PAY-008) ───────────────────────────────────────────────────
+
+// كل دفعة زائدة أو مخالفة للجلسة، في قائمة. الحقل المفرد من الجلسات الأقدم
+export const paymentList = (list, single) =>
+  [...new Set([...(Array.isArray(list) ? list : []), ...(typeof single === "string" && single ? [single] : [])])];
+
+// بصمة السلة: الأصناف وكمياتها وخياراتها وملاحظاتها ونوع الطلب. تُحفظ مع الطلب، فيُعرف من
+// يدفع السلة نفسها مرة ثانية (دفع ثم أغلق الصفحة فبقيت سلته ممتلئة)
+export async function cartKey(priced) {
+  const shape = JSON.stringify([
+    priced.orderType ?? "",
+    (priced.items ?? []).map((i) => [
+      i.menuItemId, i.quantity, i.note ?? "",
+      (i.selectedOptions ?? []).map((o) => [o.groupName ?? o.name ?? "", o.selectedNames ?? []]),
+    ]),
+  ]);
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(shape));
+  return [...new Uint8Array(digest).slice(0, 12)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export const REPEAT_WINDOW_MS = 3 * 60 * 60 * 1000;
+
+// طلب إلكتروني مدفوع (أو بانتظار التأكيد) بالسلة نفسها في آخر 3 ساعات ولم يُلغَ
+export function findRepeatOrder(orders, key, now) {
+  const hit = orders.find((o) =>
+    key && o.cartKey === key && isOnlineMethod(o.paymentMethod) &&
+    ["paid", "pending"].includes(o.paymentStatus) && o.status !== "cancelled" &&
+    now.getTime() - new Date(o.createdAt).getTime() <= REPEAT_WINDOW_MS);
+  return hit ? hit.id : null;
+}
+
+// صفحة الدفع تسأل قبل عرض النموذج: جلسة صار لها طلب لا تُدفع مرة ثانية (زر الرجوع مثلاً)،
+// فتعيد العميل لتتبع طلبه. لا يُرجَع إلا رقم الجلسة نفسها
+export async function processCheckoutState({ checkoutId }, { env, store }) {
+  if (!onlinePaymentsMode(env)) return reply(403, { error: "online-payment-disabled" });
+  if (typeof checkoutId !== "string" || !ID_RE.test(checkoutId)) return reply(400, { error: "invalid-checkout" });
+  if (await store.getOrder(checkoutId)) return reply(200, { orderId: checkoutId });
+  const checkout = await store.getCheckout(checkoutId);
+  if (!checkout) return reply(404, { error: "checkout-not-found" });
+  return reply(200, { orderId: checkout.state === "ordered" ? checkoutId : null });
+}
+
 // ─── الإشعار ────────────────────────────────────────────────────────────────
 // الرد 2xx يعني "استُلم، لا تُعد الإرسال". الخطأ الداخلي يُرمى فيرد العامل 500 وتعيد ميسر المحاولة.
 
@@ -157,13 +199,17 @@ async function applyEvent(event, { env, store, now }) {
 async function applyPaid(payment, paymentId, checkout, { store, now, by = "webhook" }) {
   const mismatch = paymentMismatch(payment, checkout) ?? (paymentId ? null : "invalid-payment");
   if (mismatch) {
+    // القائمة من آخر نسخة للجلسة، فلا تمحو دفعة وصلت في اللحظة نفسها
+    const fresh = (await store.getCheckout(checkout.id)) ?? checkout;
+    const known = paymentList(fresh.mismatchPaymentIds, fresh.mismatchPaymentId);
+    const id = paymentId ?? "unknown";
     await store.updateCheckout(checkout.id, {
-      state: checkout.state === "ordered" ? "ordered" : "mismatch",
+      state: fresh.state === "ordered" ? "ordered" : "mismatch",
       open: false,
       mismatch,
       mismatchPaymentId: paymentId,
-      // تنبيه تيليجرام مرة واحدة للدفعة، ولو وصلت من الإشعار والعودة معاً
-      ...(checkout.mismatchPaymentId !== paymentId && { needsAlert: true }),
+      // تنبيه تيليجرام مرة واحدة لكل دفعة، ولو وصلت من الإشعار والعودة معاً
+      ...(!known.includes(id) && { mismatchPaymentIds: [...known, id], needsAlert: true }),
       updatedAt: now,
     });
     const order = await store.getOrder(checkout.id);
@@ -182,13 +228,19 @@ async function applyPaid(payment, paymentId, checkout, { store, now, by = "webho
     order = created ? null : await store.getOrder(checkout.id);
   }
   if (order) {
-    if (order.paymentStatus === "paid" && order.paymentId !== paymentId) {
-      // دفعة ثانية للجلسة نفسها: لا تُحتسب، ويستردها المالك من لوحة ميسر
-      await store.updateCheckout(checkout.id, {
-        duplicatePaymentId: paymentId,
-        ...(checkout.duplicatePaymentId !== paymentId && { needsAlert: true }),
-        updatedAt: now,
-      });
+    if (order.paymentId && order.paymentId !== paymentId) {
+      // دفعة أخرى لجلسة لها دفعة، أياً كانت حالة الطلب (مدفوع أو مسترجع): لا تُحتسب، وتنبه
+      // الإدارة لتستردها من لوحة ميسر
+      const fresh = (await store.getCheckout(checkout.id)) ?? checkout;
+      const known = paymentList(fresh.duplicatePaymentIds, fresh.duplicatePaymentId);
+      if (!known.includes(paymentId)) {
+        await store.updateCheckout(checkout.id, {
+          duplicatePaymentId: paymentId,
+          duplicatePaymentIds: [...known, paymentId],
+          needsAlert: true,
+          updatedAt: now,
+        });
+      }
       return "duplicate-payment";
     }
     if (order.paymentStatus === "pending") {

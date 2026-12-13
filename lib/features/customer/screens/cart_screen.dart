@@ -302,6 +302,38 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     return (fee: zone.fee, zoneId: zone.id, zoneName: zone.name, outsideServiceArea: false);
   }
 
+  // دفع ثم أغلق الصفحة فبقيت سلته: الخادم يرفض الجلسة برمز repeat-paid-order، فيُسأل العميل.
+  // null: اختار تتبع طلبه، أو أغلق السؤال (PAY-008)
+  Future<({String checkoutId, int amountHalalas, String project})?> _createCheckout(
+      Map<String, dynamic> request) async {
+    try {
+      return await OrderService.createCheckout(request);
+    } on OrderRejectedException catch (e) {
+      final orderId = e.data['orderId'];
+      if (e.code != 'repeat-paid-order' || orderId is! String || !mounted) rethrow;
+      final again = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('لديك طلب مدفوع بنفس الأصناف'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('طلب جديد')),
+            ElevatedButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('تتبّع طلبي')),
+          ],
+        ),
+      );
+      if (!mounted || again == null) return null;
+      if (!again) {
+        ref.read(cartProvider.notifier).clear();
+        ref.read(comboCartProvider.notifier).clear();
+        ref.read(cartOrderNoteProvider.notifier).state = '';
+        _notesController.clear();
+        context.go('/track/$orderId');
+        return null;
+      }
+      return OrderService.createCheckout({...request, 'confirmRepeat': true});
+    }
+  }
+
   Future<void> _placeOrder() async {
     if (_isPlacingOrder) return;
 
@@ -402,8 +434,8 @@ class _CartScreenState extends ConsumerState<CartScreen> {
 
       // مدى وApple Pay: لا طلب قبل الدفع. السلة تبقى حتى يعود العميل من صفحة الدفع بطلب
       if (OnlinePayment.isOnline(paymentMethod)) {
-        final checkout = await OrderService.createCheckout(request);
-        if (!mounted) return;
+        final checkout = await _createCheckout(request);
+        if (checkout == null || !mounted) return;
         OnlinePayment.open(
           checkoutId: checkout.checkoutId,
           amountHalalas: checkout.amountHalalas,

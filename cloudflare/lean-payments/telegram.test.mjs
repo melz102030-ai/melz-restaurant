@@ -56,6 +56,7 @@ function setup({ orders = [], tickets = [], checkouts = [], recon = [], config =
       listPendingOrders: async () => s.orders.filter((o) => o.paymentOpen),
       listCheckoutsToAlert: async () => s.checkouts.filter((c) => c.needsAlert),
       updateCheckout: async (id, f) => Object.assign(s.checkouts.find((c) => c.id === id), f),
+      getCheckout: async (id) => s.checkouts.find((c) => c.id === id) ?? null,
       listCancelledPaid: async () => s.orders.filter((o) => o.status === "cancelled" && o.paymentStatus === "paid"),
       listPaidOnline: async () => s.orders.filter((o) => o.paymentStatus === "paid"),
       listOrdersUpdatedSince: async (d) => s.orders.filter((o) => new Date(o.updatedAt) >= d),
@@ -314,6 +315,28 @@ test("الطلب النقدي الملغى والتحويل لا يظهران ف
   assert.equal(refundDue(order({ status: "cancelled", refundedAmount: 5 })), 30);
 });
 
+test("PAY-008: رسالة لكل دفعة زائدة مرة واحدة، ودفعة تصل أثناء الإرسال لا يضيع تنبيهها", async () => {
+  const t = setup({ checkouts: [{ id: "c1", needsAlert: true, total: 35, paymentId: "p-0", duplicatePaymentIds: ["x-y-111111111111", "x-y-222222222222"] }] });
+  const send = t.ctx.telegram;
+  let added = false;
+  t.ctx.telegram = async (method, body) => {
+    const r = await send(method, body);
+    // وصلت دفعة ثالثة بين قراءة الجلسة وحفظ ما أُرسل
+    if (method === "sendMessage" && !added) {
+      added = true;
+      Object.assign(t.s.checkouts[0], { duplicatePaymentIds: [...t.s.checkouts[0].duplicatePaymentIds, "x-y-333333333333"], needsAlert: true });
+    }
+    return r;
+  };
+  await runAlerts(t.ctx);
+  assert.equal(t.s.sent.length, 2);
+  assert.equal(t.s.checkouts[0].needsAlert, true);
+  await runAlerts(t.ctx);
+  await runAlerts(t.ctx);
+  assert.deepEqual(t.texts().map((x) => x.match(/\d{12}/)[0]), ["111111111111", "222222222222", "333333333333"]);
+  assert.equal(t.s.checkouts[0].needsAlert, false);
+});
+
 test("دفعة غير مطابقة ومكررة، وطلب دعم، وفروقات المطابقة: رسالة لكل منها", async () => {
   const t = setup({
     checkouts: [
@@ -325,7 +348,8 @@ test("دفعة غير مطابقة ومكررة، وطلب دعم، وفروقا
   });
   await runAlerts(t.ctx);
   await runAlerts(t.ctx);
-  assert.equal(t.s.sent.length, 4);
+  // c2 فيها دفعتان: مخالفة (x) ومكررة، فلكل منهما رسالة
+  assert.equal(t.s.sent.length, 5);
   const text = t.texts().join("\n");
   assert.match(text, /لا تطابق الطلب\n.*111111111111/);
   assert.match(text, /مكررة.*\n.*222222222222/);

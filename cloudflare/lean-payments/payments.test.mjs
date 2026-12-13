@@ -3,6 +3,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  cartKey,
+  findRepeatOrder,
+  processCheckoutState,
+  REPEAT_WINDOW_MS,
   onlinePaymentsMode,
   paymentMismatch,
   MAX_ORDERS_PER_SWEEP,
@@ -253,7 +257,89 @@ test("دفعة ثانية مختلفة لجلسة مدفوعة: لا تُحتس�
   const res = await run(event({ id: "evt_2", data: payment({ id: "pay_222" }) }), store);
   assert.equal(res.body.result, "duplicate-payment");
   assert.equal(store.s.orders.get("chk_0123456789abcdef").paymentId, "pay_111");
-  assert.equal(store.s.checkouts.get("chk_0123456789abcdef").duplicatePaymentId, "pay_222");
+  assert.deepEqual(store.s.checkouts.get("chk_0123456789abcdef").duplicatePaymentIds, ["pay_222"]);
+});
+
+// ─── الدفع مرتين (PAY-008) ───────────────────────────────────────────────────
+
+test("PAY-008: دفعة أخرى لطلب أُلغي واسترجع مبلغه تُعامل مكررة وتنبه، ولا تغيّر الطلب", async () => {
+  const store = memoryStore({ checkouts: [checkout()] });
+  await run(event(), store);
+  store.s.orders.get("chk_0123456789abcdef").paymentStatus = "refunded";
+  store.s.orders.get("chk_0123456789abcdef").status = "cancelled";
+  const res = await run(event({ id: "evt_2", data: payment({ id: "pay_222" }) }), store);
+  assert.equal(res.body.result, "duplicate-payment");
+  const order = store.s.orders.get("chk_0123456789abcdef");
+  assert.equal(order.paymentStatus, "refunded");
+  assert.equal(order.paymentId, "pay_111");
+  const c = store.s.checkouts.get("chk_0123456789abcdef");
+  assert.deepEqual(c.duplicatePaymentIds, ["pay_222"]);
+  assert.equal(c.needsAlert, true);
+});
+
+test("PAY-008: كل دفعة زائدة أو مخالفة تُحفظ في قائمة، والمكررة نفسها لا تنبه ثانية", async () => {
+  const store = memoryStore({ checkouts: [checkout()] });
+  await run(event(), store);
+  await run(event({ id: "evt_2", data: payment({ id: "pay_222" }) }), store);
+  await run(event({ id: "evt_3", data: payment({ id: "pay_333" }) }), store);
+  const c = store.s.checkouts.get("chk_0123456789abcdef");
+  assert.deepEqual(c.duplicatePaymentIds, ["pay_222", "pay_333"]);
+  c.needsAlert = false;
+  await run(event({ id: "evt_4", data: payment({ id: "pay_222" }) }), store);
+  assert.equal(store.s.checkouts.get("chk_0123456789abcdef").needsAlert, false);
+
+  const bad = memoryStore({ checkouts: [checkout()] });
+  await run(event({ data: payment({ id: "pay_a", amount: 100 }) }), bad);
+  await run(event({ id: "evt_2", data: payment({ id: "pay_b", currency: "USD" }) }), bad);
+  assert.deepEqual(bad.s.checkouts.get("chk_0123456789abcdef").mismatchPaymentIds, ["pay_a", "pay_b"]);
+  assert.equal(bad.s.orders.size, 0);
+});
+
+test("PAY-008: صفحة الدفع تسأل قبل عرض النموذج: الجلسة التي لها طلب لا تُدفع ثانية", async () => {
+  const state = (store, id = "chk_0123456789abcdef", e = env) => processCheckoutState({ checkoutId: id }, { env: e, store });
+  const fresh = memoryStore({ checkouts: [checkout()] });
+  assert.deepEqual((await state(fresh)).body, { orderId: null });
+  await run(event(), fresh);
+  assert.deepEqual((await state(fresh)).body, { orderId: "chk_0123456789abcdef" });
+  // طلب بانتظار التأكيد له طلب أيضاً، فلا يُدفع ثانية
+  const pending = memoryStore({ checkouts: [checkout()], orders: [{ id: "chk_0123456789abcdef", paymentStatus: "pending" }] });
+  assert.equal((await state(pending)).body.orderId, "chk_0123456789abcdef");
+  // جلسة صار لها طلب ثم حُذف: لا تُدفع ثانية
+  const gone = memoryStore({ checkouts: [checkout({ state: "ordered" })] });
+  assert.equal((await state(gone)).body.orderId, "chk_0123456789abcdef");
+  assert.equal((await state(fresh, "../x")).status, 400);
+  assert.equal((await state(fresh, "chk_missing_0000000")).status, 404);
+  assert.equal((await state(fresh, "chk_0123456789abcdef", { ...env, ONLINE_PAYMENTS: undefined })).status, 403);
+});
+
+test("PAY-008: بصمة السلة تتغير بأي اختلاف في الأصناف أو الخيارات أو نوع الطلب فقط", async () => {
+  const base = {
+    orderType: "pickup",
+    total: 35,
+    items: [
+      { menuItemId: "b", quantity: 2, price: 15, selectedOptions: [{ groupName: "الحجم", selectedNames: ["كبير"] }] },
+      { menuItemId: "f", quantity: 1, price: 5, selectedOptions: [], note: "بدون ملح" },
+    ],
+  };
+  const key = await cartKey(base);
+  assert.equal(key, await cartKey(structuredClone(base)));
+  assert.notEqual(key, await cartKey({ ...base, orderType: "delivery" }));
+  assert.notEqual(key, await cartKey({ ...base, items: [{ ...base.items[0], quantity: 3 }, base.items[1]] }));
+  assert.notEqual(key, await cartKey({ ...base, items: [{ ...base.items[0], selectedOptions: [] }, base.items[1]] }));
+  assert.notEqual(key, await cartKey({ ...base, items: [base.items[0], { ...base.items[1], note: "" }] }));
+});
+
+test("PAY-008: طلب مدفوع بنفس السلة قبل قليل يُسأل عنه، وغيره لا", () => {
+  const at = (min) => new Date(NOW.getTime() - min * 60_000).toISOString();
+  const o = (over) => ({ id: "o1", cartKey: "k", paymentMethod: "mada", paymentStatus: "paid", status: "pending", createdAt: at(10), ...over });
+  assert.equal(findRepeatOrder([o()], "k", NOW), "o1");
+  assert.equal(findRepeatOrder([o({ paymentStatus: "pending" })], "k", NOW), "o1");
+  assert.equal(findRepeatOrder([o({ status: "delivered" })], "k", NOW), "o1");
+  for (const over of [{ cartKey: "other" }, { status: "cancelled" }, { paymentStatus: "refunded" }, { paymentStatus: "failed" },
+    { paymentMethod: "cash" }, { createdAt: at(REPEAT_WINDOW_MS / 60_000 + 1) }, { cartKey: undefined }]) {
+    assert.equal(findRepeatOrder([o(over)], "k", NOW), null, JSON.stringify(over));
+  }
+  assert.equal(findRepeatOrder([], "k", NOW), null);
 });
 
 test("فشل الدفع: تُسجَّل الجلسة فاشلة ولا طلب", async () => {
@@ -986,7 +1072,7 @@ test("S-O03: الإشعار والعودة والفحص الدوري معاً ب
     assert.equal(order.paymentStatus, "paid");
     assert.equal(order.paymentId, PAY);
     assert.equal(order.paymentOpen, false);
-    assert.equal(store.s.checkouts.get(CHK).duplicatePaymentId, undefined);
+    assert.equal(store.s.checkouts.get(CHK).duplicatePaymentIds, undefined);
   }
 });
 

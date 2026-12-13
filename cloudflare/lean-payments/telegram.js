@@ -1,7 +1,7 @@
 // بوت تيليجرام للإدارة (بطلب المالك 2026-12-12): تنبيهات، وأجوبة من النظام.
 // قراءة فقط: لا يلغي طلباً، ولا يسترجع مبلغاً، ولا يغيّر إعداداً من تيليجرام.
 // لا يرسل اسم عميل ولا جواله، فالمجموعة خارج نظامنا. ولا يجيب إلا المجموعة المربوطة.
-import { isOnlineMethod, safeEqual, secretKeyOk, toHalalas } from "./payments.js";
+import { paymentList, isOnlineMethod, safeEqual, secretKeyOk, toHalalas } from "./payments.js";
 import { isRestaurantOpen } from "./pricing.js";
 import { dayRange } from "./reconcile.js";
 import { hasAdminPermission } from "./staff.js";
@@ -258,10 +258,30 @@ export async function runAlerts(ctx) {
   }
 
   // دفعات رفضها الخادم لأنها لا تطابق جلستها، أو تكررت لجلسة مدفوعة
+  // رسالة لكل دفعة مرة واحدة (PAY-008). وما وصل أثناء الإرسال يبقى منبَّهاً عليه للدورة التالية
+  const unalerted = (c, done) => {
+    const all = [
+      ...paymentList(c.duplicatePaymentIds, c.duplicatePaymentId).map((id) => [id, true]),
+      ...paymentList(c.mismatchPaymentIds, c.mismatchPaymentId).map((id) => [id, false]),
+    ];
+    // جلسة أقدم بلا رقم دفعة محفوظ: رسالة واحدة بلا مرجع
+    return (all.length ? all : [["unknown", false]]).filter(([id]) => !done.has(id));
+  };
   for (const c of await store.listCheckoutsToAlert()) {
-    const duplicate = Boolean(c.duplicatePaymentId);
-    const text = `${duplicate ? "دفعة مكررة لطلب مدفوع" : "دفعة لا تطابق الطلب"}\nمبلغ الطلب ${money(c.total)} · مرجع ميسر ${reference(c.duplicatePaymentId ?? c.mismatchPaymentId)}`;
-    if (!on("mismatch") || (await deliver(text))) await store.updateCheckout(c.id, { needsAlert: false });
+    const done = new Set(c.alertedPaymentIds ?? []);
+    let complete = true;
+    for (const [id, duplicate] of unalerted(c, done)) {
+      const text = `${duplicate ? "دفعة مكررة لطلب سبق دفعه" : "دفعة لا تطابق الطلب"}\nمبلغ الطلب ${money(c.total)} · مرجع ميسر ${reference(id)}`;
+      if (on("mismatch") && !(await deliver(text))) {
+        complete = false;
+        break;
+      }
+      done.add(id);
+    }
+    await store.updateCheckout(c.id, { alertedPaymentIds: [...done], ...(complete && { needsAlert: false }) });
+    if (!complete) continue;
+    const fresh = await store.getCheckout(c.id);
+    if (fresh && unalerted(fresh, done).length > 0) await store.updateCheckout(c.id, { needsAlert: true });
   }
 
   // نقص الأصناف ثم الإلغاء يترك للطلب تذكيرين: يُرسل واحد

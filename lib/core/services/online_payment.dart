@@ -3,6 +3,7 @@ import 'dart:html' as html;
 import 'dart:js' as js;
 
 import '../config/tenant.dart';
+import '../constants/app_config.dart';
 import '../models/order_model.dart';
 import '../models/settings_model.dart';
 
@@ -48,6 +49,8 @@ abstract class OnlinePayment {
       'label': Tenant.brandName,
       // وصف الدفعة في لوحة ميسر، ليُعرف العميل عند الاسترجاع
       'phone': customerPhone,
+      // صفحة الدفع تسأل الخادم هل صار للجلسة طلب، قبل عرض النموذج (PAY-008)
+      'api': kWorkerUrl,
     });
     // dart:html لا dart:js: تحويل كائنات المتصفح في dart:js تغيّر بين إصدارات Flutter
     // فتعطّل callMethod هنا بعد تحديث (place-order-failed: kx is not a function)

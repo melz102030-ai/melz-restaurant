@@ -66,6 +66,8 @@
       var back = params.get("checkout");
       if (back) {
         if (!ID.test(back)) { note.textContent = "رابط غير صالح"; note.className = "note error"; return; }
+        // انتهت هذه الرحلة: الرجوع للصفحة لا يعرض النموذج مرة أخرى (PAY-008)
+        try { sessionStorage.removeItem("melz_checkout"); } catch (e) {}
         var status = (params.get("status") || "").replace(/[^a-z_]/g, "");
         var payId = params.get("id") || "";
         if (!ID.test(payId)) payId = "";
@@ -87,12 +89,17 @@
         return;
       }
 
+      // الصفحة المحفوظة في المتصفح (زر الرجوع) تُحمَّل من جديد، فتمر بالفحص أدناه
+      addEventListener("pageshow", function (e) { if (e.persisted) location.reload(); });
+
       var label = String(p.label || "");
       document.getElementById("brand").textContent = label;
       document.title = "الدفع - " + label;
       var amount = document.getElementById("amount");
       amount.querySelector("b").textContent = (p.amount / 100).toFixed(2);
       amount.hidden = false;
+
+      function start() {
       document.getElementById("card").hidden = false;
       note.textContent = "بيئة تجريبية: لا يُخصم أي مبلغ";
 
@@ -114,6 +121,29 @@
           label: label,
           validate_merchant_url: "https://api.moyasar.com/v1/applepay/initiate",
         },
+      });
+      }
+
+      // جلسة صار لها طلب لا تُدفع مرة ثانية: العميل يذهب لتتبع طلبه (PAY-008). إن تعذّر السؤال
+      // يُعرض النموذج كالسابق، والخادم يكشف الدفعة الزائدة وينبه الإدارة
+      var api = typeof p.api === "string" && /^https?:\/\/[\w.:-]+$/.test(p.api) ? p.api : "";
+      if (!api || !window.fetch) { start(); return; }
+      note.innerHTML = '<div class="spinner"></div>';
+      var ctrl = window.AbortController ? new AbortController() : null;
+      var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 6000);
+      fetch(api + "/checkouts/state", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ checkoutId: p.checkoutId }),
+        signal: ctrl ? ctrl.signal : undefined,
+      }).then(function (r) { return r.ok ? r.json() : {}; }).catch(function () { return {}; }).then(function (s) {
+        clearTimeout(timer);
+        if (s && typeof s.orderId === "string" && ID.test(s.orderId)) {
+          try { sessionStorage.removeItem("melz_checkout"); } catch (e) {}
+          location.replace("/#/track/" + s.orderId);
+          return;
+        }
+        start();
       });
     })();
   </script>

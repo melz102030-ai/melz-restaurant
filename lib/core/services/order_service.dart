@@ -12,7 +12,10 @@ import '../models/settings_model.dart';
 // رفض الخادم للطلب، ورسالته جاهزة للعرض للعميل كما هي
 class OrderRejectedException implements Exception {
   final String message;
-  const OrderRejectedException(this.message);
+  // رمز الرفض وبياناته من الخادم، لمن يحتاج أن يتصرف بحسبه
+  final String? code;
+  final Map<String, dynamic> data;
+  const OrderRejectedException(this.message, {this.code, this.data = const {}});
 }
 
 class OrderService {
@@ -46,7 +49,8 @@ class OrderService {
       throw OrderRejectedException(failure);
     }
     if (res.statusCode != 200) {
-      throw OrderRejectedException(data['message'] as String? ?? failure);
+      throw OrderRejectedException(data['message'] as String? ?? failure,
+          code: data['error'] as String?, data: data);
     }
     return data;
   }

@@ -10,6 +10,9 @@ import {
   isOnlineMethod,
   onlinePaymentFields,
   onlinePaymentsMode,
+  cartKey,
+  findRepeatOrder,
+  processCheckoutState,
   processManualRefund,
   processPendingPayments,
   processRefund,
@@ -338,13 +341,14 @@ async function commitOrder(env, token, fields, fixedId = null) {
 const MAX_OPEN_ORDERS = 3;
 const CLOSED_STATUSES = new Set(["delivered", "cancelled"]);
 
-async function openOrdersCount(env, token, uid) {
+// طلبات العميل بحقول قليلة: لعدّ المفتوحة، ولكشف دفع السلة نفسها مرتين (PAY-008)
+async function customerOrders(env, token, uid) {
   const res = await fsFetch(env, token, ":runQuery", {
     method: "POST",
     body: JSON.stringify({
       structuredQuery: {
         from: [{ collectionId: "orders" }],
-        select: { fields: [{ fieldPath: "status" }] },
+        select: { fields: ["status", "paymentStatus", "paymentMethod", "createdAt", "cartKey"].map((fieldPath) => ({ fieldPath })) },
         where: {
           fieldFilter: { field: { fieldPath: "customerId" }, op: "EQUAL", value: { stringValue: uid } },
         },
@@ -352,8 +356,15 @@ async function openOrdersCount(env, token, uid) {
     }),
   });
   if (!res.ok) throw new Error(`open-orders-read-failed: ${res.status}`);
-  const rows = await res.json();
-  return rows.filter((r) => r.document && !CLOSED_STATUSES.has(docFields(r.document.fields).status)).length;
+  return (await res.json())
+    .filter((r) => r.document)
+    .map((r) => ({ id: r.document.name.split("/").pop(), ...docFields(r.document.fields) }));
+}
+
+const openCount = (orders) => orders.filter((o) => !CLOSED_STATUSES.has(o.status)).length;
+
+async function openOrdersCount(env, token, uid) {
+  return openCount(await customerOrders(env, token, uid));
 }
 
 // حقول الطلب الجديد الثابتة. base: الطلب المسعَّر مع العميل وبيانات تواصله
@@ -765,7 +776,8 @@ async function handleCreateCheckout(request, env) {
 
   try {
     const adminToken = await getFirestoreAdminToken(env);
-    if ((await openOrdersCount(env, adminToken, uid)) >= MAX_OPEN_ORDERS) {
+    const mine = await customerOrders(env, adminToken, uid);
+    if (openCount(mine) >= MAX_OPEN_ORDERS) {
       return json({
         error: "too-many-open-orders",
         message: `لديك ${MAX_OPEN_ORDERS} طلبات قيد التنفيذ، اطلب مجدداً بعد استلام أحدها`,
@@ -773,6 +785,12 @@ async function handleCreateCheckout(request, env) {
     }
     const context = await loadOrderContext(env, adminToken, body);
     const priced = priceOrder({ request: body, ...context, allowOnline: true });
+    const key = await cartKey(priced);
+    // دفع ثم أغلق الصفحة فبقيت سلته: يُسأل قبل أن يدفعها مرة ثانية، والقرار له
+    const repeat = body.confirmRepeat === true ? null : findRepeatOrder(mine, key, new Date());
+    if (repeat) {
+      return json({ error: "repeat-paid-order", orderId: repeat, message: "لديك طلب مدفوع بنفس الأصناف" }, 409);
+    }
     const amountHalalas = toHalalas(priced.total);
     const now = new Date();
     const checkoutId = newDocId();
@@ -782,7 +800,7 @@ async function handleCreateCheckout(request, env) {
       method: body.paymentMethod,
       amountHalalas,
       total: priced.total,
-      order: { ...priced, customerId: uid, ...customerContact(profile, uid) },
+      order: { ...priced, cartKey: key, customerId: uid, ...customerContact(profile, uid) },
       state: "initiated",
       open: true,
       createdAt: now,
@@ -793,6 +811,25 @@ async function handleCreateCheckout(request, env) {
     if (e instanceof OrderRejected) return json({ error: e.code, message: e.message }, e.status);
     console.error("create-checkout-failed", String(e));
     return json({ error: "checkout-failed", message: "تعذّر بدء الدفع، حاول مجدداً" }, 502);
+  }
+}
+
+// صفحة الدفع تسأل هل صار للجلسة طلب، قبل عرض النموذج (PAY-008). بلا دخول: الصفحة ثابتة،
+// والرد رقم الجلسة نفسها فقط
+async function handleCheckoutState(request, env) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: "invalid-body" }, 400);
+  }
+  try {
+    const store = firestoreStore(env, getFirestoreAdminToken(env));
+    const { status, body: out } = await processCheckoutState({ checkoutId: body?.checkoutId }, { env, store });
+    return json(out, status);
+  } catch (e) {
+    console.error("checkout-state-failed", String(e));
+    return json({ error: "state-failed" }, 502);
   }
 }
 
@@ -1730,6 +1767,7 @@ export default {
     }
     if (url.pathname === "/checkouts") return handleCreateCheckout(request, env);
     if (url.pathname === "/checkouts/return") return handleCheckoutReturn(request, env);
+    if (url.pathname === "/checkouts/state") return handleCheckoutState(request, env);
     if (url.pathname === "/orders/refund") return handleRefund(request, env);
     if (url.pathname === "/orders/refund/manual") return handleRefund(request, env, processManualRefund);
     if (url.pathname === "/payments/reconciliation") return handleReconciliation(request, env);
