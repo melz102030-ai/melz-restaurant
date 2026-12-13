@@ -315,6 +315,18 @@ test("الطلب النقدي الملغى والتحويل لا يظهران ف
   assert.equal(refundDue(order({ status: "cancelled", refundedAmount: 5 })), 30);
 });
 
+test("استرداد كامل من لوحة ميسر لطلب لم يُلغَ: تنبيه فوري، ورد عند إلغائه", async () => {
+  const t = setup({ orders: [order({ status: "preparing", paymentStatus: "refunded", refundedAmount: 35 }),
+    order({ id: "chk_done", orderNumber: 1454, status: "delivered", paymentStatus: "refunded", refundedAmount: 35 })] });
+  await runAlerts(t.ctx);
+  await runAlerts(t.ctx);
+  assert.equal(t.s.sent.length, 1);
+  assert.match(t.texts()[0], /استُرد مبلغ طلب لم يُلغَ\nالطلب #1453 · 35\.00 ر\.س\nأوقفوا تحضيره أو ألغوه/);
+  t.s.orders[0].status = "cancelled";
+  await runAlerts(t.ctx);
+  assert.match(t.texts()[1], /أُلغي الطلب/);
+});
+
 test("PAY-008: رسالة لكل دفعة زائدة مرة واحدة، ودفعة تصل أثناء الإرسال لا يضيع تنبيهها", async () => {
   const t = setup({ checkouts: [{ id: "c1", needsAlert: true, total: 35, paymentId: "p-0", duplicatePaymentIds: ["x-y-111111111111", "x-y-222222222222"] }] });
   const send = t.ctx.telegram;

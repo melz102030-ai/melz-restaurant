@@ -530,6 +530,7 @@ function paidLabel(order) {
 }
 // سطر الدفع في الفاتورة ونص المندوب، حتى لا يُطلب مبلغ ممن دفع
 function paymentLine(order) {
+  if (isOnlinePayment(order) && order.paymentStatus === 'refunded') return 'استُرد المبلغ';
   if (isOnlinePayment(order)) return isPaidOnline(order) ? paidLabel(order) : 'بانتظار تأكيد الدفع';
   if (order.paymentMethod === 'cash') return 'كاش عند الاستلام';
   return 'الدفع: ' + (PAYMENT_LABEL[order.paymentMethod] || order.paymentMethod);
@@ -729,6 +730,8 @@ function buildOrderCard(order, index) {
     isNewOrder ? el('span', { class: 'new-badge' }, ['جديد']) : null,
     hasCountdown ? countdownPill(order) : elapsedPill,
     // الدفع الإلكتروني ظاهر حتى والطلب مطوي. لا يُسلَّم قبل تأكيد ميسر (والقواعد ترفضه أيضاً)
+    // استُرد المبلغ (من لوحة ميسر مثلاً): لا يُسلَّم، فيُوقف تحضيره
+    isOnlinePayment(order) && order.paymentStatus === 'refunded' ? el('span', { class: 'pay-badge refunded' }, ['استُرد المبلغ']) :
     isOnlinePayment(order) ? el('span', { class: 'pay-badge' + (isPaidOnline(order) ? ' paid' : ' waiting') }, [
       isPaidOnline(order) ? paidLabel(order) : 'بانتظار الدفع',
     ]) : UNPAID_BADGE[order.paymentMethod] ? el('span', { class: 'pay-badge unpaid' }, [UNPAID_BADGE[order.paymentMethod]]) : null,

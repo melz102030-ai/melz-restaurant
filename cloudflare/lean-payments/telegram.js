@@ -149,6 +149,18 @@ async function collect(ctx, on) {
       });
     }
   }
+  // استُرد المبلغ كاملاً من لوحة ميسر والطلب ما زال عند المطبخ: لا يُسلَّم، فيُنبَّه من يوقفه
+  if (on("refund")) {
+    for (const o of await store.listOrdersUpdatedSince(new Date(now.getTime() - (slow ? 30 : 4) * MINUTE))) {
+      if (!isOnlineMethod(o.paymentMethod) || o.paymentStatus !== "refunded" || ["cancelled", "delivered"].includes(o.status)) continue;
+      found.push({
+        key: `refunded_${o.id}`,
+        kind: "refunded",
+        ref: o.id,
+        text: `استُرد مبلغ طلب لم يُلغَ\nالطلب ${number(o)} · ${money(o.refundedAmount ?? o.total)}\nأوقفوا تحضيره أو ألغوه`,
+      });
+    }
+  }
   if (on("support")) {
     // وقت التذكرة من جهاز العميل وقد يكون خاطئاً، فالدورة الشاملة تقرأ كل المفتوحة
     for (const t of await (slow ? store.listOpenTickets() : store.listTicketsSince(new Date(now.getTime() - 10 * MINUTE)))) {
@@ -184,6 +196,7 @@ function outcome(a, doc) {
     const at = doc.manualRefundedAt ?? doc.refundedAt;
     return `تم الاسترجاع: ${money(a.amount)}${at ? `، ${clock(at)}` : ""}`;
   }
+  if (a.kind === "refunded") return doc.status === "cancelled" ? "أُلغي الطلب" : doc.status === "delivered" ? "سُلّم الطلب" : null;
   if (a.kind === "support") return doc.status === "closed" ? "أُغلق طلب الدعم" : null;
   if (a.kind === "reconciliation") {
     if (doc.reviewedAt) return "تمت المراجعة";
@@ -204,7 +217,7 @@ async function followUp(ctx, on, deliver) {
   if (open.length === 0) return;
   const refs = (...kinds) => [...new Set(open.filter((a) => kinds.includes(a.kind)).map((a) => a.ref))];
   const byId = (list) => new Map(list.map((d) => [d.id, d]));
-  const orders = byId(await store.getOrders(refs("unconfirmed", "refund")));
+  const orders = byId(await store.getOrders(refs("unconfirmed", "refund", "refunded")));
   const tickets = byId(await store.getTickets(refs("support")));
   const days = byId(await store.getReconciliations(refs("reconciliation")));
 
