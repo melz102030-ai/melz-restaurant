@@ -546,6 +546,11 @@ export async function processRefund({ uid, profile, orderId }, { env, store, moy
   // يتوقف هنا، فلا يُضاف استرداد فوق عكس ربما نُفّذ
   if (due === payment.amount && refundedBefore === 0 && payment.status === "paid") {
     const voided = await moyasar.voidPayment(order.paymentId);
+    // النجاح يُقبل فقط إن أعادت ميسر الدفعة نفسها معكوسة. رد ناجح بلا ذلك "غير مؤكد"
+    if (voided.ok && !isPayment(voided.body, order.paymentId, "voided", payment.amount)) {
+      await store.logRefund({ ...log, kind: "void", result: "unknown", error: "unconfirmed-response" });
+      return reply(502, { error: "refund-unknown", message: "لم نتأكد من تنفيذ الاسترجاع، حدّث الصفحة بعد دقيقتين" });
+    }
     if (voided.ok) {
       await syncRefunded(store, order, payment, payment.amount, now);
       await store.logRefund({ ...log, kind: "void", result: "done", refundedAfter: payment.amount });
@@ -569,12 +574,23 @@ export async function processRefund({ uid, profile, orderId }, { env, store, moy
     });
   }
 
-  const refundedAfter = Number.isInteger(result.body?.refunded) ? result.body.refunded : refundedBefore + due;
+  // النجاح يُقبل فقط إن أعادت ميسر الدفعة نفسها وفيها المبلغ المسترد. غيره "غير مؤكد"، ويبقى
+  // القفل حتى تظهر النتيجة في ميسر
+  const refundedAfter = result.body?.refunded;
+  if (!isPayment(result.body, order.paymentId, "refunded", payment.amount) || !Number.isInteger(refundedAfter) ||
+      refundedAfter < refundedBefore + due) {
+    await store.logRefund({ ...log, kind: "refund", result: "unknown", error: "unconfirmed-response" });
+    return reply(502, { error: "refund-unknown", message: "لم نتأكد من تنفيذ الاسترجاع، حدّث الصفحة بعد دقيقتين" });
+  }
   await syncRefunded(store, order, { ...payment, ...result.body }, refundedAfter, now);
   await store.logRefund({ ...log, kind: "refund", result: "done", refundedAfter });
   await store.deleteRefundLock(orderId);
   return reply(200, { ok: true, refundedAmount: refundedAfter / 100, amount: due / 100 });
 }
+
+// رد ميسر هو الدفعة نفسها بالحالة والمبلغ المتوقعين
+const isPayment = (body, id, status, amount) =>
+  body?.id === id && body.status === status && body.amount === amount;
 
 async function syncRefunded(store, order, payment, refundedHalalas, now) {
   if (refundedHalalas < 1) return;
@@ -603,6 +619,12 @@ export async function processManualRefund({ uid, profile, orderId, amount }, { e
       return reply(409, { error: "refund-in-progress", message: "العملية قيد التنفيذ، حدّث الصفحة بعد دقيقة" });
     }
     await store.replaceRefundLock(orderId, lock);
+  }
+  // ضغطة من جهاز آخر سبقت هذه بين القراءة والقفل: لا يُسجَّل الإرجاع مرتين
+  const current = await store.getOrder(orderId);
+  if (manualHalalas(current ?? {}) !== manualHalalas(order)) {
+    await store.deleteRefundLock(orderId);
+    return reply(409, { error: "nothing-due", message: "سُجّل هذا الإرجاع من جهاز آخر" });
   }
   // مجموع مطلق لا زيادة، فإعادة الكتابة لا تضاعفه
   const manual = manualHalalas(order) + due;

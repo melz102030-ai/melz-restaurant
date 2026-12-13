@@ -528,10 +528,12 @@ function fakeMoyasar({ amount = 5750, refunded = 0, refundFails = null, voidResu
   m.refund = async (id, value) => {
     m.calls.push(value);
     if (refundFails) return refundFails;
-    // كما ظهر في التجريبي (T2-40): استرداد واحد للدفعة ولو كان جزئياً
-    if (m.refunded > 0) return { ok: false, definitive: true, error: "already refunded" };
+    // كتوثيق ميسر وكما ظهر في التجريبي (T2-40): الاسترداد من دفعة مدفوعة فقط، وبعده تصير
+    // "مستردة" ولو كان جزئياً، فلا يُقبل استرداد ثانٍ
+    if (m.status !== "paid" || m.refunded > 0) return { ok: false, definitive: true, error: "already refunded" };
     if (m.refunded + value > m.amount) return { ok: false, definitive: true, error: "exceeds" };
     m.refunded += value;
+    m.status = "refunded";
     return { ok: true, body: { id, amount: m.amount, refunded: m.refunded, status: "refunded" } };
   };
   return m;
@@ -566,6 +568,66 @@ test("الاسترجاع: الطلب الملغى يُسترجع كاملاً، 
 
 const confirmManual = (store, moyasar, over = {}) =>
   processManualRefund({ uid: "admin-1", profile: { role: "admin", permissions: { orders: true } }, orderId: "chk_0123456789abcdef", amount: 45, ...over }, { env: refundEnv, store, moyasar, now: NOW });
+
+test("رد ميسر الناجح بلا تفاصيل الدفعة: لا يُسجَّل الاسترجاع، ويبقى غير مؤكد ومقفلاً", async () => {
+  for (const voidResult of [{ ok: true, body: null }, { ok: true, body: {} }, { ok: true, body: { id: "pay_other", status: "voided", amount: 5750 } },
+    { ok: true, body: { id: "pay_123", status: "paid", amount: 5750 } }]) {
+    const store = refundStore(paidOrder({ status: "cancelled" }));
+    const res = await refund(store, fakeMoyasar({ voidResult }));
+    assert.equal(res.body.error, "refund-unknown", JSON.stringify(voidResult));
+    assert.equal(store.s.orders.get("chk_0123456789abcdef").refundedAmount, undefined);
+    assert.equal(store.s.orders.get("chk_0123456789abcdef").paymentStatus, "paid");
+    assert.equal(store.s.locks.size, 1, "يبقى مقفلاً حتى تظهر النتيجة في ميسر");
+    assert.equal(store.s.log.at(-1).result, "unknown");
+  }
+  for (const refundFails of [{ ok: true, body: null }, { ok: true, body: { id: "pay_123" } }, { ok: true, body: { id: "pay_123", refunded: 0, status: "paid" } },
+    { ok: true, body: { id: "pay_x", refunded: 1250, status: "refunded" } }]) {
+    const store = refundStore(paidOrder({ total: 45 }));
+    const res = await refund(store, fakeMoyasar({ refundFails }));
+    assert.equal(res.body.error, "refund-unknown", JSON.stringify(refundFails));
+    assert.equal(store.s.orders.get("chk_0123456789abcdef").refundedAmount, undefined);
+    assert.equal(store.s.locks.size, 1);
+  }
+});
+
+test("تأكيد الإرجاع اليدوي من جهازين معاً: يُسجَّل مرة واحدة", async () => {
+  const store = refundStore(paidOrder({ status: "cancelled", total: 45, refundedAmount: 12.5 }));
+  const moyasar = fakeMoyasar({ refunded: 1250 });
+  // الجهاز الثاني قرأ الطلب قبل أن يحفظ الأول
+  const stale = { ...store.s.orders.get("chk_0123456789abcdef") };
+  let reads = 0;
+  const late = { ...store, getOrder: async (id) => (reads++ === 0 ? { ...stale } : store.getOrder(id)) };
+  assert.equal((await confirmManual(store, moyasar, { amount: 45 })).status, 200);
+  const second = await processManualRefund(
+    { uid: "admin-2", profile: { role: "admin", permissions: { orders: true } }, orderId: "chk_0123456789abcdef", amount: 45 },
+    { env: refundEnv, store: late, moyasar, now: NOW });
+  assert.equal(second.status, 409);
+  assert.equal(store.s.log.filter((l) => l.kind === "manual").length, 1);
+  assert.equal(store.s.orders.get("chk_0123456789abcdef").manualRefundedAmount, 45);
+  assert.equal(store.s.locks.size, 0);
+});
+
+test("حساب ضيف ملفه «مدير» لا يسترجع ولا يطابق ولا يغيّر التنبيهات", async () => {
+  const token = (provider) => ["h", btoa(JSON.stringify({ user_id: "u1", firebase: { sign_in_provider: provider } })), "s"].join(".");
+  const calls = [];
+  globalThis.fetch = async (u) => {
+    calls.push(String(u));
+    if (String(u).includes("/users/u1")) {
+      return new Response(JSON.stringify({ fields: { role: { stringValue: "admin" } } }), { status: 200 });
+    }
+    throw new Error(`اتصال غير متوقع: ${u}`);
+  };
+  for (const path of ["/orders/refund", "/orders/refund/manual", "/payments/reconciliation", "/telegram/settings"]) {
+    calls.length = 0;
+    const res = await worker.fetch(new Request(`https://worker.test${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token("anonymous")}` },
+      body: JSON.stringify({ orderId: "chk_0123456789abcdef", action: "run", day: "2026-12-07" }),
+    }), refundEnv);
+    assert.equal(res.status, 403, path);
+    assert.ok(calls.every((u) => u.includes("/users/u1")), `${path}: ${calls}`);
+  }
+});
 
 test("PAY-006: الباقي بعد استرجاع جزئي لا يُطلب من ميسر، ويؤكده المدير بعد إرجاعه بنفسه", async () => {
   const store = refundStore(paidOrder({ total: 45 }));
