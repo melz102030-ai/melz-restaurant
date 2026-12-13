@@ -475,8 +475,10 @@ async function handleCreateOrder(request, env) {
 // ─── الدفع الإلكتروني (ميسر، المرحلة 2) ─────────────────────────────────────
 // المنطق في payments.js. هنا ربطه بـ Firestore وبهوية العميل فقط.
 
-function firestoreStore(env, tokenPromise) {
-  const token = () => tokenPromise;
+// الرمز وعد جاهز، أو دالة تجلبه عند أول قراءة فقط: الطلب المرفوض قبل أي قراءة لا يجلب رمزاً
+function firestoreStore(env, tokenSource) {
+  let pending = null;
+  const token = () => (typeof tokenSource === "function" ? (pending ??= tokenSource()) : tokenSource);
   const docRoot = `projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents`;
 
   const getDoc = async (path) => {
@@ -610,7 +612,7 @@ function firestoreStore(env, tokenPromise) {
 // نفسها لا تعمل خارج وضع الاختبار
 async function runPendingPaymentsCheck(env) {
   try {
-    const store = firestoreStore(env, getFirestoreAdminToken(env));
+    const store = firestoreStore(env, () => getFirestoreAdminToken(env));
     const results = await processPendingPayments({ env, store, moyasar: moyasarClient(env), now: new Date() });
     if (results.length) console.log("pending-payments", JSON.stringify(results));
   } catch (e) {
@@ -690,7 +692,7 @@ async function firestoreReadsToday(env, now = new Date()) {
 
 const telegramContext = (env) => ({
   env,
-  store: firestoreStore(env, getFirestoreAdminToken(env)),
+  store: firestoreStore(env, () => getFirestoreAdminToken(env)),
   telegram: telegramClient(env),
   balance: () => authenticaBalance(env),
   reads: () => firestoreReadsToday(env),
@@ -735,7 +737,7 @@ async function handleTelegramSettings(request, env) {
   if (caller.error) return caller.error;
   try {
     const webhookUrl = `${new URL(request.url).origin}/telegram/webhook`;
-    const { status, body: out } = await processTelegramSettings({ profile: caller.profile, body, webhookUrl }, telegramContext(env));
+    const { status, body: out } = await processTelegramSettings({ profile: caller.staffProfile, body, webhookUrl }, telegramContext(env));
     return json(out, status);
   } catch (e) {
     console.error("telegram-settings-failed", String(e).slice(0, 200));
@@ -754,7 +756,11 @@ async function verifiedCustomer(request, env) {
     return { error: json({ error: "profile-missing", message: "تعذّر بدء الدفع، أعد تحميل الصفحة وحاول مجدداً" }, 403) };
   }
   if (!res.ok) return { error: json({ error: "profile-read-failed", message: "تعذّر بدء الدفع، حاول مجدداً" }, 502) };
-  return { uid, profile: docFields((await res.json()).fields) };
+  const profile = docFields((await res.json()).fields);
+  const claims = JSON.parse(atob(idToken.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+  // حساب الضيف ليس موظفاً أبداً، مهما كُتب في ملفه، كما في قواعد قاعدة البيانات. لأعمال الإدارة
+  const staffProfile = claims.firebase?.sign_in_provider === "anonymous" ? null : profile;
+  return { uid, profile, staffProfile };
 }
 
 const onlineDisabled = () =>
@@ -824,7 +830,7 @@ async function handleCheckoutState(request, env) {
     return json({ error: "invalid-body" }, 400);
   }
   try {
-    const store = firestoreStore(env, getFirestoreAdminToken(env));
+    const store = firestoreStore(env, () => getFirestoreAdminToken(env));
     const { status, body: out } = await processCheckoutState({ checkoutId: body?.checkoutId }, { env, store });
     return json(out, status);
   } catch (e) {
@@ -844,7 +850,7 @@ async function handleCheckoutReturn(request, env) {
   const caller = await verifiedCustomer(request, env);
   if (caller.error) return caller.error;
   try {
-    const store = firestoreStore(env, getFirestoreAdminToken(env));
+    const store = firestoreStore(env, () => getFirestoreAdminToken(env));
     const { status, body: out } = await processReturn(
       { uid: caller.uid, checkoutId: body?.checkoutId, status: body?.status, paymentId: body?.paymentId },
       { env, store, moyasar: moyasarClient(env) },
@@ -907,9 +913,9 @@ async function handleReconciliation(request, env) {
   const caller = await verifiedCustomer(request, env);
   if (caller.error) return caller.error;
   try {
-    const store = firestoreStore(env, getFirestoreAdminToken(env));
+    const store = firestoreStore(env, () => getFirestoreAdminToken(env));
     const { status, body: out } = await processReconciliation(
-      { uid: caller.uid, profile: caller.profile, action: body?.action, day: body?.day },
+      { uid: caller.uid, profile: caller.staffProfile, action: body?.action, day: body?.day },
       { env, store, moyasar: moyasarClient(env) },
     );
     return json(out, status);
@@ -942,9 +948,9 @@ async function handleRefund(request, env, process = processRefund) {
   const caller = await verifiedCustomer(request, env);
   if (caller.error) return caller.error;
   try {
-    const store = firestoreStore(env, getFirestoreAdminToken(env));
+    const store = firestoreStore(env, () => getFirestoreAdminToken(env));
     const { status, body: out } = await process(
-      { uid: caller.uid, profile: caller.profile, orderId: body?.orderId, amount: body?.amount },
+      { uid: caller.uid, profile: caller.staffProfile, orderId: body?.orderId, amount: body?.amount },
       { env, store, moyasar: moyasarClient(env) },
     );
     return json(out, status);
