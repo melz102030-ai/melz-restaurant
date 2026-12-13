@@ -87,7 +87,7 @@ return"heart_game_best_"+(x==null?"guest":x)},
 au(){var x,w=this
 w.aH()
 w.IW()
-x=w.zp(w.gaJw())
+x=w.zp(w.gaJy())
 x.uS(0)
 w.w!==$&&B.bf()
 w.w=x},
@@ -108,7 +108,7 @@ case 3:x=2
 return B.i(e.lt("Int",v.ga90(),v.ax),$async$CY)
 case 2:return B.r(null,w)}})
 return B.t($async$CY,w)},
-aJx(d){var x=this,w=(d.a-x.x.a)/1e6
+aJz(d){var x=this,w=(d.a-x.x.a)/1e6
 x.x=d
 if(!x.ay||x.ch)return
 if(w<=0||w>0.25||x.CW.ga5(0))return
@@ -247,7 +247,7 @@ w=t.z
 v=this.b
 w=B.P(new B.G(w,new C.bqU(t,v),B.T(w).h("G<1,d>")),y.l)
 w.push(new C.ar2(t.y,0.16,t.CW,v.dx,u))
-if(!t.ay)w.push(new C.awR(t.ch,t.at,t.ax,t.gaP1(),u))
+if(!t.ay)w.push(new C.awR(t.ch,t.at,t.ax,t.gaP3(),u))
 return B.cX(A.bF,B.a2(u,new B.dR(A.bq,u,A.be,A.A,w,u),A.j,u,u,new B.a0(u,u,u,u,u,new B.cy(A.c6,A.cC,A.ab,x,u,u),A.p),u,u,u,u,u,u,u,u),A.y,!1,u,u,u,u,u,u,u,u,u,u,u,u,u,u,u,u,u,new C.bqV(t),u,u,u,u,u,t.gaCv())},
 $S:350}
 C.bqV.prototype={
@@ -273,9 +273,9 @@ return B.aB(B.ak(B.a([B.a2(w,B.ac(s?A.jL:v.a,x,w,w,14),A.j,w,w,new B.a0(u,w,t,w,
 $S:1074};(function aliases(){var x=C.a3r.prototype
 x.asR=x.m})();(function installTearOffs(){var x=a._instance_1u,w=a._instance_0u
 var v
-x(v=C.ZV.prototype,"gaJw","aJx",0)
+x(v=C.ZV.prototype,"gaJy","aJz",0)
 x(v,"gaCv","aCw",1)
-w(v,"gaP1","ab3",2)})();(function inheritance(){var x=a.mixinHard,w=a.inherit,v=a.inheritMany
+w(v,"gaP3","ab3",2)})();(function inheritance(){var x=a.mixinHard,w=a.inherit,v=a.inheritMany
 w(C.y6,B.uH)
 w(C.Aj,B.A)
 w(C.a3r,B.rK)
@@ -315,4 +315,4 @@ D.aCg=new B.Q(!0,A.l,null,null,null,null,22,A.v,null,null,null,null,null,null,nu
 D.aGZ=new B.ar("\u0627\u0646\u062a\u0647\u062a \u0627\u0644\u0644\u0639\u0628\u0629!",null,D.aCg,null,null,null,null,null,null,null,null)
 D.aBY=new B.Q(!0,A.l,null,null,null,null,20,A.v,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null)
 D.aHr=new B.ar("\u0627\u062d\u0645\u0650 \u0627\u0644\u0642\u0644\u0628 \u0645\u0646 \u0627\u0644\u0627\u0635\u0637\u062f\u0627\u0645",null,D.aBY,null,null,null,null,null,null,null,null)})()};
-(a=>{a["OqRPNba8T69v+NjRZYsKAFinISY="]=a.current})($__dart_deferred_initializers__);
+(a=>{a["bsOB2pfom5wb0HcsggzErEiMl2g="]=a.current})($__dart_deferred_initializers__);

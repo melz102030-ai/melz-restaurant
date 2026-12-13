@@ -626,6 +626,8 @@ function openUnavailableItemsModal(order) {
   var uniqueItems = [];
   var seen = {};
   order.items.forEach(function (item) {
+    // اسم الوجبة المجمّعة ليس صنفاً في المنيو: يُحدَّد ما نفد من أصنافها
+    if (String(item.menuItemId).indexOf('combo_') === 0) return;
     if (!seen[item.menuItemId]) {
       seen[item.menuItemId] = true;
       uniqueItems.push(item);
@@ -643,7 +645,7 @@ function openUnavailableItemsModal(order) {
   var body = el('div', { class: 'modal-body' }, [
     el('p', { style: 'font-size:13px;color:var(--text-secondary);margin-bottom:8px' }, ['اختر الأصناف غير المتوفرة في هذا الطلب:']),
     el('div', { style: 'max-height:260px;overflow-y:auto' }, checkboxRows),
-    el('p', { style: 'font-size:11.5px;color:var(--text-hint);margin-top:10px' }, ['• سيُوقَف توفر الصنف في القائمة\n• يُبلَّغ العميل ليختار بديلاً بدل إلغاء طلبه كاملاً']),
+    el('p', { style: 'font-size:11.5px;color:var(--text-hint);margin-top:10px' }, ['يُبلَّغ العميل ليختار بديلاً بدل إلغاء طلبه كاملاً']),
   ]);
 
   var actions = el('div', { class: 'modal-actions' }, [
@@ -654,22 +656,43 @@ function openUnavailableItemsModal(order) {
         var ids = Object.keys(selected).filter(function (k) { return !!selected[k]; });
         if (!ids.length) { toast('اختر صنفاً واحداً على الأقل'); return; }
         closeModal();
-        var batch = db.batch();
-        ids.forEach(function (menuItemId) {
-          batch.update(db.collection('menu_items').doc(menuItemId), { isAvailable: false });
-        });
-        batch.update(db.collection('orders').doc(order.id), {
+        db.collection('orders').doc(order.id).update({
           unavailableItemIds: ids,
           updatedAt: firebase.firestore.Timestamp.now(),
-        });
-        batch.commit()
-          .then(function () { toast('أُبلغ العميل، وسيعود الطلب جديداً إن اعتمده'); })
+        })
+          .then(function () {
+            toast('أُبلغ العميل، وسيعود الطلب جديداً إن اعتمده');
+            askStopInMenu(ids, ids.map(function (id) { return selected[id]; }));
+          })
           .catch(function (e) { toast('خطأ: ' + e.message); });
       },
     }, ['تأكيد وإبلاغ العميل']),
   ]);
 
   openModal('أصناف غير متوفرة', body, [actions]);
+}
+
+// إبلاغ العميل لا يوقف الصنف في المنيو وحده: يُسأل الموظف، والإيقاف برقمه السري
+function askStopInMenu(ids, names) {
+  openConfirmModal(
+    'إيقاف التوفر في المنيو',
+    (ids.length === 1 ? 'هل تريد إيقاف توفر هذا الصنف في المنيو؟' : 'هل تريد إيقاف توفر هذه الأصناف في المنيو؟') +
+      '\n' + names.map(function (n) { return String(n).replace(/^↳\s*/, ''); }).join('\n'),
+    'نعم',
+    function () {
+      requirePin(function () {
+        var batch = db.batch();
+        ids.forEach(function (id) {
+          batch.update(db.collection('menu_items').doc(id), { isAvailable: false });
+        });
+        batch.commit()
+          .then(function () { toast('أُوقف التوفر في المنيو'); })
+          .catch(function (e) { toast('لم يتوقف التوفر: ' + e.message); });
+      });
+    },
+    false,
+    'لا'
+  );
 }
 
 function verifyPhone(phone) {
@@ -1076,10 +1099,10 @@ function openAssignDriverModal(order) {
 }
 
 // ─── مودال تأكيد عام ──────────────────────────────────────────────────────────
-function openConfirmModal(title, text, confirmLabel, onConfirm, danger) {
+function openConfirmModal(title, text, confirmLabel, onConfirm, danger, cancelLabel) {
   var body = el('div', { class: 'modal-body' }, [el('div', { class: 'confirm-text' }, [text])]);
   var actions = el('div', { class: 'modal-actions' }, [
-    el('button', { class: 'btn-ghost', onclick: closeModal }, ['تراجع']),
+    el('button', { class: 'btn-ghost', onclick: closeModal }, [cancelLabel || 'تراجع']),
     el('button', { class: danger ? 'btn-danger' : 'btn-ghost', style: danger ? '' : 'background:var(--purple);color:#fff', onclick: function () { closeModal(); onConfirm(); } }, [confirmLabel]),
   ]);
   openModal(title, body, [actions]);
@@ -1267,9 +1290,232 @@ function printOrder(order, isRetry) {
   });
 }
 
+// ─── الرقم السري لتوفر الأصناف ────────────────────────────────────────────────
+// رقم من 4 خانات لكل حساب، يختاره صاحبه أول مرة ويُطلب بعدها في كل مرة. يُحفظ في
+// ملف الحساب بصمةً لا رقماً، ولا يقرأ الملف إلا صاحبه والإدارة. يمنع الموظف من
+// التعديل على جهاز مفتوح بحساب غيره، وليس بديلاً عن صلاحيات الحساب في القواعد.
+var PIN_ITERATIONS = 100000;
+var PIN_MAX_TRIES = 5;
+var PIN_LOCK_MS = 60 * 1000;
+
+function toHex(bytes) {
+  return Array.prototype.map.call(bytes, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+}
+function hashPin(pin, saltHex, iterations) {
+  var enc = new TextEncoder();
+  return crypto.subtle.importKey('raw', enc.encode(pin), 'PBKDF2', false, ['deriveBits'])
+    .then(function (key) {
+      return crypto.subtle.deriveBits(
+        { name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode(saltHex), iterations: iterations }, key, 256);
+    })
+    .then(function (bits) { return toHex(new Uint8Array(bits)); });
+}
+// لوحة المفاتيح العربية قد تكتب ٠-٩
+function pinDigits(text) {
+  return text.replace(/[٠-٩]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); }).replace(/\D/g, '').slice(0, 4);
+}
+
+// عدّاد المحاولات في الجهاز حتى لا يصفّره تحديث الصفحة
+function pinTries(uid, value) {
+  var key = 'availPinTries_' + uid;
+  try {
+    if (value === undefined) return JSON.parse(localStorage.getItem(key)) || { count: 0, until: 0 };
+    if (value) localStorage.setItem(key, JSON.stringify(value));
+    else localStorage.removeItem(key);
+  } catch (e) {}
+  return { count: 0, until: 0 };
+}
+
+var pinLoading = false;
+function requirePin(onOk) {
+  var user = auth.currentUser;
+  if (!user || pinLoading) return;
+  pinLoading = true;
+  // من الخادم لا من نسخة الجهاز، حتى لا يُطلب إنشاء رقم لمن أنشأه على جهاز آخر
+  db.collection('users').doc(user.uid).get({ source: 'server' })
+    .then(function (doc) {
+      var saved = doc.exists ? doc.data().availabilityPin : null;
+      if (saved && saved.hash) askPin(user, saved, onOk);
+      else createPin(user, onOk);
+    })
+    .catch(function () { toast('تعذّر الاتصال، تحقق من الإنترنت وحاول مجدداً'); })
+    .finally(function () { pinLoading = false; });
+}
+
+// خانة من 4 أرقام: للرقم السري (مخفي) أو لرمز التحقق (ظاهر)
+function digitsField(label, visible) {
+  var input = el('input', {
+    type: visible ? 'text' : 'password', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '4', class: 'pin-input',
+  });
+  input.addEventListener('input', function () { input.value = pinDigits(input.value); });
+  return { input: input, node: el('div', { class: 'field' }, [el('label', {}, [label]), input]) };
+}
+
+// نافذة بحقول سرية. submit يرجع وعداً، ورسالة رفضه تظهر داخل النافذة
+function openSecretModal(title, fields, confirmLabel, submit, footer) {
+  var errBox = el('div', { class: 'login-error' });
+  var okBtn = el('button', { type: 'submit', class: 'btn-ghost', style: 'background:var(--purple);color:#fff' }, [confirmLabel]);
+  var form = el('form', { class: 'modal-form' }, [
+    el('div', { class: 'modal-body' }, [errBox].concat(fields.map(function (f) { return f.node; }))),
+    el('div', { class: 'modal-actions' }, [
+      el('button', { type: 'button', class: 'btn-ghost', onclick: closeModal }, ['تراجع']),
+      okBtn,
+    ]),
+  ]);
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (okBtn.disabled) return;
+    errBox.style.display = 'none';
+    okBtn.disabled = true;
+    submit().catch(function (err) {
+      errBox.textContent = err.message;
+      errBox.style.display = 'block';
+      fields.forEach(function (f) { f.input.value = ''; });
+      fields[0].input.focus();
+    }).finally(function () { okBtn.disabled = false; });
+  });
+  var backdrop = openModal(title, form, footer ? [footer] : []);
+  fields[0].input.focus();
+  // أُغلقت النافذة أو تبدّل الحساب أثناء التحقق: لا يُكمَل
+  return function (user) {
+    return backdrop.isConnected && !!auth.currentUser && auth.currentUser.uid === user.uid;
+  };
+}
+
+function createPin(user, onOk) {
+  var first = digitsField('رقم سري من 4 أرقام');
+  var second = digitsField('تأكيد الرقم السري');
+  var isLive = openSecretModal('اختر رقمك السري', [first, second], 'حفظ', function () {
+    var pin = first.input.value;
+    if (pin.length !== 4) return Promise.reject(new Error('الرقم السري 4 أرقام'));
+    if (pin !== second.input.value) return Promise.reject(new Error('الرقمان غير متطابقين'));
+    var salt = toHex(crypto.getRandomValues(new Uint8Array(16)));
+    return hashPin(pin, salt, PIN_ITERATIONS)
+      .then(function (hash) {
+        if (!isLive(user)) return false;
+        return db.collection('users').doc(user.uid)
+          .update({ availabilityPin: { hash: hash, salt: salt, iterations: PIN_ITERATIONS } })
+          .then(function () { return true; });
+      })
+      .catch(function () { throw new Error('تعذّر حفظ الرقم السري، حاول مجدداً'); })
+      .then(function (saved) {
+        if (!saved) return;
+        pinTries(user.uid, null);
+        if (!isLive(user)) return;
+        closeModal();
+        onOk();
+      });
+  });
+}
+
+function askPin(user, saved, onOk) {
+  var field = digitsField('الرقم السري');
+  var forgot = el('div', { class: 'modal-foot' }, [
+    el('button', { type: 'button', onclick: function (e) { resetPin(user, onOk, e.currentTarget); } }, ['نسيت الرقم السري']),
+  ]);
+  var isLive = openSecretModal('الرقم السري', [field], 'دخول', function () {
+    var tries = pinTries(user.uid);
+    var waitMs = tries.until - Date.now();
+    if (waitMs > 0) return Promise.reject(new Error('محاولات كثيرة، انتظر ' + Math.ceil(waitMs / 1000) + ' ثانية'));
+    if (field.input.value.length !== 4) return Promise.reject(new Error('الرقم السري 4 أرقام'));
+    return hashPin(field.input.value, saved.salt, saved.iterations).then(function (hash) {
+      if (!isLive(user)) return;
+      if (hash !== saved.hash) {
+        var count = tries.count + 1;
+        pinTries(user.uid, count >= PIN_MAX_TRIES ? { count: 0, until: Date.now() + PIN_LOCK_MS } : { count: count, until: 0 });
+        throw new Error('الرقم السري غير صحيح');
+      }
+      pinTries(user.uid, null);
+      closeModal();
+      onOk();
+    });
+  }, forgot);
+}
+
+// ─── نسيان الرقم السري: رمز تحقق لجوال الحساب، ثم رقم جديد ───────────────────
+// جوال الموظف هو اسم دخوله. نفس صيغة normalizePhone في الخادم، لأن التحقق يحتاج الرقم الذي أُرسل له
+function accountPhone(user) {
+  var p = String(user.email || '').split('@')[0];
+  if (/^05\d{8}$/.test(p)) return '+966' + p.slice(1);
+  if (/^5\d{8}$/.test(p)) return '+966' + p;
+  if (p.indexOf('00966') === 0) return '+' + p.slice(2);
+  if (p.indexOf('966') === 0) return '+' + p;
+  return p;
+}
+
+function postOtp(path, body) {
+  return fetch(WORKER_URL + path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  }).then(function (res) {
+    return res.json().catch(function () { return {}; }).then(function (data) { return { status: res.status, data: data }; });
+  }, function () { throw new Error('تعذّر الاتصال، تحقق من الإنترنت وحاول مجدداً'); });
+}
+
+// يرجع ثواني الانتظار قبل إرسال جديد. من طلب رمزاً قبل قليل يكتب الرمز الذي وصله
+function sendPinOtp(phone) {
+  return postOtp('/staff/otp/send', { phone: phone }).then(function (r) {
+    if (r.status === 429 && r.data.error === 'rate-limited') return { sent: false, wait: r.data.retryAfter || 60 };
+    if (r.status !== 200 || r.data.ok !== true) throw new Error('تعذّر إرسال رمز التحقق، حاول مجدداً');
+    return { sent: true, wait: r.data.retryAfter || 60 };
+  });
+}
+
+function waitLabel(seconds) {
+  return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+}
+
+function resetPin(user, onOk, btn) {
+  var phone = accountPhone(user);
+  btn.disabled = true;
+  sendPinOtp(phone)
+    .then(function (result) {
+      // أُغلقت نافذة الرقم السري أثناء الإرسال
+      if (btn.isConnected) askPinOtp(user, phone, result, onOk);
+    })
+    .catch(function (e) { toast(e.message); })
+    .finally(function () { btn.disabled = false; });
+}
+
+function askPinOtp(user, phone, firstSend, onOk) {
+  var field = digitsField('الرمز المرسل إلى الجوال المنتهي بـ ' + phone.slice(-4), true);
+  var resend = el('button', { type: 'button' }, []);
+  var nextAt = 0;
+  function tick() {
+    var left = Math.ceil((nextAt - Date.now()) / 1000);
+    resend.disabled = left > 0;
+    resend.textContent = left > 0 ? 'إعادة الإرسال بعد ' + waitLabel(left) : 'إعادة إرسال الرمز';
+  }
+  function applySend(result) {
+    nextAt = Date.now() + result.wait * 1000;
+    tick();
+    if (result.sent) toast('أُرسل رمز التحقق');
+  }
+  resend.addEventListener('click', function () {
+    resend.disabled = true;
+    sendPinOtp(phone).then(applySend).catch(function (e) { tick(); toast(e.message); });
+  });
+
+  var isLive = openSecretModal('نسيت الرقم السري', [field], 'تحقق', function () {
+    if (field.input.value.length !== 4) return Promise.reject(new Error('رمز التحقق 4 أرقام'));
+    return postOtp('/otp/verify', { phone: phone, otp: field.input.value }).then(function (r) {
+      if (r.status === 429) throw new Error(r.data.message || 'محاولات خاطئة كثيرة، حاول لاحقاً');
+      if (r.status !== 200) throw new Error('تعذّر التحقق من الرمز، حاول مجدداً');
+      if (r.data.verified !== true) throw new Error('رمز التحقق غير صحيح');
+      if (isLive(user)) createPin(user, onOk);
+    });
+  }, el('div', { class: 'modal-foot' }, [resend]));
+  applySend(firstSend);
+  var timer = setInterval(function () {
+    if (!resend.isConnected) { clearInterval(timer); return; }
+    if (Date.now() < nextAt + 1000) tick();
+  }, 1000);
+}
+
 // ─── إدارة توفر الأصناف ───────────────────────────────────────────────────────
 var availData = { categories: [], items: [] };
-$('#availBtn').addEventListener('click', openAvailability);
+$('#availBtn').addEventListener('click', function () { requirePin(openAvailability); });
 $('#availBackBtn').addEventListener('click', function () {
   $('#availView').style.display = 'none';
   $('#appView').style.display = 'block';
