@@ -1342,11 +1342,12 @@ function requirePin(onOk) {
     .finally(function () { pinLoading = false; });
 }
 
-function secretField(label, isPin) {
-  var input = el('input', isPin
-    ? { type: 'password', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '4', class: 'pin-input' }
-    : { type: 'password', autocomplete: 'current-password' });
-  if (isPin) input.addEventListener('input', function () { input.value = pinDigits(input.value); });
+// خانة من 4 أرقام: للرقم السري (مخفي) أو لرمز التحقق (ظاهر)
+function digitsField(label, visible) {
+  var input = el('input', {
+    type: visible ? 'text' : 'password', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '4', class: 'pin-input',
+  });
+  input.addEventListener('input', function () { input.value = pinDigits(input.value); });
   return { input: input, node: el('div', { class: 'field' }, [el('label', {}, [label]), input]) };
 }
 
@@ -1382,8 +1383,8 @@ function openSecretModal(title, fields, confirmLabel, submit, footer) {
 }
 
 function createPin(user, onOk) {
-  var first = secretField('رقم سري من 4 أرقام', true);
-  var second = secretField('تأكيد الرقم السري', true);
+  var first = digitsField('رقم سري من 4 أرقام');
+  var second = digitsField('تأكيد الرقم السري');
   var isLive = openSecretModal('اختر رقمك السري', [first, second], 'حفظ', function () {
     var pin = first.input.value;
     if (pin.length !== 4) return Promise.reject(new Error('الرقم السري 4 أرقام'));
@@ -1408,9 +1409,9 @@ function createPin(user, onOk) {
 }
 
 function askPin(user, saved, onOk) {
-  var field = secretField('الرقم السري', true);
+  var field = digitsField('الرقم السري');
   var forgot = el('div', { class: 'modal-foot' }, [
-    el('button', { type: 'button', onclick: function () { resetPin(user, onOk); } }, ['نسيت الرقم السري']),
+    el('button', { type: 'button', onclick: function (e) { resetPin(user, onOk, e.currentTarget); } }, ['نسيت الرقم السري']),
   ]);
   var isLive = openSecretModal('الرقم السري', [field], 'دخول', function () {
     var tries = pinTries(user.uid);
@@ -1431,19 +1432,85 @@ function askPin(user, saved, onOk) {
   }, forgot);
 }
 
-// من نسي رقمه يثبت أنه صاحب الحساب بكلمة مروره، ثم يختار رقماً جديداً
-function resetPin(user, onOk) {
-  var field = secretField('كلمة مرور الحساب', false);
-  var isLive = openSecretModal('نسيت الرقم السري', [field], 'متابعة', function () {
-    if (!field.input.value) return Promise.reject(new Error('اكتب كلمة المرور'));
-    var credential = firebase.auth.EmailAuthProvider.credential(user.email, field.input.value.trim());
-    return user.reauthenticateWithCredential(credential).then(function () {
-      if (isLive(user)) createPin(user, onOk);
-    }, function (err) {
-      var wrong = err.code === 'auth/wrong-password' || err.code === 'auth/invalid-credential';
-      throw new Error(wrong ? 'كلمة المرور غير صحيحة' : authErrorMessage(err));
-    });
+// ─── نسيان الرقم السري: رمز تحقق لجوال الحساب، ثم رقم جديد ───────────────────
+// جوال الموظف هو اسم دخوله. نفس صيغة normalizePhone في الخادم، لأن التحقق يحتاج الرقم الذي أُرسل له
+function accountPhone(user) {
+  var p = String(user.email || '').split('@')[0];
+  if (/^05\d{8}$/.test(p)) return '+966' + p.slice(1);
+  if (/^5\d{8}$/.test(p)) return '+966' + p;
+  if (p.indexOf('00966') === 0) return '+' + p.slice(2);
+  if (p.indexOf('966') === 0) return '+' + p;
+  return p;
+}
+
+function postOtp(path, body) {
+  return fetch(WORKER_URL + path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  }).then(function (res) {
+    return res.json().catch(function () { return {}; }).then(function (data) { return { status: res.status, data: data }; });
+  }, function () { throw new Error('تعذّر الاتصال، تحقق من الإنترنت وحاول مجدداً'); });
+}
+
+// يرجع ثواني الانتظار قبل إرسال جديد. من طلب رمزاً قبل قليل يكتب الرمز الذي وصله
+function sendPinOtp(phone) {
+  return postOtp('/staff/otp/send', { phone: phone }).then(function (r) {
+    if (r.status === 429 && r.data.error === 'rate-limited') return { sent: false, wait: r.data.retryAfter || 60 };
+    if (r.status !== 200 || r.data.ok !== true) throw new Error('تعذّر إرسال رمز التحقق، حاول مجدداً');
+    return { sent: true, wait: r.data.retryAfter || 60 };
   });
+}
+
+function waitLabel(seconds) {
+  return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+}
+
+function resetPin(user, onOk, btn) {
+  var phone = accountPhone(user);
+  btn.disabled = true;
+  sendPinOtp(phone)
+    .then(function (result) {
+      // أُغلقت نافذة الرقم السري أثناء الإرسال
+      if (btn.isConnected) askPinOtp(user, phone, result, onOk);
+    })
+    .catch(function (e) { toast(e.message); })
+    .finally(function () { btn.disabled = false; });
+}
+
+function askPinOtp(user, phone, firstSend, onOk) {
+  var field = digitsField('الرمز المرسل إلى الجوال المنتهي بـ ' + phone.slice(-4), true);
+  var resend = el('button', { type: 'button' }, []);
+  var nextAt = 0;
+  function tick() {
+    var left = Math.ceil((nextAt - Date.now()) / 1000);
+    resend.disabled = left > 0;
+    resend.textContent = left > 0 ? 'إعادة الإرسال بعد ' + waitLabel(left) : 'إعادة إرسال الرمز';
+  }
+  function applySend(result) {
+    nextAt = Date.now() + result.wait * 1000;
+    tick();
+    if (result.sent) toast('أُرسل رمز التحقق');
+  }
+  resend.addEventListener('click', function () {
+    resend.disabled = true;
+    sendPinOtp(phone).then(applySend).catch(function (e) { tick(); toast(e.message); });
+  });
+
+  var isLive = openSecretModal('نسيت الرقم السري', [field], 'تحقق', function () {
+    if (field.input.value.length !== 4) return Promise.reject(new Error('رمز التحقق 4 أرقام'));
+    return postOtp('/otp/verify', { phone: phone, otp: field.input.value }).then(function (r) {
+      if (r.status === 429) throw new Error(r.data.message || 'محاولات خاطئة كثيرة، حاول لاحقاً');
+      if (r.status !== 200) throw new Error('تعذّر التحقق من الرمز، حاول مجدداً');
+      if (r.data.verified !== true) throw new Error('رمز التحقق غير صحيح');
+      if (isLive(user)) createPin(user, onOk);
+    });
+  }, el('div', { class: 'modal-foot' }, [resend]));
+  applySend(firstSend);
+  var timer = setInterval(function () {
+    if (!resend.isConnected) { clearInterval(timer); return; }
+    if (Date.now() < nextAt + 1000) tick();
+  }, 1000);
 }
 
 // ─── إدارة توفر الأصناف ───────────────────────────────────────────────────────
