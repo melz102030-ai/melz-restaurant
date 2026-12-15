@@ -78,10 +78,11 @@ export const paymentList = (list, single) =>
 export async function cartKey(priced) {
   const shape = JSON.stringify([
     priced.orderType ?? "",
-    (priced.items ?? []).map((i) => [
+    // مرتبة: السلة نفسها بترتيب إضافة مختلف هي نفسها (PAY-014)
+    (priced.items ?? []).map((i) => JSON.stringify([
       i.menuItemId, i.quantity, i.note ?? "",
       (i.selectedOptions ?? []).map((o) => [o.groupName ?? o.name ?? "", o.selectedNames ?? []]),
-    ]),
+    ])).sort(),
   ]);
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(shape));
   return [...new Uint8Array(digest).slice(0, 12)].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -98,15 +99,48 @@ export function findRepeatOrder(orders, key, now) {
   return hit ? hit.id : null;
 }
 
-// صفحة الدفع تسأل قبل عرض النموذج: جلسة صار لها طلب لا تُدفع مرة ثانية (زر الرجوع مثلاً)،
-// فتعيد العميل لتتبع طلبه. لا يُرجَع إلا رقم الجلسة نفسها
-export async function processCheckoutState({ checkoutId }, { env, store }) {
+// محاولات الدفع السابقة للسلة نفسها، قبل فتح جلسة جديدة (PAY-014): دفعة وافق عليها البنك ولم
+// يصل إشعارها ولم يعد عميلها لا يظهر لها طلب بعد، فيُسأل عنها ميسر. المدفوعة تُنشئ طلبها الآن.
+// { orderId } لها طلب، أو { waiting: true } دفعة بدأت ولم تنتهِ. attempts: الجلسات غير المحسومة
+export const ATTEMPT_WINDOW_MS = 30 * 60 * 1000;
+const MAX_ATTEMPTS_ASKED = 3;
+
+export async function checkOpenAttempts({ uid, key }, { env, store, moyasar, now = new Date() }) {
+  const attempts = (await store.listOpenCheckoutsOf(uid))
+    .filter((c) => key && c.order?.cartKey === key && ["initiated", "failed"].includes(c.state) && ageOf(c, now) <= ATTEMPT_WINDOW_MS)
+    .sort((a, b) => ageOf(a, now) - ageOf(b, now));
+  const checks = await Promise.all(attempts.slice(0, MAX_ATTEMPTS_ASKED).map(async (checkout) => ({
+    checkout, check: await findPaidByCheckout(checkout, { env, store, moyasar, now, by: "recheck" }),
+  })));
+  const paid = checks.find(({ check }) => check.result === "paid" || check.result === "duplicate-payment");
+  return {
+    orderId: paid ? paid.checkout.id : null,
+    waiting: checks.some(({ check }) => check.reason === "not-paid-yet"),
+    attempts,
+  };
+}
+
+// آخر صفحة دفع للسلة نفسها هي الصالحة وحدها، فلا تُدفع من تبويبين
+export async function replaceAttempts(attempts, checkoutId, { store, now = new Date() }) {
+  for (const c of attempts) await store.updateCheckout(c.id, { replacedBy: checkoutId, updatedAt: now });
+}
+
+// صفحة دفع تُركت مفتوحة لا تُدفع بعد هذه المدة: قد يكون المطعم أغلق أو تغيّر السعر (PAY-015).
+// المنع في الصفحة قبل الدفع. ومن دُفع فعلاً يُنشأ طلبه في أي وقت
+export const CHECKOUT_TTL_MS = 15 * 60 * 1000;
+
+// صفحة الدفع تسأل قبل عرض النموذج، ومرة أخيرة لحظة الضغط على الدفع: جلسة صار لها طلب لا تُدفع
+// مرة ثانية (زر الرجوع مثلاً)، فتعيد العميل لتتبع طلبه. stop: سبب منع الدفع من هذه الصفحة.
+// لا يُرجَع إلا رقم الجلسة نفسها
+export async function processCheckoutState({ checkoutId }, { env, store, now = new Date() }) {
   if (!onlinePaymentsMode(env)) return reply(403, { error: "online-payment-disabled" });
   if (typeof checkoutId !== "string" || !ID_RE.test(checkoutId)) return reply(400, { error: "invalid-checkout" });
   if (await store.getOrder(checkoutId)) return reply(200, { orderId: checkoutId });
   const checkout = await store.getCheckout(checkoutId);
   if (!checkout) return reply(404, { error: "checkout-not-found" });
-  return reply(200, { orderId: checkout.state === "ordered" ? checkoutId : null });
+  if (checkout.state === "ordered") return reply(200, { orderId: checkoutId });
+  const stop = checkout.replacedBy ? "replaced" : ageOf(checkout, now) > CHECKOUT_TTL_MS ? "expired" : null;
+  return reply(200, { orderId: null, stop });
 }
 
 // ─── الإشعار ────────────────────────────────────────────────────────────────
@@ -176,9 +210,11 @@ async function applyEvent(event, { env, store, now }) {
     if (!order || !paymentId || order.paymentId !== paymentId) return "refund-unmatched";
     // ميسر ترسل المبلغ المسترجع حتى الآن (بالهللة) في refunded. الاسترجاع الجزئي (ثمن
     // أصناف ناقصة) يبقي الطلب "مدفوعاً" فيُسلَّم، ويُسجَّل مبلغه فقط. بلا الحقل: كامل
-    const refunded = Number.isInteger(payment.refunded) && payment.refunded > 0 ? payment.refunded : null;
-    const partial = refunded !== null && Number.isInteger(payment.amount) && refunded < payment.amount;
-    const refundedAmount = (refunded ?? payment.amount) / 100;
+    // ولا يُسجَّل أكثر من مبلغ الدفعة مهما حمل الإشعار
+    const refunded = Number.isInteger(payment.refunded) && payment.refunded > 0
+      ? Math.min(payment.refunded, checkout.amountHalalas) : null;
+    const partial = refunded !== null && refunded < checkout.amountHalalas;
+    const refundedAmount = (refunded ?? checkout.amountHalalas) / 100;
     await store.patchOrder(checkout.id, partial
       ? { refundedAmount, refundedAt: now, updatedAt: now }
       : { paymentStatus: "refunded", refundedAmount, refundedAt: now, updatedAt: now });
@@ -189,7 +225,7 @@ async function applyEvent(event, { env, store, now }) {
   if (type === "payment_voided") {
     const order = await store.getOrder(checkout.id);
     if (!order || !paymentId || order.paymentId !== paymentId || !Number.isInteger(payment.amount)) return "void-unmatched";
-    await store.patchOrder(checkout.id, { paymentStatus: "refunded", refundedAmount: payment.amount / 100, refundedAt: now, updatedAt: now });
+    await store.patchOrder(checkout.id, { paymentStatus: "refunded", refundedAmount: Math.min(payment.amount, checkout.amountHalalas) / 100, refundedAt: now, updatedAt: now });
     return "voided";
   }
 

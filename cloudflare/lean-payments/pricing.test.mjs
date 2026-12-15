@@ -335,7 +335,9 @@ test("إزالة الأصناف غير المتوفرة تعيد الحساب م
   assert.equal(r.subtotal, 37);
   assert.equal(r.total, 47);
   assert.deepEqual(r.unavailableItemIds, []);
-  assert.equal(r.status, "pending", "يعود للمطبخ طلباً جديداً");
+  // ORD-013: يكمل من مرحلته، فلا تتغير حالته ولا وقت تحضيره
+  assert.equal(r.unavailableAt, null);
+  for (const field of ["status", "estimatedTime", "estimatedMinutes", "estimatedSetAt"]) assert.ok(!(field in r), field);
 
   assert.equal(removeUnavailableItems({ ...order, unavailableItemIds: [] }), null, "نقرة مكررة لا تغيّر شيئاً");
   rejectsWith(() => removeUnavailableItems({ ...order, status: "cancelled" }), "order-closed");

@@ -20,7 +20,12 @@ const MAX_SENDS = 5;
 // بعدها لا تُتابع الحالة، فلا تُقرأ بلا نهاية
 const FOLLOW_FOR_MS = 14 * DAY;
 
-export const ALERTS = ["unconfirmed", "mismatch", "refund", "support", "balance", "reconciliation", "reads"];
+// أصناف غير متوفرة ولم يُسجَّل رد العميل: الطلب موقوف في المطبخ
+export const WAITING_AFTER_MS = 5 * MINUTE;
+const WAITING_WINDOW_MS = 6 * HOUR;
+const isWaiting = (o) => (o.unavailableItemIds ?? []).length > 0 && ["pending", "confirmed", "preparing", "ready"].includes(o.status);
+
+export const ALERTS = ["waiting", "unconfirmed", "mismatch", "refund", "support", "balance", "reconciliation", "reads"];
 
 const reply = (status, body) => ({ status, body });
 const money = (v) => `${Number(v ?? 0).toFixed(2)} ر.س`;
@@ -132,6 +137,18 @@ async function collect(ctx, on) {
       found.push({ key: `unconfirmed_${o.id}`, kind: "unconfirmed", ref: o.id, text: `دفعة لم تتأكد\nالطلب ${number(o)} · ${money(o.total)} · ${METHODS[o.paymentMethod]}\n${why}` });
     }
   }
+  if (on("waiting")) {
+    for (const o of await store.listWaitingCustomer(new Date(now.getTime() - WAITING_WINDOW_MS))) {
+      const since = new Date(o.unavailableAt).getTime();
+      if (!isWaiting(o) || now.getTime() - since < WAITING_AFTER_MS) continue;
+      found.push({
+        key: `waiting_${o.id}_${since}`,
+        kind: "waiting",
+        ref: o.id,
+        text: `العميل لم يرد على نقص أصناف\nالطلب ${number(o)} · ${money(o.total)}\nاتصلوا به، ورقمه في شاشة المطبخ`,
+      });
+    }
+  }
   if (on("refund")) {
     const recent = await store.listOrdersUpdatedSince(new Date(now.getTime() - (slow ? 30 : 4) * MINUTE));
     const orders = new Map([...(slow ? await store.listCancelledPaid() : []), ...recent].map((o) => [o.id, o]));
@@ -196,6 +213,10 @@ function outcome(a, doc) {
     const at = doc.manualRefundedAt ?? doc.refundedAt;
     return `تم الاسترجاع: ${money(a.amount)}${at ? `، ${clock(at)}` : ""}`;
   }
+  if (a.kind === "waiting") {
+    if (doc.status === "cancelled") return "أُلغي الطلب";
+    return isWaiting(doc) ? null : "رد العميل، والطلب مستمر";
+  }
   if (a.kind === "refunded") return doc.status === "cancelled" ? "أُلغي الطلب" : doc.status === "delivered" ? "سُلّم الطلب" : null;
   if (a.kind === "support") return doc.status === "closed" ? "أُغلق طلب الدعم" : null;
   if (a.kind === "reconciliation") {
@@ -217,7 +238,7 @@ async function followUp(ctx, on, deliver) {
   if (open.length === 0) return;
   const refs = (...kinds) => [...new Set(open.filter((a) => kinds.includes(a.kind)).map((a) => a.ref))];
   const byId = (list) => new Map(list.map((d) => [d.id, d]));
-  const orders = byId(await store.getOrders(refs("unconfirmed", "refund", "refunded")));
+  const orders = byId(await store.getOrders(refs("waiting", "unconfirmed", "refund", "refunded")));
   const tickets = byId(await store.getTickets(refs("support")));
   const days = byId(await store.getReconciliations(refs("reconciliation")));
 

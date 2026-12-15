@@ -171,6 +171,36 @@ test("الطلبات: العميل يلغي طلبه وهو بالانتظار،
   await assertFails(cancel(guest("guest1")));
 });
 
+test("ORD-013: الطلب الموقوف على رد العميل لا يتقدم، ويُلغى، ويكمل بعد الرد", async () => {
+  const put = (over) => seed((db) => setDoc(doc(db, "orders/o1"), order({ unavailableItemIds: ["a"], ...over })));
+  const set = (who, fields) => updateDoc(doc(staff(who), "orders/o1"), { updatedAt: new Date(), ...fields });
+  for (const [from, to] of [["pending", "preparing"], ["pending", "confirmed"], ["confirmed", "preparing"], ["preparing", "ready"], ["ready", "delivered"]]) {
+    for (const who of ["kitchen1", "admin1"]) {
+      await put({ status: from });
+      await assertFails(set(who, { status: to }));
+      await assertSucceeds(set(who, { status: "cancelled" }));
+    }
+    // بعد الرد، أو إن وُجدت الأصناف
+    await put({ status: from });
+    await assertSucceeds(set("kitchen1", { unavailableItemIds: [], unavailableAt: null }));
+    await assertSucceeds(set("kitchen1", { status: to }));
+  }
+  // أطول مسار مسموح في القاعدة: مدير بصلاحية المطبخ وحدها وطلب إلكتروني مدفوع
+  await seed((db) => setDoc(doc(db, "users/kitchenAdmin"), { role: "admin", name: "م", phone: "0577777777", permissions: { kitchen: true } }));
+  for (const [from, to] of [["pending", "preparing"], ["preparing", "ready"], ["ready", "delivered"], ["ready", "cancelled"]]) {
+    await put({ status: from, paymentMethod: "applePay", paymentStatus: "paid", unavailableItemIds: to === "cancelled" ? ["a"] : [] });
+    await assertSucceeds(set("kitchenAdmin", { status: to }));
+  }
+  await put({ status: "ready", driverId: "driver1" });
+  await assertFails(set("driver1", { status: "outForDelivery", pickedUpAt: new Date() }));
+  // خرج مع المندوب قبل تحديد الأصناف: يُسلَّم
+  await put({ status: "outForDelivery", driverId: "driver1" });
+  await assertSucceeds(set("driver1", { status: "delivered" }));
+  // من سجّل الرد يكتبه الخادم وحده
+  await put({ status: "pending" });
+  await assertFails(set("kitchen1", { unavailableAnsweredBy: "customer" }));
+});
+
 test("الطلبات: الحالة تتقدم بالترتيب ولا ترجع، حتى للمدير", async () => {
   const set = (db, status) => updateDoc(doc(db, "orders/o1"), { status });
   const kitchen = staff("kitchen1");

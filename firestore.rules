@@ -207,12 +207,19 @@ service cloud.firestore {
       function _statusChangeAllowed() {
         let from = resource.data.status;
         let to = request.resource.data.status;
-        return from == to ||
+        return from == to || (!_waitingCustomer(to) && (
           (from == 'pending' && to in ['confirmed', 'preparing', 'cancelled']) ||
           (from == 'confirmed' && to in ['preparing', 'cancelled']) ||
           (from == 'preparing' && to in ['ready', 'cancelled']) ||
           (from == 'ready' && to in ['outForDelivery', 'delivered', 'cancelled']) ||
-          (from == 'outForDelivery' && to in ['delivered', 'cancelled']);
+          (from == 'outForDelivery' && to in ['delivered', 'cancelled'])));
+      }
+
+      // أصناف غير متوفرة لم يرد عليها العميل: يقف الطلب مكانه أو يُلغى (ORD-013).
+      // والطلب الذي مع المندوب يُسلَّم
+      function _waitingCustomer(to) {
+        return resource.data.get('unavailableItemIds', []).size() > 0 &&
+          to != 'cancelled' && resource.data.status != 'outForDelivery';
       }
 
       // الطلب الإلكتروني (مدى، Apple Pay) لا يخرج للتوصيل ولا يُسلَّم قبل تأكيد ميسر (D-012).
@@ -230,7 +237,7 @@ service cloud.firestore {
         let changed = request.resource.data.diff(resource.data).affectedKeys();
         return !changed.hasAny(['paymentStatus', 'paymentReceiptUrl', 'leanPaymentIntentId',
             'paymentId', 'paidAt', 'paidAmount', 'paymentConfirmedBy', 'paymentIssue', 'paymentOpen', 'paymentCheck', 'checkoutId', 'refundedAt', 'refundedAmount',
-            'manualRefundedAmount', 'manualRefundedAt', 'manualRefundedBy']) ||
+            'manualRefundedAmount', 'manualRefundedAt', 'manualRefundedBy', 'unavailableAnsweredBy']) ||
           (hasPerm('orders') && resource.data.paymentMethod == 'manualBankTransfer' &&
             changed.hasOnly(['paymentStatus', 'updatedAt']) &&
             request.resource.data.paymentStatus in ['pending', 'paid', 'refunded']);

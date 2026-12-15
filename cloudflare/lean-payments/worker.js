@@ -4,13 +4,14 @@
 // كود لين أُزيل (القرار D-009، SEC-006)، واسم العامل "lean-payments" باقٍ.
 
 import { priceOrder, removeUnavailableItems, setOptionAvailability, OrderRejected, customerContact } from "./pricing.js";
-import { canDeleteUser, canReclaimStaffAccount, canResetStaffPassword } from "./staff.js";
+import { canAnswerForCustomer, canDeleteUser, canReclaimStaffAccount, canResetStaffPassword } from "./staff.js";
 import { checkOtpLock, recordOtpResult, otpLockedMessage } from "./otp-guard.js";
 import {
   isOnlineMethod,
   onlinePaymentFields,
   onlinePaymentsMode,
   cartKey,
+  checkOpenAttempts,
   findRepeatOrder,
   processCheckoutState,
   processManualRefund,
@@ -18,6 +19,7 @@ import {
   processRefund,
   processReturn,
   processWebhook,
+  replaceAttempts,
   toHalalas,
 } from "./payments.js";
 import { nightlyReconciliation, processReconciliation } from "./reconcile.js";
@@ -566,6 +568,9 @@ function firestoreStore(env, tokenSource) {
     // يقرأ إلا ما يتابعه: طلبات إلكترونية معلّقة، وجلسات دفع لم تنتهِ
     listPendingOrders: () => queryDocs("orders", isTrue("paymentOpen"), 300),
     listOpenCheckouts: () => queryDocs("checkouts", isTrue("open"), 300),
+    listOpenCheckoutsOf: (uid) => queryDocs("checkouts", all(filter("customerId", "EQUAL", uid), isTrue("open")), 20),
+    // أصناف غير متوفرة لم يُرد عليها: الوقت يُمسح عند الرد
+    listWaitingCustomer: (since) => queryDocs("orders", filter("unavailableAt", "GREATER_THAN_OR_EQUAL", since), 50),
     listRecentCheckouts: (since) => queryDocs("checkouts", filter("createdAt", "GREATER_THAN_OR_EQUAL", since), 300),
     // بوت تيليجرام: إعداده وحالاته للخادم وحده (القواعد ترفض الافتراضي). وما زاد عن حقل
     // واحد هنا مساواة فقط، فلا يحتاج فهرساً مركباً
@@ -797,10 +802,18 @@ async function handleCreateCheckout(request, env) {
     if (repeat) {
       return json({ error: "repeat-paid-order", orderId: repeat, message: "لديك طلب مدفوع بنفس الأصناف" }, 409);
     }
-    const amountHalalas = toHalalas(priced.total);
     const now = new Date();
-    const checkoutId = newDocId();
     const store = firestoreStore(env, Promise.resolve(adminToken));
+    // دفعة سابقة للسلة نفسها لم يصلنا خبرها بعد (PAY-014)
+    const before = await checkOpenAttempts({ uid, key }, { env, store, moyasar: moyasarClient(env), now });
+    if (before.orderId && body.confirmRepeat !== true) {
+      return json({ error: "repeat-paid-order", orderId: before.orderId, message: "لديك طلب مدفوع بنفس الأصناف" }, 409);
+    }
+    if (before.waiting && body.confirmWaiting !== true) {
+      return json({ error: "payment-in-progress", message: "لديك دفعة قيد التأكيد" }, 409);
+    }
+    const amountHalalas = toHalalas(priced.total);
+    const checkoutId = newDocId();
     await store.createCheckout(checkoutId, {
       customerId: uid,
       method: body.paymentMethod,
@@ -812,6 +825,7 @@ async function handleCreateCheckout(request, env) {
       createdAt: now,
       updatedAt: now,
     });
+    await replaceAttempts(before.attempts.filter((c) => c.id !== before.orderId), checkoutId, { store, now });
     return json({ checkoutId, amountHalalas, total: priced.total, project: env.FIREBASE_PROJECT_ID });
   } catch (e) {
     if (e instanceof OrderRejected) return json({ error: e.code, message: e.message }, e.status);
@@ -994,9 +1008,9 @@ async function handleAcknowledgeUnavailable(request, env) {
   const uid = idToken ? decodeUid(idToken) : null;
   if (!uid) return json({ error: "unauthenticated" }, 401);
 
-  let orderId;
+  let orderId, itemIds;
   try {
-    ({ orderId } = await request.json());
+    ({ orderId, itemIds } = await request.json());
   } catch {
     return json({ error: "invalid-body" }, 400);
   }
@@ -1004,27 +1018,41 @@ async function handleAcknowledgeUnavailable(request, env) {
     return json({ error: "orderId-required" }, 400);
   }
 
-  const failure = { error: "update-failed", message: "تعذّر تحديث طلبك، حاول مجدداً" };
+  const failure = { error: "update-failed", message: "تعذّر تحديث الطلب، حاول مجدداً" };
   try {
-    // القراءة بتوكن العميل تتحقق من صحته، ثم نتأكد أن الطلب طلبه هو
+    // القراءة بتوكن المتصل تتحقق من صحته، ثم نتأكد أن الطلب طلبه هو، أو أنه موظف اتصل بالعميل
     const orderRes = await fsFetch(env, idToken, `/orders/${orderId}`);
     if (!orderRes.ok) return json({ error: "order-not-found-or-forbidden", message: failure.message }, 403);
     const doc = await orderRes.json();
     const order = docFields(doc.fields);
-    if (order.customerId !== uid) {
-      return json({ error: "order-not-found-or-forbidden", message: failure.message }, 403);
+    const byCustomer = order.customerId === uid;
+    if (!byCustomer) {
+      const caller = await verifiedCustomer(request, env);
+      if (caller.error || !canAnswerForCustomer(caller.staffProfile)) {
+        return json({ error: "order-not-found-or-forbidden", message: failure.message }, 403);
+      }
     }
 
     const changes = removeUnavailableItems(order);
     if (!changes) return json({ ok: true, alreadyDone: true });
+    // الموافقة على ما رآه العميل أو ما قيل له فقط. النسخ الأقدم من التطبيق لا ترسل القائمة
+    const same = (ids) => JSON.stringify([...new Set(ids)].sort());
+    if (itemIds !== undefined && (!Array.isArray(itemIds) || same(itemIds) !== same(order.unavailableItemIds))) {
+      return json({ error: "items-changed", message: "تغيّرت الأصناف غير المتوفرة، راجعها من جديد" }, 409);
+    }
 
-    const fields = { ...changes, updatedAt: new Date() };
-    const mask = Object.keys(fields).map((f) => `updateMask.fieldPaths=${f}`).join("&");
-    const precondition = `currentDocument.updateTime=${encodeURIComponent(doc.updateTime)}`;
+    const fields = { ...changes, unavailableAnsweredBy: byCustomer ? "customer" : uid, updatedAt: new Date() };
     const adminToken = await getFirestoreAdminToken(env);
-    const patchRes = await fsFetch(env, adminToken, `/orders/${orderId}?${mask}&${precondition}`, {
-      method: "PATCH",
-      body: JSON.stringify({ fields: toFsFields(fields) }),
+    // بشرط أن الطلب لم يتغير منذ قراءته، فلا يُكتب رد على قائمة أُلغيت في اللحظة نفسها
+    const patchRes = await fsFetch(env, adminToken, ":commit", {
+      method: "POST",
+      body: JSON.stringify({
+        writes: [{
+          update: { name: doc.name, fields: toFsFields(fields) },
+          updateMask: { fieldPaths: Object.keys(fields) },
+          currentDocument: { updateTime: doc.updateTime },
+        }],
+      }),
     });
     if (!patchRes.ok) {
       console.error("ack-unavailable-patch-failed", await patchRes.text());

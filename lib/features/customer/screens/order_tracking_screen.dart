@@ -114,7 +114,7 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
   void initState() {
     super.initState();
     _syncPaymentPoll();
-    if (widget.order.unavailableItemIds.isNotEmpty) {
+    if (_needsChoice(widget.order)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _showUnavailableDialog(widget.order);
       });
@@ -136,10 +136,15 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
       _notifyOrderReady();
     }
 
-    if (widget.order.unavailableItemIds.isNotEmpty &&
-        old.order.unavailableItemIds.isEmpty) {
+    if (_needsChoice(widget.order) && !_needsChoice(old.order)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _showUnavailableDialog(widget.order);
+      });
+    }
+    // سجّل المطعم رده بالهاتف والنافذة مفتوحة
+    if (_needsChoice(old.order) && !_needsChoice(widget.order)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _dialogOpen) Navigator.of(context, rootNavigator: true).pop();
       });
     }
 
@@ -158,6 +163,11 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
     }
   }
 
+  static bool _needsChoice(OrderModel o) =>
+      o.unavailableItemIds.isNotEmpty &&
+      o.status != OrderStatus.delivered &&
+      o.status != OrderStatus.cancelled;
+
   // عند الفشل يبقى قرار العميل معلّقاً: نوضّح السبب ونعيد عرض النافذة
   Future<void> _resolveUnavailable(OrderModel order, Future<void> Function() action,
       {VoidCallback? onDone}) async {
@@ -170,7 +180,8 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
         content: Text(e is OrderRejectedException ? e.message : 'تعذّر تحديث طلبك، حاول مجدداً'),
         backgroundColor: AppColors.error,
       ));
-      _showUnavailableDialog(order);
+      // من آخر نسخة للطلب: قد يكون المطعم سجّل رده أو غيّر الأصناف
+      if (_needsChoice(widget.order)) _showUnavailableDialog(widget.order);
     }
   }
 
@@ -266,7 +277,7 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
         content: Text('تعذّر تحديث طلبك، حاول مجدداً'),
         backgroundColor: AppColors.error,
       ));
-      _showUnavailableDialog(order);
+      if (_needsChoice(widget.order)) _showUnavailableDialog(widget.order);
       return;
     }
     await addOrderToCart(ref, order, skipIds: order.unavailableItemIds.toSet());
@@ -305,7 +316,9 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
   Widget build(BuildContext context) {
     final isCancelled = widget.order.status == OrderStatus.cancelled;
     final isDelivered = order.status == OrderStatus.delivered;
-    final statusColor = order.status.color;
+    // استُرد المبلغ كاملاً والطلب لم يُلغَ بعد: لا يُحضَّر، فلا تظهر له مراحل ولا وقت
+    final isRefunded = order.isRefundedOpen;
+    final statusColor = isRefunded ? AppColors.textSecondary : order.status.color;
     final settings = ref.watch(settingsProvider);
 
     if (_awaitingPayment) {
@@ -360,7 +373,7 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
             const SizedBox(height: 16),
           ],
 
-          if (!isDelivered && !isCancelled) ...[
+          if (!isDelivered && !isCancelled && !isRefunded) ...[
             _PlayWhileWaitingCard(orderId: order.id),
             const SizedBox(height: 16),
           ],
@@ -394,14 +407,14 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
                     shape: BoxShape.circle,
                   ),
                   child: Icon(
-                    _getStatusIcon(order.status, order.orderType),
+                    isRefunded ? Icons.undo_rounded : _getStatusIcon(order.status, order.orderType),
                     color: statusColor,
                     size: 48,
                   ),
                 ).animate().scale(duration: 500.ms, curve: Curves.elasticOut),
                 const SizedBox(height: 12),
                 Text(
-                  order.status.label,
+                  isRefunded ? 'استُرد المبلغ' : order.status.label,
                   style: TextStyle(
                     color: statusColor,
                     fontSize: 22,
@@ -409,7 +422,7 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
                   ),
                 ).animate().fadeIn(),
                 // العدّاد قبل الجاهزية فقط؛ بعدها يختفي
-                if (const [OrderStatus.pending, OrderStatus.confirmed, OrderStatus.preparing].contains(order.status) &&
+                if (!isRefunded && const [OrderStatus.pending, OrderStatus.confirmed, OrderStatus.preparing].contains(order.status) &&
                     order.estimatedMinutes != null && order.remainingTime != null) ...[
                   const SizedBox(height: 12),
                   Builder(builder: (_) {
@@ -475,7 +488,7 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
                       ],
                     );
                   }),
-                ] else if (order.estimatedTime != null) ...[
+                ] else if (!isRefunded && order.estimatedTime != null) ...[
                   const SizedBox(height: 4),
                   Text(
                     'الوقت المتوقع: ${order.estimatedTime}',
@@ -513,7 +526,7 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
           const SizedBox(height: 24),
 
           // Progress stepper (only if not cancelled)
-          if (!isCancelled)
+          if (!isCancelled && !isRefunded)
             GlassMorphCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

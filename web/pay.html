@@ -99,6 +99,42 @@
       amount.querySelector("b").textContent = (p.amount / 100).toFixed(2);
       amount.hidden = false;
 
+      var api = typeof p.api === "string" && /^https?:\/\/[\w.:-]+$/.test(p.api) ? p.api : "";
+
+      // حالة الجلسة من الخادم: لها طلب (PAY-008)، أو استُبدلت بصفحة أحدث، أو مضى وقتها.
+      // إن تعذّر السؤال يكمل العميل كالسابق، والخادم يكشف الدفعة الزائدة وينبه الإدارة
+      function askState() {
+        if (!api || !window.fetch) return Promise.resolve({});
+        var ctrl = window.AbortController ? new AbortController() : null;
+        var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 6000);
+        return fetch(api + "/checkouts/state", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ checkoutId: p.checkoutId }),
+          signal: ctrl ? ctrl.signal : undefined,
+        }).then(function (r) { return r.ok ? r.json() : {}; }).catch(function () { return {}; }).then(function (s) {
+          clearTimeout(timer);
+          return s || {};
+        });
+      }
+
+      // true: لا يُدفع من هذه الصفحة
+      function stopped(s) {
+        if (typeof s.orderId === "string" && ID.test(s.orderId)) {
+          try { sessionStorage.removeItem("melz_checkout"); } catch (e) {}
+          location.replace("/#/track/" + s.orderId);
+          return true;
+        }
+        if (s.stop !== "expired" && s.stop !== "replaced") return false;
+        document.getElementById("card").hidden = true;
+        amount.hidden = true;
+        note.className = "note error";
+        note.textContent = s.stop === "expired"
+          ? "انتهت مدة صفحة الدفع. ارجع للسلة وادفع من جديد"
+          : "فُتحت صفحة دفع أحدث لهذه السلة. أكمل الدفع منها، أو ارجع للسلة";
+        return true;
+      }
+
       function start() {
       document.getElementById("card").hidden = false;
       note.textContent = "بيئة تجريبية: لا يُخصم أي مبلغ";
@@ -116,6 +152,8 @@
         methods: [p.method === "applePay" ? "applepay" : "creditcard"],
         supported_networks: ["mada"],
         metadata: { checkout_id: p.checkoutId, project: p.project },
+        // قبل كل دفعة (بطاقة وApple Pay). المكتبة تشترط async function، و false توقف الدفع
+        on_initiating: async function () { return !stopped(await askState()); },
         apple_pay: {
           country: "SA",
           label: label,
@@ -124,27 +162,8 @@
       });
       }
 
-      // جلسة صار لها طلب لا تُدفع مرة ثانية: العميل يذهب لتتبع طلبه (PAY-008). إن تعذّر السؤال
-      // يُعرض النموذج كالسابق، والخادم يكشف الدفعة الزائدة وينبه الإدارة
-      var api = typeof p.api === "string" && /^https?:\/\/[\w.:-]+$/.test(p.api) ? p.api : "";
-      if (!api || !window.fetch) { start(); return; }
       note.innerHTML = '<div class="spinner"></div>';
-      var ctrl = window.AbortController ? new AbortController() : null;
-      var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 6000);
-      fetch(api + "/checkouts/state", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ checkoutId: p.checkoutId }),
-        signal: ctrl ? ctrl.signal : undefined,
-      }).then(function (r) { return r.ok ? r.json() : {}; }).catch(function () { return {}; }).then(function (s) {
-        clearTimeout(timer);
-        if (s && typeof s.orderId === "string" && ID.test(s.orderId)) {
-          try { sessionStorage.removeItem("melz_checkout"); } catch (e) {}
-          location.replace("/#/track/" + s.orderId);
-          return;
-        }
-        start();
-      });
+      askState().then(function (s) { if (!stopped(s)) start(); });
     })();
   </script>
 </body>

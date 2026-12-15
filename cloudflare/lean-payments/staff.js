@@ -23,6 +23,11 @@ export function hasAdminPermission(caller, key, isAnonymous = false) {
   );
 }
 
+// المطبخ يسجّل رد عميله بعد الاتصال به على الأصناف غير المتوفرة، كمن يدير الطلب في القواعد
+export const canAnswerForCustomer = (caller, isAnonymous = false) =>
+  !isAnonymous && (caller?.role === "kitchen" ||
+    hasAdminPermission(caller, "orders") || hasAdminPermission(caller, "kitchen"));
+
 const hasUsersPermission = (caller, isAnonymous) => hasAdminPermission(caller, "users", isAnonymous);
 
 // المدير الأعلى لا يمسّه غيره، ومساعده لا يمسّه إلا المدير الأعلى

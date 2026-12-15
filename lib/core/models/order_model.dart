@@ -364,6 +364,13 @@ class OrderModel {
   bool get hasItemsLeft => items.any((i) =>
       !i.menuItemId.startsWith('combo_') && !unavailableItemIds.contains(i.menuItemId));
 
+  // دفعة إلكترونية رجعت كاملة وطلبها ما زال مفتوحاً (استرداد من لوحة ميسر قبل الإلغاء)
+  bool get isRefundedOpen =>
+      (paymentMethod == PaymentMethod.mada || paymentMethod == PaymentMethod.applePay) &&
+      paymentStatus == PaymentStatus.refunded &&
+      status != OrderStatus.delivered &&
+      status != OrderStatus.cancelled;
+
   double get returnedTotal => (refundedAmount ?? 0) + (manualRefundedAmount ?? 0);
 
   // ميسر تسترد مرة واحدة للدفعة: ما بقي بعدها يرجعه المطعم بنفسه ثم يؤكده المدير

@@ -14,6 +14,7 @@ class AdminTelegramScreen extends StatefulWidget {
 }
 
 const _alertLabels = {
+  'waiting': 'عميل لم يرد على أصناف غير متوفرة',
   'unconfirmed': 'دفعة لم تتأكد بعد 5 دقائق',
   'mismatch': 'دفعة لا تطابق الطلب',
   'refund': 'مبلغ يُسترجع للعميل',

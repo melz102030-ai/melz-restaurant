@@ -382,6 +382,12 @@ class OrderService {
       if (snap.data()?['status'] != from.name) {
         throw Exception('هذا الطلب تغيّرت حالته من جهاز آخر');
       }
+      // كما في القواعد (ORD-013): الموقوف على رد العميل يُلغى ولا يتقدم
+      if (to != OrderStatus.cancelled &&
+          from != OrderStatus.outForDelivery &&
+          ((snap.data()?['unavailableItemIds'] as List?) ?? const []).isNotEmpty) {
+        throw Exception('الطلب بانتظار رد العميل على أصناف غير متوفرة');
+      }
       tx.update(ref, {
         'status': to.name,
         'updatedAt': Timestamp.fromDate(DateTime.now()),
@@ -392,7 +398,8 @@ class OrderService {
   // العميل يوافق على إزالة الأصناف غير المتوفرة — الخادم يحذفها ويعيد الحساب،
   // لأن القواعد تمنع أي متصفح من تعديل أصناف الطلب وأسعاره
   static Future<void> acknowledgeUnavailableItems(OrderModel order) async {
-    await _postToServer('$_ordersUrl/acknowledge-unavailable', {'orderId': order.id});
+    await _postToServer('$_ordersUrl/acknowledge-unavailable',
+        {'orderId': order.id, 'itemIds': order.unavailableItemIds});
   }
 
   // Cancel order (customer)

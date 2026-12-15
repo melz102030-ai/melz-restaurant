@@ -63,7 +63,8 @@ const field = (doc, name) => {
 };
 
 before(async () => {
-  await seedMenu(["c_966500000101", "c_966500000102", "c_966500000103", "c_966500000104", "c_966500000105", "c_966500000106", "c_966500000107", "c_966500000108", "c_966500000109"]);
+  await seedMenu(["c_966500000101", "c_966500000102", "c_966500000103", "c_966500000104", "c_966500000105", "c_966500000106", "c_966500000107", "c_966500000108", "c_966500000109", "c_966500000110", "c_966500000111", "c_966500000112"]);
+  await put("users/kitchen_ack", { role: "kitchen", name: "مطبخ", phone: "0566666666" });
   await put("settings/restaurant", {
     isOpen: true, allowOrders: true, openTime: "", closeTime: "", minOrderAmount: 1,
     deliveryFee: 10, deliveryEnabled: false, useDeliveryZones: false, cashPaymentPolicy: "both",
@@ -206,6 +207,84 @@ test("PAY-005: الفحص الدوري على قاعدة بيانات حقيقي
   }
 });
 
+test("PAY-014: سلة لها دفعة لم يصل خبرها لا تُدفع ثانية، والصفحة الأحدث وحدها صالحة", async () => {
+  const uid = "c_966500000110";
+  const pay = { ...env, MOYASAR_SECRET_KEY: ["sk", "test", "emulator"].join("_") };
+  const status = {};
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const url = new URL(typeof input === "string" ? input : input.url);
+    if (url.hostname !== "api.moyasar.com") return realFetch(input, init);
+    const id = url.searchParams.get("metadata[checkout_id]");
+    const payments = status[id] ? [{
+      id: `pay_${id}`, status: status[id], amount: 800, currency: "SAR",
+      source: { type: "creditcard", company: "mada" }, metadata: { checkout_id: id, project: PROJECT },
+    }] : [];
+    return Response.json({ payments });
+  };
+  const send = async (path, body) => {
+    const res = await worker.fetch(new Request(`https://worker.test${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${tokenFor(uid)}` },
+      body: JSON.stringify(body),
+    }), pay);
+    return { status: res.status, ...(await res.json()) };
+  };
+  const open = (over = {}) => send("/checkouts", {
+    items: [{ itemId: "plain", quantity: 1, options: [] }], combos: [], orderType: "pickup", paymentMethod: "mada", expectedTotal: 8, ...over,
+  });
+  try {
+    const first = (await open()).checkoutId;
+    const second = (await open()).checkoutId;
+    assert.equal((await send("/checkouts/state", { checkoutId: first })).stop, "replaced");
+    assert.equal((await send("/checkouts/state", { checkoutId: second })).stop, null);
+
+    status[second] = "initiated";
+    const busy = await open();
+    assert.deepEqual([busy.status, busy.error], [409, "payment-in-progress"]);
+    // تأكيد طلب ثانٍ لا يتجاوز سؤال الدفعة المعلّقة
+    assert.equal((await open({ confirmRepeat: true })).error, "payment-in-progress");
+
+    status[second] = "paid";
+    const paid = await open({ confirmWaiting: true });
+    assert.deepEqual([paid.status, paid.error, paid.orderId], [409, "repeat-paid-order", second]);
+    assert.deepEqual(await ordersOf(uid), [second]);
+    assert.equal((await send("/checkouts/state", { checkoutId: second })).orderId, second);
+    assert.equal((await open({ confirmRepeat: true })).status, 200);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test("ORD-013: المطبخ يسجل رد العميل، فيكمل الطلب من مرحلته بلا الصنف، وغيره لا يسجله", async () => {
+  const uid = "c_966500000111";
+  const line = (id, price) => ({ menuItemId: id, name: id, price, quantity: 1, selectedOptions: [] });
+  const waiting = (over = {}) => put("orders/ack_1", {
+    orderNumber: 900010, status: "preparing", paymentMethod: "cash", paymentStatus: "pending", orderType: "pickup", customerId: uid,
+    items: [line("a", 10), line("b", 5)], subtotal: 15, deliveryFee: 0, total: 15, estimatedMinutes: 20,
+    unavailableItemIds: ["b"], unavailableAt: new Date(), createdAt: new Date(), updatedAt: new Date(), ...over,
+  });
+  const ack = (who, itemIds) => call("/orders/acknowledge-unavailable", { orderId: "ack_1", itemIds }, who);
+  await waiting();
+  assert.equal((await ack("c_966500000112", ["b"])).status, 403);
+  // تغيّرت الأصناف بعد ما قيل للعميل
+  assert.equal((await (await ack("kitchen_ack", ["a"])).json()).error, "items-changed");
+  assert.equal(field(await getDoc("orders/ack_1"), "total"), "15");
+
+  assert.equal((await ack("kitchen_ack", ["b"])).status, 200);
+  const done = await getDoc("orders/ack_1");
+  assert.equal(Number(field(done, "total")), 10);
+  assert.equal(field(done, "status"), "preparing");
+  assert.equal(Number(field(done, "estimatedMinutes")), 20);
+  assert.equal(field(done, "unavailableAnsweredBy"), "kitchen_ack");
+  assert.equal((await (await ack("kitchen_ack", ["b"])).json()).alreadyDone, true);
+
+  // ومن صفحته، ولو بنسخة قديمة لا ترسل القائمة
+  await waiting();
+  assert.equal((await ack(uid, undefined)).status, 200);
+  assert.equal(field(await getDoc("orders/ack_1"), "unavailableAnsweredBy"), "customer");
+});
+
 test("بوت تيليجرام على قاعدة بيانات حقيقية: الاستعلامات تعمل، ورسالة واحدة لكل حالة، والأسئلة تُجاب", async () => {
   const bot = { ...env, TELEGRAM_BOT_TOKEN: "123:emulator" };
   const now = new Date();
@@ -258,6 +337,15 @@ test("بوت تيليجرام على قاعدة بيانات حقيقية: ال�
     assert.match(replies, /تم الاسترجاع: 35\.00/);
     assert.match(replies, /أُغلق طلب الدعم/);
     assert.match(replies, /تمت المراجعة/);
+
+    // أصناف غير متوفرة ولم يُسجَّل رد العميل (ORD-013)
+    sent.length = 0;
+    await put("orders/tg_waiting", {
+      orderNumber: 900002, status: "pending", paymentMethod: "cash", paymentStatus: "pending", orderType: "pickup", total: 20,
+      customerId: "tg", createdAt: now, updatedAt: now, items: [], unavailableItemIds: ["a"], unavailableAt: new Date(Date.now() - 6 * 60_000),
+    });
+    await tick();
+    assert.match(sent.join("\n"), /لم يرد على نقص أصناف\nالطلب #900002/);
 
     const { webhookSecret } = await import("../cloudflare/lean-payments/telegram.js");
     const secret = await webhookSecret(bot);

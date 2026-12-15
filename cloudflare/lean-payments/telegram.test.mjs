@@ -54,6 +54,7 @@ function setup({ orders = [], tickets = [], checkouts = [], recon = [], config =
       getTickets: async (ids) => tickets.filter((t) => ids.includes(t.id)),
       getReconciliations: async (ids) => recon.filter((r) => ids.includes(r.id)),
       listPendingOrders: async () => s.orders.filter((o) => o.paymentOpen),
+      listWaitingCustomer: async (d) => s.orders.filter((o) => o.unavailableAt && new Date(o.unavailableAt) >= d),
       listCheckoutsToAlert: async () => s.checkouts.filter((c) => c.needsAlert),
       updateCheckout: async (id, f) => Object.assign(s.checkouts.find((c) => c.id === id), f),
       getCheckout: async (id) => s.checkouts.find((c) => c.id === id) ?? null,
@@ -369,9 +370,35 @@ test("دفعة غير مطابقة ومكررة، وطلب دعم، وفروقا
   assert.match(text, /المبلغ مختلف #1453: عندنا 35\.00 ر\.س، في ميسر 30\.00/);
 });
 
+test("ORD-013: عميل لم يرد على نقص أصناف: تنبيه واحد بعد 5 دقائق، ورد عند انتهاء الحالة", async () => {
+  const waiting = (over = {}) => order({ paymentMethod: "cash", paymentStatus: "pending", status: "pending", unavailableItemIds: ["a"], unavailableAt: ago(6), ...over });
+  const t = setup({ orders: [waiting()] });
+  await runAlerts(t.ctx);
+  await runAlerts(t.ctx);
+  assert.equal(t.s.sent.length, 1);
+  assert.match(t.texts()[0], /لم يرد[^]*1453/);
+  Object.assign(t.s.orders[0], { unavailableItemIds: [], unavailableAt: null });
+  await runAlerts(t.ctx);
+  assert.equal(t.s.sent.length, 2);
+  assert.match(t.texts()[1], /رد العميل/);
+
+  const cancelled = setup({ orders: [waiting()] });
+  await runAlerts(cancelled.ctx);
+  cancelled.s.orders[0].status = "cancelled";
+  await runAlerts(cancelled.ctx);
+  assert.match(cancelled.texts()[1], /أُلغي/);
+
+  for (const over of [{ unavailableAt: ago(4) }, { unavailableItemIds: [] }, { status: "cancelled" }, { status: "outForDelivery" }]) {
+    const quiet = setup({ orders: [waiting(over)] });
+    await runAlerts(quiet.ctx);
+    assert.equal(quiet.s.sent.length, 0, JSON.stringify(over));
+  }
+});
+
 test("لا اسم عميل ولا جواله ولا نص رسالته في أي تنبيه أو جواب", async () => {
   const t = setup({
-    orders: [order({ status: "cancelled" }), order({ id: "chk_0000000000000009", orderNumber: 1460, paymentStatus: "pending", paymentOpen: true })],
+    orders: [order({ status: "cancelled" }), order({ id: "chk_0000000000000009", orderNumber: 1460, paymentStatus: "pending", paymentOpen: true }),
+      order({ id: "chk_0000000000000010", orderNumber: 1461, unavailableItemIds: ["a"], unavailableAt: ago(6) })],
     tickets: [{ id: "t1", status: "open", category: "شكوى", createdAt: ago(1), customerName: NAME, customerPhone: PHONE, messages: [{ senderRole: "customer", senderName: NAME, text: PHONE }] }],
   });
   await runAlerts(t.ctx);

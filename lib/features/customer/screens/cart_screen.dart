@@ -309,8 +309,25 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     try {
       return await OrderService.createCheckout(request);
     } on OrderRejectedException catch (e) {
+      if (!mounted) rethrow;
+      // بدأ الدفع ولم يصل جواب البنك بعد: قد تكون خُصمت، فلا يُدفع مرة ثانية إلا بقراره (PAY-014)
+      if (e.code == 'payment-in-progress') {
+        final payAgain = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('لديك دفعة قيد التأكيد'),
+            content: const Text('إن وافقت عليها في تطبيق البنك فانتظر دقيقة ثم تحقق. وإن لم تكملها فادفع من جديد'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('دفع من جديد')),
+              ElevatedButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('تحقق الآن')),
+            ],
+          ),
+        );
+        if (!mounted || payAgain == null) return null;
+        return _createCheckout(payAgain ? {...request, 'confirmWaiting': true} : request);
+      }
       final orderId = e.data['orderId'];
-      if (e.code != 'repeat-paid-order' || orderId is! String || !mounted) rethrow;
+      if (e.code != 'repeat-paid-order' || orderId is! String) rethrow;
       final again = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -330,7 +347,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         context.go('/track/$orderId');
         return null;
       }
-      return OrderService.createCheckout({...request, 'confirmRepeat': true});
+      return _createCheckout({...request, 'confirmRepeat': true});
     }
   }
 
@@ -509,11 +526,16 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     // قائمة فارغة قد تعني عدم الاتصال بعد، ولا تبرر تفريغ سلة العميل
     if (menu.isEmpty) return;
     final result = ref.read(cartProvider.notifier).syncWithMenu(menu);
+    final combos = ref.read(activeCombosProvider).valueOrNull;
+    final comboResult = combos == null || combos.isEmpty
+        ? null
+        : ref.read(comboCartProvider.notifier).syncWithMenu(combos, menu);
     if (!mounted) return;
+    final removedNames = [...result.removedNames, ...?comboResult?.removedNames];
     final messages = <String>[
-      if (result.removedNames.isNotEmpty)
-        'حذفنا من سلتك ما لم يعد متوفراً: ${result.removedNames.join('، ')}',
-      if (result.pricesChanged) 'تم تحديث أسعار سلتك حسب القائمة الحالية',
+      if (removedNames.isNotEmpty)
+        'حذفنا من سلتك ما لم يعد متوفراً: ${removedNames.join('، ')}',
+      if (result.pricesChanged || comboResult?.pricesChanged == true) 'تم تحديث أسعار سلتك حسب القائمة الحالية',
     ];
     if (messages.isEmpty) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -528,6 +550,10 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     ref.listen<AsyncValue<List<MenuItemModel>>>(menuItemsStreamProvider(null), (_, next) {
       final menu = next.valueOrNull;
       if (menu != null) _syncCartWithMenu(menu);
+    });
+    ref.listen<AsyncValue<List<ComboModel>>>(activeCombosProvider, (_, next) {
+      final menu = ref.read(menuItemsStreamProvider(null)).valueOrNull;
+      if (next.hasValue && menu != null) _syncCartWithMenu(menu);
     });
     final cart = ref.watch(cartProvider);
     final comboCart = ref.watch(comboCartProvider);
