@@ -96,6 +96,10 @@ test("صلاحيات: لا أحد يرقّي نفسه، ويعدّل بيانا�
   await assertSucceeds(updateDoc(doc(db, "users/guest1"), { name: "اسم جديد" }));
   await assertFails(updateDoc(doc(db, "users/guest2"), { name: "تخريب" }));
   await assertFails(updateDoc(doc(staff("kitchen1"), "users/kitchen1"), { role: "admin" }));
+  // الرقم السري لتوفر الأصناف: يحفظه صاحب الحساب لنفسه فقط
+  const availabilityPin = { hash: "h", salt: "s", iterations: 100000 };
+  await assertSucceeds(updateDoc(doc(staff("kitchen1"), "users/kitchen1"), { availabilityPin }));
+  await assertFails(updateDoc(doc(staff("kitchen1"), "users/admin1"), { availabilityPin }));
   await assertSucceeds(updateDoc(doc(staff("admin1"), "users/guest1"), { role: "driver" }));
 });
 
