@@ -139,17 +139,18 @@ class RestaurantSettings {
     }
   }
 
-  // طرق الدفع التي يراها العميل في السلة لنوع الطلب، بترتيب عرضها. الموقوفة لا تظهر أصلاً
+  // طرق الدفع التي يراها العميل في السلة لنوع الطلب، بترتيب عرضها. الموقوفة لا تظهر أصلاً.
+  // الأولى هي المختارة تلقائياً: Apple Pay لمن يدعمه جهازه، وإلا مدى، ثم النقد والتحويل
   List<PaymentMethod> paymentMethodsFor({
     required bool isDelivery,
     required bool online,
     required bool applePay,
   }) =>
       [
+        if (online && applePay) PaymentMethod.applePay,
+        if (online) PaymentMethod.mada,
         if (cashAllowedFor(isDelivery: isDelivery)) PaymentMethod.cash,
         if (bankTransferEnabled && hasBankTransferInfo) PaymentMethod.manualBankTransfer,
-        if (online) PaymentMethod.mada,
-        if (online && applePay) PaymentMethod.applePay,
       ];
 
   bool get hasRestaurantLocation => restaurantLat != null && restaurantLng != null;
