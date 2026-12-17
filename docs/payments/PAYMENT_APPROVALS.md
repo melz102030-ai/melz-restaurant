@@ -51,3 +51,4 @@ APPROVED: PHASE-2 | 2026-12-18 | المالك
 EXCEPTION: cloudflare/lean-payments/** | until 2026-12-25 | نسخة الدفع الحقيقي
 EXCEPTION: lib/core/services/online_payment.dart | until 2026-12-25 | نسخة الدفع الحقيقي
 EXCEPTION: .github/workflows/build-web.yml | until 2026-12-25 | نسخة الدفع الحقيقي
+APPROVED: PHASE-3 | 2026-12-18 | المالك
