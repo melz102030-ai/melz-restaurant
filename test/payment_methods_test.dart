@@ -14,10 +14,15 @@ void main() {
       RestaurantSettings(cashPaymentPolicy: cash, bankIban: iban)
           .paymentMethodsFor(isDelivery: isDelivery, online: online, applePay: applePay);
 
-  test('النقد الموقوف لا يظهر، ومدى أول المتاح', () {
+  test('النقد الموقوف لا يظهر', () {
     expect(methods(CashPaymentPolicy.disabled, online: true), [PaymentMethod.mada]);
-    expect(methods(CashPaymentPolicy.disabled, online: true, applePay: true),
-        [PaymentMethod.mada, PaymentMethod.applePay]);
+  });
+
+  test('المختار تلقائياً: Apple Pay لمن يدعمه جهازه، وإلا مدى، لا النقد (طلب المالك 2026-12-18)', () {
+    expect(methods(CashPaymentPolicy.both, online: true, applePay: true, iban: 'SA00'),
+        [PaymentMethod.applePay, PaymentMethod.mada, PaymentMethod.cash, PaymentMethod.manualBankTransfer]);
+    expect(methods(CashPaymentPolicy.both, online: true, iban: 'SA00'),
+        [PaymentMethod.mada, PaymentMethod.cash, PaymentMethod.manualBankTransfer]);
   });
 
   test('سياسة النقد تتبع نوع الطلب', () {
