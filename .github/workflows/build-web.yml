@@ -40,7 +40,13 @@ jobs:
       #   /k/ المطبخ لأجهزة الكاشير الضعيفة (راجع lib/shared/utils/kitchen_redirect.dart)
       #   /a/ مدخل الإدارة بهوية تثبيت خاصة به، /m/ المنيو للمشاركة
       - name: Build web (all restaurants)
+        env:
+          # المفتاح العام الحقيقي لميسر، لميلز وحده. يضعه المالك، وغيابه يخفي الدفع الإلكتروني
+          MOYASAR_PK: ${{ vars.MOYASAR_PUBLISHABLE_KEY_LIVE }}
         run: |
+          if [ -n "$MOYASAR_PK" ] && [ "${MOYASAR_PK#pk_live_}" = "$MOYASAR_PK" ]; then
+            echo "::error::MOYASAR_PUBLISHABLE_KEY_LIVE must be a pk_live_ key"; exit 1
+          fi
           publish_lite() {
             out=$1
             rm -rf "$out/k" "$out/a" "$out/m"
@@ -52,7 +58,8 @@ jobs:
             cp -r web_menu_lite/* "$out/m/"
           }
 
-          flutter build web --release --dart-define-from-file=tenants/melz/tenant.json
+          flutter build web --release --dart-define-from-file=tenants/melz/tenant.json \
+            --dart-define=MOYASAR_PUBLISHABLE_KEY="$MOYASAR_PK"
           publish_lite build/web
           # عناوين الواجهات المستقلة من إعداد المطعم (فارغة = عنوان واحد كما كان)
           node tool/write_hosts.mjs tenants/melz/tenant.json build/web

@@ -7,7 +7,7 @@ import '../constants/app_config.dart';
 import '../models/order_model.dart';
 import '../models/settings_model.dart';
 
-// الدفع الإلكتروني عبر ميسر (المرحلة 2، النسخة التجريبية فقط). نموذج ميسر يعمل في صفحة
+// الدفع الإلكتروني عبر ميسر. نموذج ميسر يعمل في صفحة
 // ثابتة مستقلة (web/pay.html) على النطاق نفسه، فتتسلم بيانات الجلسة من sessionStorage.
 // المبلغ هنا للعرض في النموذج فقط: الخادم يطابق مبلغ الدفعة بالجلسة، فتغييره لا يُنشئ طلباً.
 abstract class OnlinePayment {

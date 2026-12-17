@@ -6,6 +6,11 @@ compatibility_date = "2024-09-01"
 binding = "OTP_RATE"
 id = "11562dfd40ed4bfd98b474236fc40953"
 
+# الفحص الدوري للدفعات وتنبيهات البوت. لا يفعل شيئاً قبل تفعيل الدفع أو وضع رمز البوت
+[triggers]
+crons = ["* * * * *"]
+
+# تفعيل الدفع الحقيقي (المرحلة 4 فقط، بعد اعتماد المالك للمرحلة 3): ONLINE_PAYMENTS = "live"
 [vars]
 FIREBASE_PROJECT_ID = "melz-restaurant"
 
@@ -13,6 +18,10 @@ FIREBASE_PROJECT_ID = "melz-restaurant"
 # (المتغيرات والتخزين لا تُورث بين البيئات في wrangler، فتُعرَّف كاملة هنا)
 [env.kababjik]
 name = "kababjik-lean-payments"
+
+# بلا دفع إلكتروني ولا بوت (D-015)، والمجدول يُورث من الأعلى إن لم يُفرَّغ
+[env.kababjik.triggers]
+crons = []
 
 [[env.kababjik.kv_namespaces]]
 binding = "OTP_RATE"
