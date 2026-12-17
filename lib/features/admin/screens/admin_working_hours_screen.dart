@@ -7,6 +7,7 @@ import '../../../core/services/settings_service.dart';
 import '../../../shared/widgets/app_button.dart';
 import '../../../shared/widgets/gradient_container.dart';
 import '../../../shared/widgets/loading_widget.dart';
+import '../widgets/maintenance_card.dart';
 
 Future<String?> _pickTimeString(BuildContext context, String initial) async {
   final parts = initial.split(':');
@@ -157,6 +158,8 @@ class _AdminWorkingHoursScreenState extends ConsumerState<AdminWorkingHoursScree
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          const MaintenanceCard(),
+          const SizedBox(height: 16),
           GlassMorphCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

@@ -20,6 +20,7 @@ import '../../../core/providers/combo_cart_provider.dart';
 import '../../../core/models/combo_model.dart';
 import '../../../core/providers/order_type_provider.dart';
 import '../../../core/providers/settings_provider.dart';
+import '../../../core/providers/maintenance_provider.dart';
 import '../../../core/providers/delivery_zone_provider.dart';
 import '../../../core/models/order_model.dart';
 import '../../../core/models/settings_model.dart';
@@ -367,9 +368,11 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       final settings = ref.read(settingsProvider);
       final cartTotal = ref.read(cartTotalProvider) + ref.read(comboCartTotalProvider);
 
-      if (!settings.effectivelyOpen) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('المطعم مغلق حالياً، لا يمكن إرسال الطلب'),
+      if (!settings.openFor(tester: ref.read(isMaintenanceTesterProvider))) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(settings.maintenanceMode
+              ? 'الموقع تحت الصيانة والتحديث'
+              : 'المطعم مغلق حالياً، لا يمكن إرسال الطلب'),
           backgroundColor: AppColors.error,
         ));
         return;
@@ -575,6 +578,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     final pricePendingLocation = isDelivery && settings.useDeliveryZones && locationMissing;
     final methods = _methodsFor(settings, isDelivery);
     final paymentMethod = _paymentMethodFor(settings, isDelivery);
+    final isOpen = settings.openFor(tester: ref.watch(isMaintenanceTesterProvider));
 
     return Scaffold(
       appBar: AppBar(
@@ -805,7 +809,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                           : 'نقداً',
                     ),
                   ),
-                  if (!settings.effectivelyOpen)
+                  if (!isOpen)
                     Container(
                       width: double.infinity,
                       margin: const EdgeInsets.only(bottom: 10),
@@ -819,12 +823,14 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                       ),
                       child: Row(
                         children: [
-                          Icon(Icons.access_time,
+                          Icon(settings.maintenanceMode ? Icons.build_outlined : Icons.access_time,
                               color: AppColors.error, size: 18),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              !settings.isOpen
+                              settings.maintenanceMode
+                                  ? 'الموقع تحت الصيانة والتحديث'
+                                  : !settings.isOpen
                                   ? 'المطعم مغلق حالياً من قِبل الإدارة'
                                   : 'المطعم مغلق · يفتح ${settings.openTimeLabel}',
                               style: TextStyle(
@@ -864,13 +870,13 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                   AppButton(
                     label:
                         '${AppStrings.checkout} - ${total.toStringAsFixed(2)} ${AppStrings.sar}',
-                    onPressed: (settings.effectivelyOpen && paymentMethod != null)
+                    onPressed: (isOpen && paymentMethod != null)
                         ? _placeOrder
                         : null,
                     isLoading: _isPlacingOrder,
                     icon: Icons.check_circle,
                     width: double.infinity,
-                    color: (settings.effectivelyOpen && paymentMethod != null)
+                    color: (isOpen && paymentMethod != null)
                         ? AppColors.purple
                         : AppColors.textHint,
                   ),

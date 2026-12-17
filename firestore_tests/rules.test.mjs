@@ -171,6 +171,28 @@ test("الطلبات: العميل يلغي طلبه وهو بالانتظار،
   await assertFails(cancel(guest("guest1")));
 });
 
+test("وضع الصيانة: أرقام التجربة يديرها صاحب صلاحية ساعات العمل، ولا يقرأ العميل إلا نفسه", async () => {
+  await seed(async (db) => {
+    await setDoc(doc(db, "maintenance_testers/guest1"), { phone: "+966500000000" });
+    await setDoc(doc(db, "users/hoursAdmin"), { role: "admin", name: "س", phone: "0588888888", permissions: { workHours: true } });
+  });
+  const at = (db, id = "guest1") => doc(db, `maintenance_testers/${id}`);
+  await assertSucceeds(getDoc(at(guest("guest1"))));
+  await assertSucceeds(getDoc(at(guest("guest2"), "guest2")));
+  await assertFails(getDoc(at(guest("guest2"))));
+  for (const db of [guest("guest1"), staff("kitchen1"), staff("driver1"), staff("ordersAdmin")]) {
+    await assertFails(getDocs(collection(db, "maintenance_testers")));
+    await assertFails(setDoc(at(db, "x"), { phone: "1" }));
+    await assertFails(setDoc(doc(db, "settings/restaurant"), { maintenanceMode: false }, { merge: true }));
+  }
+  for (const db of [staff("hoursAdmin"), staff("admin1")]) {
+    await assertSucceeds(getDocs(collection(db, "maintenance_testers")));
+    await assertSucceeds(setDoc(at(db, "x"), { phone: "1" }));
+    await assertSucceeds(deleteDoc(at(db, "x")));
+    await assertSucceeds(setDoc(doc(db, "settings/restaurant"), { maintenanceMode: true }, { merge: true }));
+  }
+});
+
 test("ORD-013: الطلب الموقوف على رد العميل لا يتقدم، ويُلغى، ويكمل بعد الرد", async () => {
   const put = (over) => seed((db) => setDoc(doc(db, "orders/o1"), order({ unavailableItemIds: ["a"], ...over })));
   const set = (who, fields) => updateDoc(doc(staff(who), "orders/o1"), { updatedAt: new Date(), ...fields });

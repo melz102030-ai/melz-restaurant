@@ -41,9 +41,11 @@ class AdminDashboard extends ConsumerWidget {
           Row(
             children: [
               Text(
-                settings.isOpen ? AppStrings.isOpen : AppStrings.isClosed,
+                settings.maintenanceMode
+                    ? 'وضع الصيانة'
+                    : settings.isOpen ? AppStrings.isOpen : AppStrings.isClosed,
                 style: TextStyle(
-                  color: settings.isOpen ? AppColors.success : AppColors.error,
+                  color: settings.isOpen && !settings.maintenanceMode ? AppColors.success : AppColors.error,
                   fontSize: 13,
                 ),
               ),

@@ -368,6 +368,26 @@ test("بوت تيليجرام على قاعدة بيانات حقيقية: ال�
   }
 });
 
+test("وضع الصيانة: العميل لا يطلب نقداً ولا ببطاقة، ورقم التجربة يطلب بهما والمطعم مغلق", async () => {
+  const base = {
+    allowOrders: true, openTime: "", closeTime: "", minOrderAmount: 1, deliveryFee: 10, deliveryEnabled: false,
+    useDeliveryZones: false, cashPaymentPolicy: "both", bankTransferEnabled: false, onlinePaymentEnabled: true,
+  };
+  await put("settings/restaurant", { ...base, isOpen: false, maintenanceMode: true });
+  await put("maintenance_testers/c_966500000112", { phone: "+966500000112" });
+  const cash = (uid) => call("/orders", {
+    items: [{ itemId: "plain", quantity: 1, options: [] }], combos: [], orderType: "pickup", paymentMethod: "cash", expectedTotal: 8,
+  }, uid);
+  for (const res of [await cash("c_966500000104"), await checkoutFor("c_966500000104")]) {
+    assert.deepEqual([res.status, (await res.json()).error], [503, "maintenance"]);
+  }
+  assert.equal((await cash("c_966500000112")).status, 200);
+  assert.equal((await checkoutFor("c_966500000112")).status, 200);
+
+  await put("settings/restaurant", { ...base, isOpen: true, maintenanceMode: false });
+  assert.equal((await cash("c_966500000104")).status, 200);
+});
+
 test("مفتاح الإيقاف مطفأ: لا جلسة دفع، والطلب النقدي يعمل", async () => {
   await put("settings/restaurant", {
     isOpen: true, allowOrders: true, openTime: "", closeTime: "", minOrderAmount: 1,

@@ -483,7 +483,7 @@ async function restaurant({ env, store, now }) {
   const s = await store.getSettings();
   const online = secretKeyOk(env) && s.onlinePaymentEnabled === true;
   return [
-    isRestaurantOpen(s, now.getTime()) ? "المطعم مفتوح الآن" : "المطعم مغلق الآن",
+    s.maintenanceMode === true ? "الموقع في وضع الصيانة، والعملاء لا يطلبون" : isRestaurantOpen(s, now.getTime()) ? "المطعم مفتوح الآن" : "المطعم مغلق الآن",
     `التوصيل: ${s.deliveryEnabled === false ? "متوقف" : "يعمل"}`,
     `الدفع الإلكتروني: ${online ? "يعمل" : "متوقف"}`,
   ].join("\n");

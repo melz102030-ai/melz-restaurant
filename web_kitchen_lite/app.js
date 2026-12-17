@@ -153,6 +153,11 @@ function renderOpenStatus() {
   var elStatus = $('#openStatus');
   if (!elStatus) return;
   var s = state.settings;
+  if (s.maintenanceMode === true) {
+    elStatus.textContent = 'وضع الصيانة';
+    elStatus.className = 'open-status closed';
+    return;
+  }
   var open = effectivelyOpen(s);
   elStatus.textContent = (open ? 'مفتوح الآن' : 'مغلق الآن') + ' · ' + scheduleLabel(s);
   elStatus.className = 'open-status ' + (open ? 'open' : 'closed');

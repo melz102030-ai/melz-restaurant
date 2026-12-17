@@ -299,6 +299,13 @@ service cloud.firestore {
         hasPerm('delivery') || hasPerm('content') || hasPerm('dashboard');
     }
 
+    // أرقام التجربة في وضع الصيانة: يضيفها من يدير ساعات العمل، وصاحب الرقم يقرأ مستنده
+    // وحده ليعرف موقعه أنه مسموح له. لا تُحفظ في settings لأن قراءتها للجميع
+    match /maintenance_testers/{uid} {
+      allow get: if (isSignedIn() && request.auth.uid == uid) || hasPerm('workHours');
+      allow list, write: if hasPerm('workHours');
+    }
+
     // مجموعة أرقام الطلبات العشوائية غير المتكررة (4 خانات) — يسحب منها الخادم
     // عند إنشاء كل طلب، فلا حاجة لأي كتابة من المتصفح
     match /counters/{id} {

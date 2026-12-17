@@ -455,8 +455,11 @@ function checkPayment(method, settings, isDelivery, allowOnline = false) {
 
 // يتحقق من كل شروط الطلب ويحسبه بالكامل. يعيد الحقول المالية وحقول التوصيل
 // الجاهزة للحفظ، أو يرمي OrderRejected برسالة تُعرض للعميل كما هي.
-export function priceOrder({ request, settings, zones, itemsById, combosById, nowMs = Date.now(), allowOnline = false }) {
-  if (!isRestaurantOpen(settings, nowMs)) {
+export function priceOrder({ request, settings, zones, itemsById, combosById, nowMs = Date.now(), allowOnline = false, tester = false }) {
+  // وضع «صيانة وتحديث»: العملاء لا يطلبون، وأرقام التجربة تطلب ولو كان المطعم مغلقاً
+  if (settings.maintenanceMode === true) {
+    if (!tester) throw new OrderRejected("maintenance", "الموقع تحت الصيانة والتحديث", 503);
+  } else if (!isRestaurantOpen(settings, nowMs)) {
     throw new OrderRejected("restaurant-closed", "المطعم مغلق حالياً، لا يمكن إرسال الطلب");
   }
 

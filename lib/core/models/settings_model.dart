@@ -76,6 +76,9 @@ class RestaurantSettings {
   // تفعيل/إيقاف كولاج الصور المتحركة في شاشة التحميل الأولى — يُقرأ مباشرة
   // من web/index.html (جافاسكربت عادي، قبل تحميل فلاتر) لا من كود Dart
   final bool splashCollageEnabled;
+  // وضع «صيانة وتحديث»: لا يطلب إلا أرقام التجربة. لا يُكتب في toMap، فلا تغيّره
+  // شاشة أخرى تحفظ الإعدادات؛ يكتبه زره وحده (SettingsService.setMaintenance)
+  final bool maintenanceMode;
 
   const RestaurantSettings({
     this.restaurantName = Tenant.brandName,
@@ -110,6 +113,7 @@ class RestaurantSettings {
     this.supportMode = 'app',
     this.supportWhatsappNumber,
     this.splashCollageEnabled = true,
+    this.maintenanceMode = false,
   });
 
   bool get isWhatsappDriverMode => driverSystemMode == 'whatsapp';
@@ -155,6 +159,9 @@ class RestaurantSettings {
   // هل الجدول التفصيلي (شفتات لكل يوم) مُفعَّل؟ — يُفعَّل تلقائياً بمجرد أول حفظ
   // من شاشة "ساعات العمل"، ويأخذ الأولوية على openTime/closeTime القديمة
   bool get hasDetailedHours => workingHours.isNotEmpty;
+
+  // هل يستطيع هذا العميل الطلب الآن؟ الخادم يطبّق الشرط نفسه (priceOrder)
+  bool openFor({required bool tester}) => maintenanceMode ? tester : effectivelyOpen;
 
   // هل المطعم مفتوح فعلياً الآن؟ (الوقت الحالي ضمن الجدول + المفتاح اليدوي)
   bool get effectivelyOpen {
@@ -347,6 +354,7 @@ class RestaurantSettings {
       restaurantName: map['restaurantName'] ?? Tenant.brandName,
       logoUrl: map['logoUrl'],
       coverUrl: map['coverUrl'],
+      maintenanceMode: map['maintenanceMode'] == true,
       isOpen: map['isOpen'] ?? true,
       openTime: map['openTime'] ?? '08:00',
       closeTime: map['closeTime'] ?? '00:00',
@@ -460,6 +468,7 @@ class RestaurantSettings {
       restaurantName: restaurantName ?? this.restaurantName,
       logoUrl: logoUrl ?? this.logoUrl,
       coverUrl: coverUrl ?? this.coverUrl,
+      maintenanceMode: maintenanceMode,
       isOpen: isOpen ?? this.isOpen,
       openTime: openTime ?? this.openTime,
       closeTime: closeTime ?? this.closeTime,

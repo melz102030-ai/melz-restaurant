@@ -234,7 +234,7 @@ async function batchGetDocs(env, token, collection, ids) {
   return result;
 }
 
-async function loadOrderContext(env, token, request) {
+async function loadOrderContext(env, token, request, uid) {
   const reqItems = Array.isArray(request.items) ? request.items : [];
   const reqCombos = Array.isArray(request.combos) ? request.combos : [];
 
@@ -261,7 +261,11 @@ async function loadOrderContext(env, token, request) {
     ...docFields(d.fields),
   }));
 
-  return { settings, zones, itemsById, combosById };
+  // رقم تجربة في وضع الصيانة. uid موثَّق من المتصل، ورقمه موثَّق برمز التحقق
+  const tester = settings.maintenanceMode === true &&
+    (await batchGetDocs(env, token, "maintenance_testers", [uid])).has(uid);
+
+  return { settings, zones, itemsById, combosById, tester };
 }
 
 function newDocId() {
@@ -450,7 +454,7 @@ async function handleCreateOrder(request, env) {
       }, 429);
     }
 
-    const context = await loadOrderContext(env, adminToken, body);
+    const context = await loadOrderContext(env, adminToken, body, uid);
     const priced = priceOrder({ request: body, ...context });
 
     if (body.dryRun === true) return json({ dryRun: true, ...priced });
@@ -794,7 +798,7 @@ async function handleCreateCheckout(request, env) {
         message: `لديك ${MAX_OPEN_ORDERS} طلبات قيد التنفيذ، اطلب مجدداً بعد استلام أحدها`,
       }, 429);
     }
-    const context = await loadOrderContext(env, adminToken, body);
+    const context = await loadOrderContext(env, adminToken, body, uid);
     const priced = priceOrder({ request: body, ...context, allowOnline: true });
     const key = await cartKey(priced);
     // دفع ثم أغلق الصفحة فبقيت سلته: يُسأل قبل أن يدفعها مرة ثانية، والقرار له

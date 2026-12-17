@@ -265,6 +265,20 @@ test("أوقات العمل بتوقيت الرياض بغض النظر عن ا�
   );
 });
 
+test("وضع الصيانة: يُرفض العميل ولو كان المطعم مفتوحاً، ورقم التجربة يطلب ولو كان مغلقاً", () => {
+  const itemsById = new Map([["a", { id: "a", name: "a", price: 50 }]]);
+  const place = (settings, tester) => priceOrder({
+    request: { paymentMethod: "cash", orderType: "pickup", items: [{ itemId: "a", quantity: 1, options: [] }] },
+    settings: { ...OPEN_SETTINGS, ...settings }, zones: [], itemsById, combosById: new Map(), tester,
+  });
+  rejectsWith(() => place({ maintenanceMode: true }), "maintenance");
+  rejectsWith(() => place({ maintenanceMode: true }, false), "maintenance");
+  assert.equal(place({ maintenanceMode: true, isOpen: false, allowOrders: false }, true).total, 50);
+  // خارج الصيانة لا ميزة لرقم التجربة، وما ليس true لا يفعّلها
+  rejectsWith(() => place({ isOpen: false }, true), "restaurant-closed");
+  assert.equal(place({ maintenanceMode: false }).total, 50);
+});
+
 // وجبة مجمّعة من أصناف بأسعارها في المنيو، كما يبنيها الخادم ثم يحدد المطبخ ما نفد
 const mealOrder = (mealPrice, prices, { quantity = 1, extra = [] } = {}) => {
   const items = new Map(Object.entries(prices).map(([id, p]) => [id, { id, name: id, price: p }]));
