@@ -69,6 +69,12 @@
       ]
     },
     {
+      "source": "/hosts.js",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-cache" }
+      ]
+    },
+    {
       "source": "/m/app.js",
       "headers": [
         { "key": "Cache-Control", "value": "no-cache" }

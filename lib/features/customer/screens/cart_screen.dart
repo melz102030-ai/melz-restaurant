@@ -20,6 +20,7 @@ import '../../../core/providers/combo_cart_provider.dart';
 import '../../../core/models/combo_model.dart';
 import '../../../core/providers/order_type_provider.dart';
 import '../../../core/providers/settings_provider.dart';
+import '../../../core/providers/maintenance_provider.dart';
 import '../../../core/providers/delivery_zone_provider.dart';
 import '../../../core/models/order_model.dart';
 import '../../../core/models/settings_model.dart';
@@ -28,8 +29,8 @@ import '../../../core/services/cloudinary_service.dart';
 import '../../../core/models/menu_item_model.dart';
 import '../../../core/models/user_model.dart';
 import '../../../core/services/order_service.dart';
+import '../../../core/services/online_payment.dart';
 import '../../../core/services/delivery_zone_service.dart';
-import '../../../core/services/auth_service.dart';
 import '../../../shared/widgets/app_button.dart';
 import '../../../shared/widgets/gradient_container.dart';
 import '../../../shared/widgets/loading_widget.dart';
@@ -45,6 +46,10 @@ class CartScreen extends ConsumerStatefulWidget {
   ConsumerState<CartScreen> createState() => _CartScreenState();
 }
 
+String _noPaymentMethodText(bool isDelivery) => isDelivery
+    ? 'لا تتوفر طريقة دفع للتوصيل حالياً'
+    : 'لا تتوفر طريقة دفع للاستلام من المطعم حالياً';
+
 class _CartScreenState extends ConsumerState<CartScreen> {
   final _notesController = TextEditingController();
   bool _isPlacingOrder = false;
@@ -52,7 +57,24 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   String? _orderKey;
   String? _orderKeyFor;
   OrderType _orderType = OrderType.pickup;
-  PaymentMethod _paymentMethod = PaymentMethod.cash;
+  // ما اختاره العميل بنفسه. المعتمد فعلاً هو _paymentMethodFor: اختياره إن بقي متاحاً،
+  // وإلا أول طريقة متاحة، وnull إن لم تتوفر أي طريقة
+  PaymentMethod? _chosenMethod;
+
+  List<PaymentMethod> _methodsFor(RestaurantSettings settings, bool isDelivery) {
+    final online = OnlinePayment.enabledFor(settings);
+    return settings.paymentMethodsFor(
+      isDelivery: isDelivery,
+      online: online,
+      applePay: online && OnlinePayment.applePaySupported,
+    );
+  }
+
+  PaymentMethod? _paymentMethodFor(RestaurantSettings settings, bool isDelivery) {
+    final methods = _methodsFor(settings, isDelivery);
+    return methods.contains(_chosenMethod) ? _chosenMethod : methods.firstOrNull;
+  }
+
   double? _deliveryLat;
   double? _deliveryLng;
   String? _deliveryAddressNote;
@@ -75,6 +97,16 @@ class _CartScreenState extends ConsumerState<CartScreen> {
 
     // استعادة نص الملاحظة المحفوظ من الـ provider
     _notesController.text = ref.read(cartOrderNoteProvider);
+    if (_notesController.text.isEmpty) {
+      // عاد من صفحة الدفع بلا طلب
+      final note = OnlinePayment.takeNote();
+      if (note.isNotEmpty) {
+        _notesController.text = note;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) ref.read(cartOrderNoteProvider.notifier).state = _notesController.text;
+        });
+      }
+    }
     _notesController.addListener(() {
       ref.read(cartOrderNoteProvider.notifier).state = _notesController.text;
     });
@@ -271,6 +303,55 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     return (fee: zone.fee, zoneId: zone.id, zoneName: zone.name, outsideServiceArea: false);
   }
 
+  // دفع ثم أغلق الصفحة فبقيت سلته: الخادم يرفض الجلسة برمز repeat-paid-order، فيُسأل العميل.
+  // null: اختار تتبع طلبه، أو أغلق السؤال (PAY-008)
+  Future<({String checkoutId, int amountHalalas, String project})?> _createCheckout(
+      Map<String, dynamic> request) async {
+    try {
+      return await OrderService.createCheckout(request);
+    } on OrderRejectedException catch (e) {
+      if (!mounted) rethrow;
+      // بدأ الدفع ولم يصل جواب البنك بعد: قد تكون خُصمت، فلا يُدفع مرة ثانية إلا بقراره (PAY-014)
+      if (e.code == 'payment-in-progress') {
+        final payAgain = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('لديك دفعة قيد التأكيد'),
+            content: const Text('إن وافقت عليها في تطبيق البنك فانتظر دقيقة ثم تحقق. وإن لم تكملها فادفع من جديد'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('دفع من جديد')),
+              ElevatedButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('تحقق الآن')),
+            ],
+          ),
+        );
+        if (!mounted || payAgain == null) return null;
+        return _createCheckout(payAgain ? {...request, 'confirmWaiting': true} : request);
+      }
+      final orderId = e.data['orderId'];
+      if (e.code != 'repeat-paid-order' || orderId is! String) rethrow;
+      final again = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('لديك طلب مدفوع بنفس الأصناف'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('طلب جديد')),
+            ElevatedButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('تتبّع طلبي')),
+          ],
+        ),
+      );
+      if (!mounted || again == null) return null;
+      if (!again) {
+        ref.read(cartProvider.notifier).clear();
+        ref.read(comboCartProvider.notifier).clear();
+        ref.read(cartOrderNoteProvider.notifier).state = '';
+        _notesController.clear();
+        context.go('/track/$orderId');
+        return null;
+      }
+      return _createCheckout({...request, 'confirmRepeat': true});
+    }
+  }
+
   Future<void> _placeOrder() async {
     if (_isPlacingOrder) return;
 
@@ -287,9 +368,11 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       final settings = ref.read(settingsProvider);
       final cartTotal = ref.read(cartTotalProvider) + ref.read(comboCartTotalProvider);
 
-      if (!settings.effectivelyOpen) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('المطعم مغلق حالياً، لا يمكن إرسال الطلب'),
+      if (!settings.openFor(tester: ref.read(isMaintenanceTesterProvider))) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(settings.maintenanceMode
+              ? 'الموقع تحت الصيانة والتحديث'
+              : 'المطعم مغلق حالياً، لا يمكن إرسال الطلب'),
           backgroundColor: AppColors.error,
         ));
         return;
@@ -326,12 +409,10 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         return;
       }
 
-      if (_paymentMethod == PaymentMethod.cash &&
-          !settings.cashAllowedFor(isDelivery: isDelivery)) {
+      final paymentMethod = _paymentMethodFor(settings, isDelivery);
+      if (paymentMethod == null) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(isDelivery
-              ? 'الدفع نقداً غير متاح للتوصيل حالياً'
-              : 'الدفع نقداً غير متاح للاستلام من المطعم حالياً'),
+          content: Text(_noPaymentMethodText(isDelivery)),
           backgroundColor: AppColors.error,
         ));
         return;
@@ -366,10 +447,26 @@ class _CartScreenState extends ConsumerState<CartScreen> {
           'deliveryAddress': _deliveryAddressNote,
         },
         if (notes.isNotEmpty) 'notes': notes,
-        'paymentMethod': _paymentMethod.name,
+        'paymentMethod': paymentMethod.name,
         // الخادم يرفض الطلب إن اختلف إجماليه عمّا رآه العميل على الشاشة
         'expectedTotal': cartTotal + deliveryFee,
       };
+
+      // مدى وApple Pay: لا طلب قبل الدفع. السلة تبقى حتى يعود العميل من صفحة الدفع بطلب
+      if (OnlinePayment.isOnline(paymentMethod)) {
+        final checkout = await _createCheckout(request);
+        if (checkout == null || !mounted) return;
+        OnlinePayment.open(
+          checkoutId: checkout.checkoutId,
+          amountHalalas: checkout.amountHalalas,
+          method: paymentMethod,
+          project: checkout.project,
+          customerPhone: user.phone,
+          orderNote: _notesController.text,
+        );
+        return;
+      }
+
       final requestJson = jsonEncode(request);
       if (_orderKeyFor != requestJson) {
         _orderKey = const Uuid().v4();
@@ -391,13 +488,11 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       // الطلب موجود فعلاً بحالة paymentStatus.pending — نعرض بيانات التحويل
       // البنكي الآن ونتيح إرفاق الإيصال، ونتابع لشاشة التتبع بعدها دائماً
       // (سواء أرفق الإيصال الآن أو لاحقاً) — التحقق الفعلي يدوي من الأدمن
-      if (_paymentMethod == PaymentMethod.manualBankTransfer && mounted) {
+      if (paymentMethod == PaymentMethod.manualBankTransfer && mounted) {
         await _showBankTransferSheet(orderId, placed.total);
         if (!mounted) return;
       }
 
-      if (mounted) await _showOrderConfirmationDialog(settings.restaurantPhone);
-      if (!mounted) return;
       context.go('/track/$orderId');
     } on OrderRejectedException catch (e) {
       if (mounted) {
@@ -406,7 +501,9 @@ class _CartScreenState extends ConsumerState<CartScreen> {
           backgroundColor: AppColors.error,
         ));
       }
-    } catch (e) {
+    } catch (e, st) {
+      // خطأ غير متوقع في المتصفح (لا رفض من الخادم): سببه في Console للتشخيص
+      debugPrint('place-order-failed: $e\n$st');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text('فشل إرسال الطلب، حاول مجدداً'),
@@ -416,67 +513,6 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     } finally {
       if (mounted) setState(() => _isPlacingOrder = false);
     }
-  }
-
-  // يظهر فور نجاح إرسال الطلب — يُطمئن العميل بأن اتصالاً قادم من المطعم
-  // لتأكيد الطلب (لا يوجد تأكيد تلقائي فوري بعد إلغاء نظام الحسابات)،
-  // ويعرض رقم المطعم صراحةً ليعرفه عند وصول الاتصال فلا يتجاهله كرقم مجهول
-  Future<void> _showOrderConfirmationDialog(String restaurantPhone) async {
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Row(
-          children: [
-            Icon(Icons.call_outlined, color: AppColors.purple),
-            const SizedBox(width: 10),
-            const Expanded(child: Text('تم استلام طلبك!')),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'سيتصل بك المطعم خلال دقائق لتأكيد الطلب.',
-              style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
-            ),
-            if (restaurantPhone.trim().isNotEmpty) ...[
-              const SizedBox(height: 14),
-              Text('الاتصال سيصلك من هذا الرقم:',
-                  style: TextStyle(color: AppColors.textHint, fontSize: 12)),
-              const SizedBox(height: 6),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 14),
-                decoration: BoxDecoration(
-                  color: AppColors.purple.withOpacity(0.08),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  restaurantPhone,
-                  style: TextStyle(
-                    color: AppColors.purple,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 18,
-                    letterSpacing: 1,
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
-        actions: [
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx),
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.purple),
-            child: const Text('حسناً، تتبّع طلبي'),
-          ),
-        ],
-      ),
-    );
   }
 
   // يعرض بيانات التحويل البنكي وخيار إرفاق الإيصال مباشرة بعد إنشاء الطلب
@@ -489,32 +525,20 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     );
   }
 
-  Future<void> _editContact(UserModel user) async {
-    final updatedPhone = await showGuestCheckoutSheet(
-      context,
-      initialPhone: user.phone,
-    );
-    if (updatedPhone == null) return;
-    try {
-      await AuthService.updateContactInfo(user.id, updatedPhone, updatedPhone);
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('تعذّر حفظ بياناتك، حاول مجدداً'),
-        backgroundColor: AppColors.error,
-      ));
-    }
-  }
-
   void _syncCartWithMenu(List<MenuItemModel> menu) {
     // قائمة فارغة قد تعني عدم الاتصال بعد، ولا تبرر تفريغ سلة العميل
     if (menu.isEmpty) return;
     final result = ref.read(cartProvider.notifier).syncWithMenu(menu);
+    final combos = ref.read(activeCombosProvider).valueOrNull;
+    final comboResult = combos == null || combos.isEmpty
+        ? null
+        : ref.read(comboCartProvider.notifier).syncWithMenu(combos, menu);
     if (!mounted) return;
+    final removedNames = [...result.removedNames, ...?comboResult?.removedNames];
     final messages = <String>[
-      if (result.removedNames.isNotEmpty)
-        'حذفنا من سلتك ما لم يعد متوفراً: ${result.removedNames.join('، ')}',
-      if (result.pricesChanged) 'تم تحديث أسعار سلتك حسب القائمة الحالية',
+      if (removedNames.isNotEmpty)
+        'حذفنا من سلتك ما لم يعد متوفراً: ${removedNames.join('، ')}',
+      if (result.pricesChanged || comboResult?.pricesChanged == true) 'تم تحديث أسعار سلتك حسب القائمة الحالية',
     ];
     if (messages.isEmpty) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -529,6 +553,10 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     ref.listen<AsyncValue<List<MenuItemModel>>>(menuItemsStreamProvider(null), (_, next) {
       final menu = next.valueOrNull;
       if (menu != null) _syncCartWithMenu(menu);
+    });
+    ref.listen<AsyncValue<List<ComboModel>>>(activeCombosProvider, (_, next) {
+      final menu = ref.read(menuItemsStreamProvider(null)).valueOrNull;
+      if (next.hasValue && menu != null) _syncCartWithMenu(menu);
     });
     final cart = ref.watch(cartProvider);
     final comboCart = ref.watch(comboCartProvider);
@@ -548,14 +576,9 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     // عند التسعير بحسب النطاق، لا نعرض رسوم التوصيل ولا الإجمالي قبل تحديد
     // الموقع — الرسم الفعلي يعتمد على المسافة ولا يجوز تخمينه مسبقاً
     final pricePendingLocation = isDelivery && settings.useDeliveryZones && locationMissing;
-    final cashBlocked = _paymentMethod == PaymentMethod.cash &&
-        !settings.cashAllowedFor(isDelivery: isDelivery);
-    // إذا أوقف الأدمن التحويل البنكي وكان مختاراً، نعود للنقد تلقائياً
-    if (_paymentMethod == PaymentMethod.manualBankTransfer &&
-        !(settings.bankTransferEnabled && settings.hasBankTransferInfo)) {
-      WidgetsBinding.instance.addPostFrameCallback(
-          (_) => setState(() => _paymentMethod = PaymentMethod.cash));
-    }
+    final methods = _methodsFor(settings, isDelivery);
+    final paymentMethod = _paymentMethodFor(settings, isDelivery);
+    final isOpen = settings.openFor(tester: ref.watch(isMaintenanceTesterProvider));
 
     return Scaffold(
       appBar: AppBar(
@@ -632,7 +655,6 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                         _ContactCard(
                           name: contact.name,
                           phone: contact.phone,
-                          onEdit: () => _editContact(contact),
                         ),
                       ],
 
@@ -675,7 +697,10 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                         const SizedBox(height: 16),
                         _OrderTypeToggle(
                           orderType: _orderType,
-                          onChanged: (t) => setState(() => _orderType = t),
+                          onChanged: (t) {
+                            setState(() => _orderType = t);
+                            ref.read(orderTypeProvider.notifier).state = t;
+                          },
                         ),
                       ],
 
@@ -772,19 +797,19 @@ class _CartScreenState extends ConsumerState<CartScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Padding(
+                  if (paymentMethod != null) Padding(
                     padding: const EdgeInsets.only(bottom: 10),
                     child: _PaymentMethodToggle(
-                      method: _paymentMethod,
-                      onChanged: (m) => setState(() => _paymentMethod = m),
-                      showBankTransfer: settings.bankTransferEnabled && settings.hasBankTransferInfo,
+                      method: paymentMethod,
+                      onChanged: (m) => setState(() => _chosenMethod = m),
+                      methods: methods,
                       cashLabel: (!settings.deliveryEnabled &&
                               !(settings.bankTransferEnabled && settings.hasBankTransferInfo))
                           ? 'الاستلام والدفع من المطعم'
                           : 'نقداً',
                     ),
                   ),
-                  if (!settings.effectivelyOpen)
+                  if (!isOpen)
                     Container(
                       width: double.infinity,
                       margin: const EdgeInsets.only(bottom: 10),
@@ -798,12 +823,14 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                       ),
                       child: Row(
                         children: [
-                          Icon(Icons.access_time,
+                          Icon(settings.maintenanceMode ? Icons.build_outlined : Icons.access_time,
                               color: AppColors.error, size: 18),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              !settings.isOpen
+                              settings.maintenanceMode
+                                  ? 'الموقع تحت الصيانة والتحديث'
+                                  : !settings.isOpen
                                   ? 'المطعم مغلق حالياً من قِبل الإدارة'
                                   : 'المطعم مغلق · يفتح ${settings.openTimeLabel}',
                               style: TextStyle(
@@ -813,7 +840,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                         ],
                       ),
                     )
-                  else if (cashBlocked)
+                  else if (paymentMethod == null)
                     Container(
                       width: double.infinity,
                       margin: const EdgeInsets.only(bottom: 10),
@@ -832,9 +859,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              isDelivery
-                                  ? 'الدفع نقداً غير متاح للتوصيل حالياً'
-                                  : 'الدفع نقداً غير متاح للاستلام من المطعم حالياً',
+                              _noPaymentMethodText(isDelivery),
                               style: TextStyle(
                                   color: AppColors.error, fontSize: 13),
                             ),
@@ -845,13 +870,13 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                   AppButton(
                     label:
                         '${AppStrings.checkout} - ${total.toStringAsFixed(2)} ${AppStrings.sar}',
-                    onPressed: (settings.effectivelyOpen && !cashBlocked)
+                    onPressed: (isOpen && paymentMethod != null)
                         ? _placeOrder
                         : null,
                     isLoading: _isPlacingOrder,
                     icon: Icons.check_circle,
                     width: double.infinity,
-                    color: (settings.effectivelyOpen && !cashBlocked)
+                    color: (isOpen && paymentMethod != null)
                         ? AppColors.purple
                         : AppColors.textHint,
                   ),
@@ -1142,13 +1167,12 @@ class _QtyButton extends StatelessWidget {
 class _ContactCard extends StatelessWidget {
   final String name;
   final String phone;
-  final VoidCallback onEdit;
-  const _ContactCard({required this.name, required this.phone, required this.onEdit});
+  const _ContactCard({required this.name, required this.phone});
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
       decoration: BoxDecoration(
         color: AppColors.cardBackground,
         borderRadius: BorderRadius.circular(12),
@@ -1173,7 +1197,6 @@ class _ContactCard extends StatelessWidget {
               ],
             ),
           ),
-          TextButton(onPressed: onEdit, child: const Text('تعديل')),
         ],
       ),
     );
@@ -1577,13 +1600,13 @@ class _BankTransferSheetState extends ConsumerState<_BankTransferSheet> {
 class _PaymentMethodToggle extends StatelessWidget {
   final PaymentMethod method;
   final ValueChanged<PaymentMethod> onChanged;
-  final bool showBankTransfer;
+  final List<PaymentMethod> methods;
   final String cashLabel;
 
   const _PaymentMethodToggle({
     required this.method,
     required this.onChanged,
-    this.showBankTransfer = true,
+    required this.methods,
     this.cashLabel = 'نقداً',
   });
 
@@ -1597,21 +1620,40 @@ class _PaymentMethodToggle extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Expanded(
-            child: _ToggleOption(
-              label: cashLabel,
-              icon: Icons.payments_outlined,
-              isSelected: method == PaymentMethod.cash,
-              onTap: () => onChanged(PaymentMethod.cash),
-            ),
-          ),
-          if (showBankTransfer)
+          if (methods.contains(PaymentMethod.cash))
             Expanded(
               child: _ToggleOption(
-                label: 'تحويل بنكي',
+                label: cashLabel,
+                icon: Icons.payments_outlined,
+                isSelected: method == PaymentMethod.cash,
+                onTap: () => onChanged(PaymentMethod.cash),
+              ),
+            ),
+          if (methods.contains(PaymentMethod.manualBankTransfer))
+            Expanded(
+              child: _ToggleOption(
+                label: methods.any(OnlinePayment.isOnline) ? 'تحويل' : 'تحويل بنكي',
                 icon: Icons.account_balance_outlined,
                 isSelected: method == PaymentMethod.manualBankTransfer,
                 onTap: () => onChanged(PaymentMethod.manualBankTransfer),
+              ),
+            ),
+          if (methods.contains(PaymentMethod.mada))
+            Expanded(
+              child: _ToggleOption(
+                label: 'مدى',
+                icon: Icons.credit_card_outlined,
+                isSelected: method == PaymentMethod.mada,
+                onTap: () => onChanged(PaymentMethod.mada),
+              ),
+            ),
+          if (methods.contains(PaymentMethod.applePay))
+            Expanded(
+              child: _ToggleOption(
+                label: 'Apple Pay',
+                icon: Icons.apple,
+                isSelected: method == PaymentMethod.applePay,
+                onTap: () => onChanged(PaymentMethod.applePay),
               ),
             ),
         ],
@@ -1651,12 +1693,16 @@ class _ToggleOption extends StatelessWidget {
                 size: 16,
                 color: isSelected ? Colors.white : AppColors.textSecondary),
             const SizedBox(width: 6),
-            Text(
-              label,
-              style: TextStyle(
-                color: isSelected ? Colors.white : AppColors.textSecondary,
-                fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                fontSize: 13,
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: isSelected ? Colors.white : AppColors.textSecondary,
+                  fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                  fontSize: 13,
+                ),
               ),
             ),
           ],

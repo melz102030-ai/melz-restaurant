@@ -138,7 +138,8 @@ service cloud.firestore {
 
       // تعديل الحساب: صاحب صلاحية الأعضاء يعدّل غيره ضمن canManageUser، ولا يرفع
       // صلاحيات نفسه إلا مدير النظام. ودرجة مدير النظام يمنحها المدير الأعلى فقط.
-      // ولا يأخذ أحد رقم المدير الأعلى، ولا يغيّر الموظف رقمه لأنه اسم دخوله.
+      // ولا يأخذ أحد رقم المدير الأعلى. ولا يغيّر أحد رقمه بنفسه: الموظف لأنه اسم
+      // دخوله، والعميل لأنه الرقم الذي تحقق منه بالرمز (والخادم يأخذ رقم الطلب منه).
       // والمستخدم نفسه يعدّل بياناته (الاسم، التوفّر، الموقع المحفوظ...) فقط.
       allow update: if isSignedIn() &&
         (request.resource.data.get('phone', '') == resource.data.get('phone', '') ||
@@ -148,8 +149,7 @@ service cloud.firestore {
             request.resource.data.get('systemRole', 'none') == resource.data.get('systemRole', 'none')) &&
           (request.auth.uid != userId || isSystemAdmin() || privilegedFieldsUnchanged())) ||
         (request.auth.uid == userId && privilegedFieldsUnchanged() && profileTextOk() &&
-          (resource.data.role == 'customer' ||
-            !request.resource.data.diff(resource.data).affectedKeys().hasAny(['phone'])))
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['phone']))
       );
 
       allow delete: if hasPerm('users') && canManageUser(userId, resource.data);
@@ -168,7 +168,7 @@ service cloud.firestore {
 
       // التعديل: ثلاث حالات فقط، ولا يجوز لأيٍّ منها تعديل الأصناف أو الأسعار
       // أو صاحب الطلب بعد الإنشاء.
-      allow update: if isSignedIn() && _priceFieldsUnchanged() && _statusChangeAllowed() && (
+      allow update: if isSignedIn() && _priceFieldsUnchanged() && _statusChangeAllowed() && _onlineHandoffOk() && (
         // 1) المطبخ/الأدمن: إدارة الحالة والتحضير وتعيين/إلغاء المندوب —
         //    باستثناء إلغاء تعيين مندوب يحمل الطلب بالفعل (outForDelivery).
         ((isKitchen() || hasPerm('orders') || hasPerm('kitchen')) &&
@@ -179,11 +179,14 @@ service cloud.firestore {
         //    بث الموقع الحي، تسليم)، وبحقول هذه الأعمال وحدها (SEC-003).
         (isDriver() && resource.data.driverId == request.auth.uid && _driverUpdateOk()) ||
         // 3) العميل: إلغاء طلبه الخاص فقط، طالما لا يزال قيد الانتظار، أو إن
-        //    أبلغه المطبخ بنفاد أصنافه ولم يخرج الطلب للتوصيل بعد.
+        //    أبلغه المطعم بنفاد أصنافه ولم يخرج الطلب للتوصيل بعد.
+        //    الطلب المدفوع إلكترونياً لا يلغيه العميل إلا عند نفاد أصنافه: حدّدها
+        //    المدير وحده (_staffCancelOk)، فهو من يرى الإلغاء ويسترجع من لوحة ميسر.
         (resource.data.customerId == request.auth.uid &&
-          (resource.data.status == 'pending' ||
+          ((resource.data.status == 'pending' &&
+              !(resource.data.paymentMethod in ['mada', 'applePay'])) ||
             (resource.data.get('unavailableItemIds', []).size() > 0 &&
-              resource.data.status in ['confirmed', 'preparing', 'ready'])) &&
+              resource.data.status in ['pending', 'confirmed', 'preparing', 'ready'])) &&
           request.resource.data.status == 'cancelled' &&
           request.resource.data.diff(resource.data).affectedKeys()
             .hasOnly(['status', 'updatedAt'])) ||
@@ -204,12 +207,27 @@ service cloud.firestore {
       function _statusChangeAllowed() {
         let from = resource.data.status;
         let to = request.resource.data.status;
-        return from == to ||
+        return from == to || (!_waitingCustomer(to) && (
           (from == 'pending' && to in ['confirmed', 'preparing', 'cancelled']) ||
           (from == 'confirmed' && to in ['preparing', 'cancelled']) ||
           (from == 'preparing' && to in ['ready', 'cancelled']) ||
           (from == 'ready' && to in ['outForDelivery', 'delivered', 'cancelled']) ||
-          (from == 'outForDelivery' && to in ['delivered', 'cancelled']);
+          (from == 'outForDelivery' && to in ['delivered', 'cancelled'])));
+      }
+
+      // أصناف غير متوفرة لم يرد عليها العميل: يقف الطلب مكانه أو يُلغى (ORD-013).
+      // والطلب الذي مع المندوب يُسلَّم
+      function _waitingCustomer(to) {
+        return resource.data.get('unavailableItemIds', []).size() > 0 &&
+          to != 'cancelled' && resource.data.status != 'outForDelivery';
+      }
+
+      // الطلب الإلكتروني (مدى، Apple Pay) لا يخرج للتوصيل ولا يُسلَّم قبل تأكيد ميسر (D-012).
+      // التحضير مسموح، فالعميل دفع غالباً والتأكيد يصل خلال ثوانٍ.
+      function _onlineHandoffOk() {
+        return !(resource.data.paymentMethod in ['mada', 'applePay']) ||
+          resource.data.paymentStatus == 'paid' ||
+          !(request.resource.data.status in ['outForDelivery', 'delivered']);
       }
 
       // حالة الدفع لا يكتبها المطبخ ولا المندوب. يكتبها الخادم، أو صاحب صلاحية
@@ -217,7 +235,9 @@ service cloud.firestore {
       // "مدفوعاً" من المتصفح دون دفع حقيقي (SEC-003)
       function _paymentFieldsOk() {
         let changed = request.resource.data.diff(resource.data).affectedKeys();
-        return !changed.hasAny(['paymentStatus', 'paymentReceiptUrl', 'leanPaymentIntentId']) ||
+        return !changed.hasAny(['paymentStatus', 'paymentReceiptUrl', 'leanPaymentIntentId',
+            'paymentId', 'paidAt', 'paidAmount', 'paymentConfirmedBy', 'paymentIssue', 'paymentOpen', 'paymentCheck', 'checkoutId', 'refundedAt', 'refundedAmount',
+            'manualRefundedAmount', 'manualRefundedAt', 'manualRefundedBy', 'unavailableAnsweredBy']) ||
           (hasPerm('orders') && resource.data.paymentMethod == 'manualBankTransfer' &&
             changed.hasOnly(['paymentStatus', 'updatedAt']) &&
             request.resource.data.paymentStatus in ['pending', 'paid', 'refunded']);
@@ -269,12 +289,21 @@ service cloud.firestore {
     match /legal/{docId}         { allow read: if true; allow write: if hasPerm('settings'); }
     // ملخصات الأيام المنتهية، يحفظها التقرير حتى لا يعيد قراءة كل الطلبات
     match /daily_summaries/{id}  { allow read, write: if hasPerm('reports') || canClearHistory(); }
+    // مطابقة الطلبات بدفعات ميسر: يكتبها الخادم وحده، ويقرؤها المدير بصلاحية الطلبات
+    match /reconciliations/{day} { allow read: if hasPerm('orders'); allow write: if false; }
     // مستند واحد تكتبه عدة شاشات: الإعدادات والمظهر وساعات العمل والتوصيل والكولاج
     // وزر فتح المطعم وإغلاقه في لوحة التحكم
     match /settings/{docId} {
       allow read: if true;
       allow write: if hasPerm('settings') || hasPerm('appearance') || hasPerm('workHours') ||
         hasPerm('delivery') || hasPerm('content') || hasPerm('dashboard');
+    }
+
+    // أرقام التجربة في وضع الصيانة: يضيفها من يدير ساعات العمل، وصاحب الرقم يقرأ مستنده
+    // وحده ليعرف موقعه أنه مسموح له. لا تُحفظ في settings لأن قراءتها للجميع
+    match /maintenance_testers/{uid} {
+      allow get: if (isSignedIn() && request.auth.uid == uid) || hasPerm('workHours');
+      allow list, write: if hasPerm('workHours');
     }
 
     // مجموعة أرقام الطلبات العشوائية غير المتكررة (4 خانات) — يسحب منها الخادم

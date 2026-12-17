@@ -1,7 +1,7 @@
 // node --test cloudflare/lean-payments/staff.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { canDeleteUser, canReclaimStaffAccount, canResetStaffPassword } from "./staff.js";
+import { canAnswerForCustomer, canDeleteUser, canReclaimStaffAccount, canResetStaffPassword } from "./staff.js";
 
 const admin = { role: "admin", phone: "0500000001" };
 const usersAdmin = { role: "admin", phone: "0500000002", permissions: { users: true } };
@@ -10,6 +10,14 @@ const assistant = { role: "admin", phone: "0500000004", systemRole: "assistantAd
 const top = { role: "admin", phone: "0531131125" };
 const driver = { role: "driver", phone: "0500000005" };
 const customer = { role: "customer", phone: "0500000006" };
+
+test("رد العميل بالهاتف يسجله المطبخ أو من يدير الطلبات فقط (ORD-013)", () => {
+  for (const c of [{ role: "kitchen" }, admin, ordersAdmin, { role: "admin", permissions: { kitchen: true } }]) {
+    assert.equal(canAnswerForCustomer(c), true, JSON.stringify(c));
+    assert.equal(canAnswerForCustomer(c, true), false);
+  }
+  for (const c of [usersAdmin, driver, customer, null, undefined]) assert.equal(canAnswerForCustomer(c), false, JSON.stringify(c));
+});
 
 const can = (caller, target, extra = {}) => canResetStaffPassword({ caller, target, ...extra });
 

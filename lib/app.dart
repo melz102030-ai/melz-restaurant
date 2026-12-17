@@ -20,11 +20,13 @@ import 'features/customer/screens/cart_screen.dart';
 import 'features/customer/screens/item_detail_screen.dart';
 import 'features/customer/screens/order_tracking_screen.dart' deferred as tracking;
 import 'features/customer/screens/order_history_screen.dart';
+import 'features/customer/screens/payment_return_screen.dart';
 import 'features/customer/screens/profile_screen.dart';
 import 'features/customer/screens/support_screen.dart' deferred as support;
 import 'features/customer/screens/support_ticket_screen.dart' deferred as support_ticket;
 import 'features/admin/admin_screens.dart' deferred as admin;
 import 'features/driver/screens/driver_screen.dart' deferred as driver;
+import 'shared/utils/hosts.dart';
 import 'shared/utils/kitchen_redirect.dart';
 import 'features/game/heart_dodge_game_screen.dart' deferred as game;
 import 'features/legal/screens/legal_screen.dart';
@@ -45,6 +47,7 @@ class _AuthRefreshNotifier extends ChangeNotifier {
 final _routerProvider = Provider<GoRouter>((ref) {
   final refreshNotifier = _AuthRefreshNotifier(ref);
   ref.onDispose(refreshNotifier.dispose);
+  var firstLocation = true;
 
   return GoRouter(
     navigatorKey: _rootKey,
@@ -53,6 +56,8 @@ final _routerProvider = Provider<GoRouter>((ref) {
     redirect: (context, state) {
       final user = ref.read(authProvider);
       final loc = state.matchedLocation;
+      final isFirst = firstLocation;
+      firstLocation = false;
       final isStaffAuthRoute = loc == '/staff-login';
       final isAdminRoute = loc.startsWith('/admin');
       final isDriverRoute = loc.startsWith('/driver');
@@ -68,7 +73,27 @@ final _routerProvider = Provider<GoRouter>((ref) {
           loc.startsWith('/support') ||
           loc.startsWith('/game') ||
           loc.startsWith('/legal') ||
+          loc.startsWith('/payment-return') ||
           loc == '/order-type';
+
+      // عناوين مستقلة (hosts.dart): مسارات الموظفين على عنوانهم، وعنوانهم لا يعرض
+      // صفحات العميل إلا لموظف مسجّل (رابط تتبع مثلاً)
+      if (hostsSeparated) {
+        final staffArea = isStaffAuthRoute || isAdminRoute || isDriverRoute;
+        if (!isStaffHost && staffArea) {
+          goToStaffHost(state.uri.toString());
+          return null;
+        }
+        if (isStaffHost && !staffArea && (user == null || user.role == UserRole.customer)) {
+          return '/staff-login';
+        }
+      }
+
+      // فتح المنيو أو تحديثه يبدأ باختيار الاستلام أو التوصيل. السلة والتتبع والدفع تفتح
+      // كما هي، واختيار العميل محفوظ لها (order_type_provider.dart)
+      if (isFirst && loc == '/home' && (user == null || user.role == UserRole.customer)) {
+        return '/order-type';
+      }
 
       if (user == null) {
         if (isStaffAuthRoute || isSharedCustomerRoute) return null;
@@ -156,6 +181,17 @@ final _routerProvider = Provider<GoRouter>((ref) {
         path: '/orders',
         builder: (_, __) => const CustomerDesignScope(child: OrderHistoryScreen()),
       ),
+      // العودة من صفحة دفع ميسر (web/pay.html)
+      GoRoute(
+        path: '/payment-return/:checkoutId',
+        builder: (_, state) => CustomerDesignScope(
+          child: PaymentReturnScreen(
+            checkoutId: state.pathParameters['checkoutId']!,
+            status: state.uri.queryParameters['status'],
+            paymentId: state.uri.queryParameters['id'],
+          ),
+        ),
+      ),
       GoRoute(
         path: '/profile',
         builder: (_, __) => const CustomerDesignScope(child: ProfileScreen()),
@@ -208,11 +244,23 @@ final _routerProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: '/admin/orders',
-            builder: (_, __) => _adminPage(() => admin.AdminOrdersScreen()),
+            builder: (_, state) =>
+                _adminPage(() => admin.AdminOrdersScreen(
+                    // من الرئيسية، أو من زر تنبيه تيليجرام
+                    openRefunds: state.extra == 'refunds' ||
+                        state.uri.queryParameters['tab'] == 'refunds')),
           ),
           GoRoute(
             path: '/admin/reports',
             builder: (_, __) => _adminPage(() => admin.AdminReportsScreen()),
+          ),
+          GoRoute(
+            path: '/admin/reconciliation',
+            builder: (_, __) => _adminPage(() => admin.AdminReconciliationScreen()),
+          ),
+          GoRoute(
+            path: '/admin/telegram',
+            builder: (_, __) => _adminPage(() => admin.AdminTelegramScreen()),
           ),
           GoRoute(
             path: '/admin/users',
@@ -309,6 +357,8 @@ const Map<String, String> _adminRoutePermissions = {
   '/admin/drivers': Perm.users,
   '/admin/delivery-zones': Perm.delivery,
   '/admin/reports': Perm.reports,
+  '/admin/reconciliation': Perm.orders,
+  '/admin/telegram': Perm.settings,
   '/admin/support': Perm.support,
   '/admin/settings': Perm.settings,
   '/admin/clear-history': Perm.clearHistory,
@@ -391,6 +441,8 @@ String _getInitialRoute(UserModel? user) {
   if (user?.role == UserRole.kitchen) {
     redirectToKitchenLite();
   }
+  // عنوان الموظفين يبدأ من دخولهم
+  if (isStaffHost && (user == null || user.role == UserRole.customer)) return '/staff-login';
   // العملاء وغير المسجّلين يبدؤون من شاشة اختيار نوع الطلب
   // بقية الأدوار يُوجَّهون بعدها من redirect إلى صفحتهم الخاصة
   if (user == null || user.role == UserRole.customer) return '/order-type';

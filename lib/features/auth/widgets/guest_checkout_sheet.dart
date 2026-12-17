@@ -19,23 +19,8 @@ Future<UserModel?> showCustomerLoginSheet(BuildContext context) async {
   return result is UserModel ? result : null;
 }
 
-/// تعديل رقم التواصل للعميل المسجّل، بلا رمز تحقق.
-Future<String?> showGuestCheckoutSheet(
-  BuildContext context, {
-  required String initialPhone,
-}) async {
-  final result = await showModalBottomSheet<Object?>(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
-    builder: (_) => _GuestCheckoutSheetContent(initialPhone: initialPhone),
-  );
-  return result is String ? result : null;
-}
-
 class _GuestCheckoutSheetContent extends StatefulWidget {
-  final String? initialPhone;
-  const _GuestCheckoutSheetContent({this.initialPhone});
+  const _GuestCheckoutSheetContent();
 
   @override
   State<_GuestCheckoutSheetContent> createState() => _GuestCheckoutSheetContentState();
@@ -43,11 +28,9 @@ class _GuestCheckoutSheetContent extends StatefulWidget {
 
 class _GuestCheckoutSheetContentState extends State<_GuestCheckoutSheetContent> {
   final _formKey = GlobalKey<FormState>();
-  late final _phoneCtrl = TextEditingController(text: widget.initialPhone);
+  final _phoneCtrl = TextEditingController();
   bool _isSendingOtp = false;
   String? _otpError;
-
-  bool get _isEditing => widget.initialPhone != null;
 
   @override
   void dispose() {
@@ -58,12 +41,6 @@ class _GuestCheckoutSheetContentState extends State<_GuestCheckoutSheetContent> 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
     final phone = _phoneCtrl.text.trim();
-
-    // في وضع التعديل لا نُعيد التحقق من الرقم
-    if (_isEditing) {
-      Navigator.pop(context, phone);
-      return;
-    }
 
     setState(() { _isSendingOtp = true; _otpError = null; });
     int retryAfter;
@@ -148,13 +125,13 @@ class _GuestCheckoutSheetContentState extends State<_GuestCheckoutSheetContent> 
               ],
               const SizedBox(height: 22),
               AppButton(
-                label: _isEditing ? 'حفظ' : 'متابعة',
-                icon: _isEditing ? Icons.check : Icons.arrow_forward,
+                label: 'متابعة',
+                icon: Icons.arrow_forward,
                 width: double.infinity,
                 onPressed: _submit,
                 isLoading: _isSendingOtp,
               ),
-              if (!_isEditing) ...[
+              ...[
                 const SizedBox(height: 14),
                 Center(
                   child: Wrap(

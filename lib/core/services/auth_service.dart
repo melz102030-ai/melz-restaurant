@@ -5,6 +5,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../constants/app_config.dart';
+import '../../shared/utils/hosts.dart';
 import '../models/user_model.dart';
 
 class AuthService {
@@ -60,7 +61,9 @@ class AuthService {
 
     // بلا جلسة Firebase حقيقية لا نستعيد المستخدم من الكاش: كانت الواجهة تظهر
     // كمدير مسجّل بينما ترفض قاعدة البيانات كل حفظ (جلسة انتهت أو أُبطلت)
-    if (firebaseUser == null) {
+    // وجلسة الضيف القديمة (قبل الدخول برمز التحقق) لا تُعامل كدخول: يُطلب رقمه
+    // ورمزه عند الطلب، وتبقى جلسة Firebase حتى تنتقل طلباته القديمة لحسابه
+    if (firebaseUser == null || firebaseUser.isAnonymous) {
       await clearSessionCache();
       return null;
     }
@@ -69,6 +72,7 @@ class AuthService {
       final doc = await _db.collection(_colUsers).doc(firebaseUser.uid).get();
       if (doc.exists) {
         final user = UserModel.fromMap(doc.data()!, doc.id);
+        if (await _staffSessionOnCustomerHost(user.role)) return null;
         await saveSession(user); // حدّث الكاش المحلي بأحدث بيانات
         return user;
       }
@@ -77,6 +81,11 @@ class AuthService {
     // تعذّر الاتصال: الكاش المحلي فقط، وبشرط أنه لنفس الجلسة الحالية
     final id = firebaseUser.uid;
     if (prefs.getString('user_id') != id) return null;
+    final cachedRole = prefs.getString('user_role') ?? 'customer';
+    if (cachedRole != UserRole.customer.name &&
+        await _staffSessionOnCustomerHost(UserRole.admin)) {
+      return null;
+    }
     return UserModel(
       id: id,
       phone: prefs.getString('user_phone') ?? '',
@@ -87,6 +96,15 @@ class AuthService {
       ),
       createdAt: DateTime.now(),
     );
+  }
+
+  // بعد فصل العناوين (hosts.dart) لا تبقى جلسة موظف على عنوان العميل، حتى لا تظهر
+  // صفحاته بهوية موظف. تُغلق هنا فقط، وجلسته على عنوان الموظفين كما هي
+  static Future<bool> _staffSessionOnCustomerHost(UserRole role) async {
+    if (!hostsSeparated || !isCustomerHost || role == UserRole.customer) return false;
+    await _auth.signOut();
+    await clearSessionCache();
+    return true;
   }
 
   static Future<void> clearSessionCache() async {
@@ -148,17 +166,6 @@ class AuthService {
     );
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('user_name', name);
-  }
-
-  // العميل يعدّل اسمه ورقمه من السلة، والخادم يقرأهما من هنا عند إنشاء الطلب
-  static Future<void> updateContactInfo(String userId, String name, String phone) async {
-    await _db.collection(_colUsers).doc(userId).set(
-      {'name': name, 'phone': phone},
-      SetOptions(merge: true),
-    );
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('user_name', name);
-    await prefs.setString('user_phone', phone);
   }
 
   // يحفظ موقع التوصيل الافتراضي للعميل — يُستخدم تلقائياً في المرات القادمة حتى يغيّره

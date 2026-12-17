@@ -276,6 +276,16 @@ class OrderModel {
   // receipt.pdf، والملف خاص (الطلبات القديمة قد تحوي رابطاً كاملاً) —
   // يراجعه الأدمن يدوياً قبل تأكيد الدفع، لا تحقّق تلقائي
   final String? paymentReceiptUrl;
+  // الدفع الإلكتروني (ميسر): رقم الدفعة، وسبب عدم المطابقة إن وُجد. يكتبهما الخادم وحده
+  final String? paymentId;
+  final String? paymentIssue;
+  // نتيجة الفحص الدوري لطلب بانتظار تأكيد الدفع (D-023): سبب بقائه معلّقاً
+  final String? paymentCheck;
+  final double? paidAmount;
+  // ما استرجعه المدير من لوحة ميسر حتى الآن (يكتبه الخادم من إشعار ميسر)
+  final double? refundedAmount;
+  // ما أرجعه المطعم بنفسه خارج ميسر وأكده المدير (يكتبه الخادم)
+  final double? manualRefundedAmount;
   // معرّفات أصناف القائمة (menuItemId) التي أبلغ المطبخ بعدم توفرها —
   // تُكتَب من المطبخ، يقرأها تطبيق العميل ليعرض تنبيهاً ويحذف الأصناف
   // المعنية من الطلب ثم يُصفّرها بعد أن يوافق العميل
@@ -317,6 +327,12 @@ class OrderModel {
     this.paymentMethod = PaymentMethod.cash,
     this.paymentStatus = PaymentStatus.pending,
     this.paymentReceiptUrl,
+    this.paymentId,
+    this.paymentIssue,
+    this.paymentCheck,
+    this.paidAmount,
+    this.refundedAmount,
+    this.manualRefundedAmount,
     this.unavailableItemIds = const [],
   });
 
@@ -330,6 +346,42 @@ class OrderModel {
   bool get isAwaitingDriverAcceptance => driverId != null && driverAcceptedAt == null;
 
   bool get hasLiveDriverLocation => driverLat != null && driverLng != null;
+
+  // المستحق للعميل من دفعته الإلكترونية: كلها إن أُلغي الطلب، وإلا الفرق بعد نقص
+  // أصناف، مطروحاً منه ما استُرجع. للعرض فقط، والخادم يحسب المبلغ من ميسر عند
+  // الاسترجاع (زر الإدارة)
+  double get refundDue {
+    final online = paymentMethod == PaymentMethod.mada || paymentMethod == PaymentMethod.applePay;
+    if (!online || paymentStatus != PaymentStatus.paid) return 0;
+    final paid = paidAmount ?? total;
+    final kept = status == OrderStatus.cancelled ? 0 : total;
+    final due = paid - kept - returnedTotal;
+    return due > 0.009 ? due : 0;
+  }
+
+  // هل يبقى شيء بعد ما أبلغ المطبخ بنفاده؟ سطر الوجبة المجمّعة (combo_) لا يُعد وحده بلا
+  // أصنافها (↳)، كما يحسبه الخادم
+  bool get hasItemsLeft => items.any((i) =>
+      !i.menuItemId.startsWith('combo_') && !unavailableItemIds.contains(i.menuItemId));
+
+  // دفعة إلكترونية رجعت كاملة وطلبها ما زال مفتوحاً (استرداد من لوحة ميسر قبل الإلغاء)
+  bool get isRefundedOpen =>
+      (paymentMethod == PaymentMethod.mada || paymentMethod == PaymentMethod.applePay) &&
+      paymentStatus == PaymentStatus.refunded &&
+      status != OrderStatus.delivered &&
+      status != OrderStatus.cancelled;
+
+  double get returnedTotal => (refundedAmount ?? 0) + (manualRefundedAmount ?? 0);
+
+  // ميسر تسترد مرة واحدة للدفعة: ما بقي بعدها يرجعه المطعم بنفسه ثم يؤكده المدير
+  bool get refundByHand => refundDue > 0 && (refundedAmount ?? 0) > 0;
+
+  // أرفق العميل إيصال التحويل والإدارة لم تؤكد وصوله بعد
+  bool get awaitsTransferReview =>
+      paymentMethod == PaymentMethod.manualBankTransfer &&
+      paymentStatus == PaymentStatus.pending &&
+      paymentReceiptUrl != null &&
+      status != OrderStatus.cancelled;
 
   // الوقت المتبقي حتى الجاهزية (سالب = تأخير)
   Duration? get remainingTime {
@@ -403,6 +455,12 @@ class OrderModel {
         orElse: () => PaymentStatus.pending,
       ),
       paymentReceiptUrl: map['paymentReceiptUrl'],
+      paymentId: map['paymentId'] as String?,
+      paymentIssue: map['paymentIssue'] as String?,
+      paymentCheck: map['paymentCheck'] as String?,
+      paidAmount: (map['paidAmount'] as num?)?.toDouble(),
+      refundedAmount: (map['refundedAmount'] as num?)?.toDouble(),
+      manualRefundedAmount: (map['manualRefundedAmount'] as num?)?.toDouble(),
       unavailableItemIds: List<String>.from(map['unavailableItemIds'] ?? []),
     );
   }
@@ -505,6 +563,15 @@ class OrderModel {
       paymentMethod: paymentMethod,
       paymentStatus: paymentStatus ?? this.paymentStatus,
       paymentReceiptUrl: paymentReceiptUrl ?? this.paymentReceiptUrl,
+      paymentId: this.paymentId,
+      paymentIssue: this.paymentIssue,
+      paymentCheck: this.paymentCheck,
+      paidAmount: this.paidAmount,
+      refundedAmount: this.refundedAmount,
+      manualRefundedAmount: this.manualRefundedAmount,
     );
   }
 }
+
+// الدفع الإلكتروني بانتظار التأكيد منذ مدة التنبيه (D-023): يظهر للإدارة
+const Duration kPaymentAlertAfter = Duration(minutes: 5);

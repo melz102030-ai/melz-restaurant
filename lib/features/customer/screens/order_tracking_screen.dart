@@ -77,10 +77,44 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
       widget.order.status == OrderStatus.delivered ||
       widget.order.status == OrderStatus.cancelled;
 
+  // الدفع الإلكتروني المعلّق: الشاشة تسأل الخادم كل 10 ثوانٍ، والخادم يسأل بوابة الدفع.
+  // حين تتأكد الدفعة يتحدّث الطلب في القاعدة فتظهر مراحل التتبع وحدها
+  Timer? _payPoll;
+  bool _payChecking = false;
+
+  bool get _awaitingPayment {
+    final o = widget.order;
+    final online = o.paymentMethod == PaymentMethod.mada || o.paymentMethod == PaymentMethod.applePay;
+    return online && o.paymentStatus == PaymentStatus.pending && o.status != OrderStatus.cancelled;
+  }
+
+  void _syncPaymentPoll() {
+    if (_awaitingPayment && widget.order.paymentCheck != 'not-paid') {
+      _payPoll ??= Timer.periodic(const Duration(seconds: 10), (_) => _checkPayment());
+    } else {
+      _payPoll?.cancel();
+      _payPoll = null;
+    }
+  }
+
+  Future<void> _checkPayment() async {
+    if (_payChecking || !mounted) return;
+    _payChecking = true;
+    try {
+      await OrderService.returnFromCheckout(widget.order.id, null, null);
+    } catch (_) {
+      // المحاولة التالية بعد 10 ثوانٍ، والفحص الدوري في الخادم يكمل وحده
+    } finally {
+      _payChecking = false;
+    }
+    if (mounted) setState(() {});
+  }
+
   @override
   void initState() {
     super.initState();
-    if (widget.order.unavailableItemIds.isNotEmpty) {
+    _syncPaymentPoll();
+    if (_needsChoice(widget.order)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _showUnavailableDialog(widget.order);
       });
@@ -95,16 +129,22 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
   @override
   void didUpdateWidget(_OrderTrackingContent old) {
     super.didUpdateWidget(old);
+    _syncPaymentPoll();
 
     if (old.order.status != OrderStatus.ready &&
         widget.order.status == OrderStatus.ready) {
       _notifyOrderReady();
     }
 
-    if (widget.order.unavailableItemIds.isNotEmpty &&
-        old.order.unavailableItemIds.isEmpty) {
+    if (_needsChoice(widget.order) && !_needsChoice(old.order)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _showUnavailableDialog(widget.order);
+      });
+    }
+    // سجّل المطعم رده بالهاتف والنافذة مفتوحة
+    if (_needsChoice(old.order) && !_needsChoice(widget.order)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _dialogOpen) Navigator.of(context, rootNavigator: true).pop();
       });
     }
 
@@ -123,6 +163,11 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
     }
   }
 
+  static bool _needsChoice(OrderModel o) =>
+      o.unavailableItemIds.isNotEmpty &&
+      o.status != OrderStatus.delivered &&
+      o.status != OrderStatus.cancelled;
+
   // عند الفشل يبقى قرار العميل معلّقاً: نوضّح السبب ونعيد عرض النافذة
   Future<void> _resolveUnavailable(OrderModel order, Future<void> Function() action,
       {VoidCallback? onDone}) async {
@@ -135,7 +180,8 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
         content: Text(e is OrderRejectedException ? e.message : 'تعذّر تحديث طلبك، حاول مجدداً'),
         backgroundColor: AppColors.error,
       ));
-      _showUnavailableDialog(order);
+      // من آخر نسخة للطلب: قد يكون المطعم سجّل رده أو غيّر الأصناف
+      if (_needsChoice(widget.order)) _showUnavailableDialog(widget.order);
     }
   }
 
@@ -145,11 +191,11 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
     final removedIds = order.unavailableItemIds.toSet();
     final removedNames = order.items
         .where((i) => removedIds.contains(i.menuItemId))
-        .map((i) => i.name)
-        .toList();
-    final remaining = order.items
-        .where((i) => !removedIds.contains(i.menuItemId))
-        .length;
+        .map((i) => i.name.replaceFirst('↳ ', ''))
+        .toSet();
+    // المدفوع إلكترونياً له نفس الخيارات، والمدير الذي حدّد الناقص يسترجع ما يلزم من ميسر
+    final paidOnline = order.paymentMethod == PaymentMethod.mada ||
+        order.paymentMethod == PaymentMethod.applePay;
 
     showDialog(
       context: context,
@@ -178,11 +224,17 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
                 )),
             const SizedBox(height: 12),
             Text('كيف تحب نكمل؟', style: TextStyle(color: Colors.grey[700])),
+            if (paidOnline)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text('أي مبلغ زائد نعيده لبطاقتك',
+                    style: TextStyle(color: Colors.grey[700], fontWeight: FontWeight.w600)),
+              ),
           ],
         ),
         actionsOverflowDirection: VerticalDirection.down,
         actions: [
-          if (remaining > 0)
+          if (order.hasItemsLeft)
             ElevatedButton(
               onPressed: () {
                 Navigator.pop(ctx);
@@ -225,15 +277,19 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
         content: Text('تعذّر تحديث طلبك، حاول مجدداً'),
         backgroundColor: AppColors.error,
       ));
-      _showUnavailableDialog(order);
+      if (_needsChoice(widget.order)) _showUnavailableDialog(widget.order);
       return;
     }
     await addOrderToCart(ref, order, skipIds: order.unavailableItemIds.toSet());
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-      content: Text('أبقينا باقي طلبك في السلة، اختر البديل ثم أرسل الطلب'),
+    final paidOnline = order.paymentMethod == PaymentMethod.mada ||
+        order.paymentMethod == PaymentMethod.applePay;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(paidOnline
+          ? 'أبقينا باقي طلبك في السلة، اختر البديل ثم ادفع. ونعيد مبلغ طلبك السابق لبطاقتك'
+          : 'أبقينا باقي طلبك في السلة، اختر البديل ثم أرسل الطلب'),
       backgroundColor: AppColors.success,
-      duration: Duration(seconds: 5),
+      duration: const Duration(seconds: 5),
     ));
     context.go('/home');
   }
@@ -250,6 +306,7 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
   @override
   void dispose() {
     _ticker?.cancel();
+    _payPoll?.cancel();
     super.dispose();
   }
 
@@ -259,8 +316,14 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
   Widget build(BuildContext context) {
     final isCancelled = widget.order.status == OrderStatus.cancelled;
     final isDelivered = order.status == OrderStatus.delivered;
-    final statusColor = order.status.color;
+    // استُرد المبلغ كاملاً والطلب لم يُلغَ بعد: لا يُحضَّر، فلا تظهر له مراحل ولا وقت
+    final isRefunded = order.isRefundedOpen;
+    final statusColor = isRefunded ? AppColors.textSecondary : order.status.color;
     final settings = ref.watch(settingsProvider);
+
+    if (_awaitingPayment) {
+      return _PaymentPendingView(order: order, phone: settings.restaurantPhone);
+    }
 
     final steps = [
       OrderStatus.pending,
@@ -310,7 +373,7 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
             const SizedBox(height: 16),
           ],
 
-          if (!isDelivered && !isCancelled) ...[
+          if (!isDelivered && !isCancelled && !isRefunded) ...[
             _PlayWhileWaitingCard(orderId: order.id),
             const SizedBox(height: 16),
           ],
@@ -344,14 +407,14 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
                     shape: BoxShape.circle,
                   ),
                   child: Icon(
-                    _getStatusIcon(order.status, order.orderType),
+                    isRefunded ? Icons.undo_rounded : _getStatusIcon(order.status, order.orderType),
                     color: statusColor,
                     size: 48,
                   ),
                 ).animate().scale(duration: 500.ms, curve: Curves.elasticOut),
                 const SizedBox(height: 12),
                 Text(
-                  order.status.label,
+                  isRefunded ? 'استُرد المبلغ' : order.status.label,
                   style: TextStyle(
                     color: statusColor,
                     fontSize: 22,
@@ -359,7 +422,7 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
                   ),
                 ).animate().fadeIn(),
                 // العدّاد قبل الجاهزية فقط؛ بعدها يختفي
-                if (const [OrderStatus.pending, OrderStatus.confirmed, OrderStatus.preparing].contains(order.status) &&
+                if (!isRefunded && const [OrderStatus.pending, OrderStatus.confirmed, OrderStatus.preparing].contains(order.status) &&
                     order.estimatedMinutes != null && order.remainingTime != null) ...[
                   const SizedBox(height: 12),
                   Builder(builder: (_) {
@@ -425,7 +488,7 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
                       ],
                     );
                   }),
-                ] else if (order.estimatedTime != null) ...[
+                ] else if (!isRefunded && order.estimatedTime != null) ...[
                   const SizedBox(height: 4),
                   Text(
                     'الوقت المتوقع: ${order.estimatedTime}',
@@ -463,7 +526,7 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
           const SizedBox(height: 24),
 
           // Progress stepper (only if not cancelled)
-          if (!isCancelled)
+          if (!isCancelled && !isRefunded)
             GlassMorphCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -694,6 +757,41 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
                     ),
                   ],
                 ),
+                // الدفع الإلكتروني: حالته كما أكدها الخادم من إشعار ميسر
+                if (order.paymentMethod == PaymentMethod.mada ||
+                    order.paymentMethod == PaymentMethod.applePay) ...[
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(order.paymentMethod.label, style: TextStyle(color: AppColors.textSecondary)),
+                      Text(
+                        order.paymentStatus == PaymentStatus.paid
+                            ? order.refundDue > 0
+                                ? 'سنعيد ${order.refundDue.toStringAsFixed(2)} ${AppStrings.sar} ${order.refundByHand ? 'لك' : 'لبطاقتك'}'
+                                : order.returnedTotal > 0
+                                    ? 'مدفوع · أُعيد ${order.returnedTotal.toStringAsFixed(2)} ${AppStrings.sar}'
+                                    : 'مدفوع'
+                            : order.paymentStatus == PaymentStatus.refunded
+                                ? order.paymentStatus.label
+                                : 'بانتظار تأكيد الدفع',
+                        style: TextStyle(
+                          color: order.paymentStatus == PaymentStatus.paid
+                              ? AppColors.success
+                              : AppColors.warning,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                  // وصول المبلغ المُعاد لحساب العميل يتبع بنكه، فلا نَعِد بمدة
+                  if ((order.refundedAmount ?? 0) > 0)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text('يظهر المبلغ المُعاد في حسابك حسب مدة البنك',
+                          style: TextStyle(color: AppColors.textSecondary, fontSize: 12)),
+                    ),
+                ],
               ],
             ),
           ),
@@ -807,6 +905,80 @@ class _PlayWhileWaitingCard extends StatelessWidget {
               ),
             ),
             Icon(Icons.chevron_left, color: Colors.white, size: 22),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// بدل مراحل التتبع ما دامت الدفعة لم تتأكد: لا يرى العميل "قيد التحضير" لطلب
+// قد لا يُدفع. بعد 5 دقائق (kPaymentAlertAfter، نفس موعد تنبيه الإدارة) يُطمأن
+// بأن طلبه محفوظ مع زر الاتصال، ولو ردّت البوابة بالرفض يرى ذلك صراحة
+class _PaymentPendingView extends StatelessWidget {
+  final OrderModel order;
+  final String phone;
+  const _PaymentPendingView({required this.order, required this.phone});
+
+  @override
+  Widget build(BuildContext context) {
+    final notPaid = order.paymentCheck == 'not-paid';
+    final late = DateTime.now().difference(order.createdAt) >= kPaymentAlertAfter;
+
+    final Widget visual;
+    final String title;
+    if (notPaid) {
+      visual = Icon(Icons.error_outline, color: AppColors.error, size: 56);
+      title = 'لم تكتمل الدفعة';
+    } else if (late) {
+      visual = Icon(Icons.inventory_2_outlined, color: AppColors.purple, size: 56);
+      title = 'طلبك محفوظ، وسنتواصل معك';
+    } else {
+      visual = SizedBox(
+        width: 48,
+        height: 48,
+        child: CircularProgressIndicator(strokeWidth: 3, color: AppColors.purple),
+      );
+      title = 'نتحقق من دفعتك';
+    }
+
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            visual,
+            const SizedBox(height: 20),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: AppColors.textPrimary,
+                fontSize: 20,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'طلب #${order.orderNumberLabel}',
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
+            ),
+            if (notPaid) ...[
+              const SizedBox(height: 28),
+              AppButton(
+                label: 'العودة للقائمة',
+                icon: Icons.restaurant_menu,
+                onPressed: () => context.go('/home'),
+              ),
+            ] else if (late && phone.isNotEmpty) ...[
+              const SizedBox(height: 28),
+              AppButton(
+                label: 'اتصل بالمطعم',
+                icon: Icons.call,
+                onPressed: () => launchUrl(Uri(scheme: 'tel', path: phone)),
+              ),
+            ],
           ],
         ),
       ),

@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <title>الدفع</title>
+  <!--
+    صفحة الدفع بنموذج ميسر (المرحلة 2، النسخة التجريبية). التطبيق ينشئ جلسة الدفع في الخادم ثم
+    يفتح هذه الصفحة، وبياناتها في sessionStorage. لا شيء هنا يثبت الدفع: الطلب يُنشأ من إشعار
+    ميسر الموثَّق في الخادم (docs/payments/PHASE2_DESIGN.md). المكتبة مثبّتة الإصدار ببصمة SRI.
+  -->
+  <link rel="stylesheet"
+    href="https://cdn.jsdelivr.net/npm/moyasar-payment-form@2.3.1/dist/moyasar.css"
+    integrity="sha384-8xmocx41kQKlYH5d4hks2PDITkdEzjB9/md8m+PMgZITQzMzwS6IUo9xlf+RGQW7"
+    crossorigin="anonymous">
+  <style>
+    :root { --ink: #1f1a24; --muted: #6f6878; --line: #ece8f0; --accent: #6A0DAD; --bg: #faf8fc; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; background: var(--bg); color: var(--ink);
+      font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
+      padding: max(20px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+        max(20px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    }
+    main { max-width: 420px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+    header { display: flex; align-items: center; justify-content: space-between; }
+    .back { color: var(--muted); text-decoration: none; font-size: 14px; padding: 8px 0; }
+    .brand { font-weight: 700; font-size: 15px; }
+    .amount { text-align: center; padding: 22px 0 6px; }
+    .amount b { display: block; font-size: 34px; letter-spacing: -0.5px; }
+    .amount span { color: var(--muted); font-size: 13px; }
+    .card { background: #fff; border-radius: 18px; padding: 18px; box-shadow: 0 6px 24px rgba(60, 20, 90, 0.06); }
+    .note { color: var(--muted); font-size: 13px; text-align: center; line-height: 1.7; }
+    .error { color: #b3261e; }
+    .spinner {
+      width: 28px; height: 28px; margin: 40px auto; border-radius: 50%;
+      border: 3px solid var(--line); border-top-color: var(--accent); animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <span class="brand" id="brand"></span>
+      <a class="back" href="/#/cart">رجوع</a>
+    </header>
+    <div class="amount" id="amount" hidden><b></b><span>ر.س</span></div>
+    <div class="card" id="card" hidden><div class="mysr-form"></div></div>
+    <p class="note" id="note"></p>
+  </main>
+
+  <!-- الملف الأصلي من الحزمة، لا النسخة المصغّرة التي يولّدها jsDelivr (بصمتها قد تتغير) -->
+  <script src="https://cdn.jsdelivr.net/npm/moyasar-payment-form@2.3.1/dist/moyasar.umd.js"
+    integrity="sha384-Yw0SJJLPRrlQhtpLguEnZJDCfn0+hFBJ1cj1ZYGC8iUx4bZUd+qCJazzvE6lI2kw"
+    crossorigin="anonymous"></script>
+  <script>
+    (function () {
+      var ID = /^[\w-]{10,64}$/;
+      var note = document.getElementById("note");
+      var params = new URLSearchParams(location.search);
+
+      // العودة من ميسر: ?checkout=<الجلسة>&id=<الدفعة>&status=...&message=...
+      // الحالة هنا لا يوثق بها؛ التطبيق يسأل الخادم، والخادم يسأل ميسر عن رقم الدفعة (D-023)
+      var back = params.get("checkout");
+      if (back) {
+        if (!ID.test(back)) { note.textContent = "رابط غير صالح"; note.className = "note error"; return; }
+        // انتهت هذه الرحلة: الرجوع للصفحة لا يعرض النموذج مرة أخرى (PAY-008)
+        try { sessionStorage.removeItem("melz_checkout"); } catch (e) {}
+        var status = (params.get("status") || "").replace(/[^a-z_]/g, "");
+        var payId = params.get("id") || "";
+        if (!ID.test(payId)) payId = "";
+        note.innerHTML = '<div class="spinner"></div>';
+        location.replace("/#/payment-return/" + back + "?status=" + encodeURIComponent(status) +
+          (payId ? "&id=" + encodeURIComponent(payId) : ""));
+        return;
+      }
+
+      var p = null;
+      try { p = JSON.parse(sessionStorage.getItem("melz_checkout") || "null"); } catch (e) {}
+      var valid = p && ID.test(p.checkoutId) && Number.isInteger(p.amount) && p.amount > 0 &&
+        (p.method === "mada" || p.method === "applePay") &&
+        typeof p.key === "string" && p.key.indexOf("pk_test_") === 0 &&
+        typeof p.project === "string" && window.Moyasar && typeof window.Moyasar.init === "function";
+      if (!valid) {
+        note.textContent = "تعذّر فتح صفحة الدفع. ارجع للسلة وحاول مجدداً";
+        note.className = "note error";
+        return;
+      }
+
+      // الصفحة المحفوظة في المتصفح (زر الرجوع) تُحمَّل من جديد، فتمر بالفحص أدناه
+      addEventListener("pageshow", function (e) { if (e.persisted) location.reload(); });
+
+      var label = String(p.label || "");
+      document.getElementById("brand").textContent = label;
+      document.title = "الدفع - " + label;
+      var amount = document.getElementById("amount");
+      amount.querySelector("b").textContent = (p.amount / 100).toFixed(2);
+      amount.hidden = false;
+
+      var api = typeof p.api === "string" && /^https?:\/\/[\w.:-]+$/.test(p.api) ? p.api : "";
+
+      // حالة الجلسة من الخادم: لها طلب (PAY-008)، أو استُبدلت بصفحة أحدث، أو مضى وقتها.
+      // إن تعذّر السؤال يكمل العميل كالسابق، والخادم يكشف الدفعة الزائدة وينبه الإدارة
+      function askState() {
+        if (!api || !window.fetch) return Promise.resolve({});
+        var ctrl = window.AbortController ? new AbortController() : null;
+        var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 6000);
+        return fetch(api + "/checkouts/state", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ checkoutId: p.checkoutId }),
+          signal: ctrl ? ctrl.signal : undefined,
+        }).then(function (r) { return r.ok ? r.json() : {}; }).catch(function () { return {}; }).then(function (s) {
+          clearTimeout(timer);
+          return s || {};
+        });
+      }
+
+      // true: لا يُدفع من هذه الصفحة
+      function stopped(s) {
+        if (typeof s.orderId === "string" && ID.test(s.orderId)) {
+          try { sessionStorage.removeItem("melz_checkout"); } catch (e) {}
+          location.replace("/#/track/" + s.orderId);
+          return true;
+        }
+        if (s.stop !== "expired" && s.stop !== "replaced") return false;
+        document.getElementById("card").hidden = true;
+        amount.hidden = true;
+        note.className = "note error";
+        note.textContent = s.stop === "expired"
+          ? "انتهت مدة صفحة الدفع. ارجع للسلة وادفع من جديد"
+          : "فُتحت صفحة دفع أحدث لهذه السلة. أكمل الدفع منها، أو ارجع للسلة";
+        return true;
+      }
+
+      function start() {
+      document.getElementById("card").hidden = false;
+      note.textContent = "بيئة تجريبية: لا يُخصم أي مبلغ";
+
+      Moyasar.init({
+        element: ".mysr-form",
+        language: "ar",
+        fixed_width: false,
+        amount: p.amount,
+        currency: "SAR",
+        // رقم جوال العميل يظهر في قائمة مدفوعات ميسر، فيُعرف عند الاسترجاع
+        description: label + " · " + (/^\+?\d{9,15}$/.test(p.phone || "") ? p.phone : p.checkoutId),
+        publishable_api_key: p.key,
+        callback_url: location.origin + "/pay.html?checkout=" + p.checkoutId,
+        methods: [p.method === "applePay" ? "applepay" : "creditcard"],
+        supported_networks: ["mada"],
+        metadata: { checkout_id: p.checkoutId, project: p.project },
+        // قبل كل دفعة (بطاقة وApple Pay). المكتبة تشترط async function، و false توقف الدفع
+        on_initiating: async function () { return !stopped(await askState()); },
+        apple_pay: {
+          country: "SA",
+          label: label,
+          validate_merchant_url: "https://api.moyasar.com/v1/applepay/initiate",
+        },
+      });
+      }
+
+      note.innerHTML = '<div class="spinner"></div>';
+      askState().then(function (s) { if (!stopped(s)) start(); });
+    })();
+  </script>
+</body>
+</html>

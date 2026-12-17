@@ -28,6 +28,8 @@ var state = {
   orders: [],
   settings: { restaurantName: 'Meals', estimatedPrepTime: 30 },
   isOffline: false,
+  waitingIds: {}, // طلبات بانتظار رد العميل على أصناف غير متوفرة
+  answeredHere: {}, // ما سُجّل رده من هذا الجهاز، فلا يرن له المنبه
   knownPendingIds: null, // null = لم يُحمَّل بعد (لا تنبيه عند أول تحميل)
   alarmPlaying: false,
   deliveredExpanded: false,
@@ -40,8 +42,6 @@ var state = {
   activeFromCache: false,
   recentFromCache: false,
   unsubSettings: null,
-  verifiedListeners: {}, // phone -> إلغاء الاستماع
-  verifiedPhones: {},    // phone -> { verifiedAt, verifiedBy }
 };
 
 // ─── أدوات عامة ──────────────────────────────────────────────────────────────
@@ -153,6 +153,11 @@ function renderOpenStatus() {
   var elStatus = $('#openStatus');
   if (!elStatus) return;
   var s = state.settings;
+  if (s.maintenanceMode === true) {
+    elStatus.textContent = 'وضع الصيانة';
+    elStatus.className = 'open-status closed';
+    return;
+  }
   var open = effectivelyOpen(s);
   elStatus.textContent = (open ? 'مفتوح الآن' : 'مغلق الآن') + ' · ' + scheduleLabel(s);
   elStatus.className = 'open-status ' + (open ? 'open' : 'closed');
@@ -244,7 +249,9 @@ $('#logoutBtn').addEventListener('click', function () {
 });
 
 $('#adminBackBtn').addEventListener('click', function () {
-  window.location.href = '/#/admin';
+  // بعناوين مستقلة: الإدارة على عنوان الموظفين (يدخل المدير هناك مرة واحدة)
+  var H = window.__HOSTS__ || {};
+  window.location.href = (H.site && H.staff ? H.staff : '') + '/#/admin';
 });
 
 // ─── مراقبة حالة الدخول ──────────────────────────────────────────────────────
@@ -313,7 +320,10 @@ function setupListeners() {
   state.unsubOrders = db.collection('orders')
     .where('status', 'in', ['pending', 'confirmed', 'preparing', 'ready', 'outForDelivery'])
     .onSnapshot({ includeMetadataChanges: true }, function (snap) {
-      state.activeOrders = snap.docs.map(function (d) { return orderFromDoc(d); });
+      // الدفع الإلكتروني غير المؤكد لا يصل المطبخ (D-023): يظهر حين يتأكد، فيرن كطلب جديد
+      state.activeOrders = snap.docs
+        .map(function (d) { return orderFromDoc(d); })
+        .filter(function (o) { return !(isOnlinePayment(o) && o.paymentStatus === 'pending'); });
       state.activeFromCache = snap.metadata.fromCache;
       applyOrders(true);
     }, function (err) {
@@ -341,36 +351,6 @@ function subscribeRecentOrders() {
     });
 }
 
-// توثيق أرقام الطلبات المعروضة فقط، بدل قراءة قائمة تكبر مع كل عميل موثق عند كل فتح.
-// فشله لا يوقف عرض الطلبات ولا المنبه.
-function syncVerifiedPhones() {
-  var shown = {};
-  state.orders.forEach(function (o) { if (o.customerPhone) shown[o.customerPhone] = true; });
-
-  Object.keys(state.verifiedListeners).forEach(function (phone) {
-    if (shown[phone]) return;
-    state.verifiedListeners[phone]();
-    delete state.verifiedListeners[phone];
-    delete state.verifiedPhones[phone];
-  });
-
-  Object.keys(shown).forEach(function (phone) {
-    if (state.verifiedListeners[phone]) return;
-    try {
-      state.verifiedListeners[phone] = db.collection('verified_phones').doc(phone).onSnapshot(function (snap) {
-        var wasVerified = !!state.verifiedPhones[phone];
-        if (snap.exists) state.verifiedPhones[phone] = snap.data();
-        else delete state.verifiedPhones[phone];
-        if (wasVerified !== snap.exists) render();
-      }, function (err) {
-        console.warn('verified phone listener error', err);
-      });
-    } catch (e) {
-      console.warn('verified phone listener failed', e);
-    }
-  });
-}
-
 function applyOrders(activeChanged) {
   state.isOffline = state.activeFromCache || state.recentFromCache;
   var cutoff = Date.now() - DELIVERED_WINDOW_MS;
@@ -382,14 +362,12 @@ function applyOrders(activeChanged) {
   var orders = Object.keys(byId).map(function (id) { return byId[id]; });
   orders.sort(function (a, b) { return a.createdAt - b.createdAt; });
   state.orders = orders;
-  syncVerifiedPhones();
 
   // كشف الطلبات الجديدة (pending) وتشغيل المنبه — من الطلبات النشطة فقط
   if (activeChanged) {
     var pendingIds = {};
-    // الطلب المنتظر رد العميل لا يُعد، فإذا اعتمده العميل عاد جديداً ورنّ المنبه
     state.activeOrders.forEach(function (o) {
-      if (o.status === 'pending' && !isWaitingCustomer(o)) pendingIds[o.id] = true;
+      if (o.status === 'pending') pendingIds[o.id] = true;
     });
     var firstLoad = state.knownPendingIds === null;
     var newId = null;
@@ -400,6 +378,7 @@ function applyOrders(activeChanged) {
     // الطلب الجديد يُفتح وحده ويُطوى الباقي (وعند فتح الشاشة: أول طلب جديد)
     if (newId) state.openOrderId = newId;
     state.knownPendingIds = pendingIds;
+    trackCustomerAnswers(byId);
   }
 
   render();
@@ -414,11 +393,8 @@ function teardownListeners() {
   state.activeFromCache = false;
   state.recentFromCache = false;
   if (state.unsubSettings) { state.unsubSettings(); state.unsubSettings = null; }
-  Object.keys(state.verifiedListeners).forEach(function (phone) { state.verifiedListeners[phone](); });
-  state.verifiedListeners = {};
   state.orders = [];
   state.knownPendingIds = null;
-  state.verifiedPhones = {};
 }
 
 function tsToDate(ts) { return ts && ts.toDate ? ts.toDate() : new Date(); }
@@ -430,6 +406,7 @@ function orderFromDoc(doc) {
     orderNumber: m.orderNumber || 0,
     customerName: m.customerName || '',
     customerPhone: m.customerPhone || '',
+    unavailableItemIds: m.unavailableItemIds || [],
     items: m.items || [],
     subtotal: m.subtotal || 0,
     deliveryFee: m.deliveryFee || 0,
@@ -443,6 +420,7 @@ function orderFromDoc(doc) {
     kitchenNotes: m.kitchenNotes || null,
     orderType: m.orderType || 'delivery',
     paymentMethod: m.paymentMethod || 'cash',
+    paymentStatus: m.paymentStatus || 'pending',
     deliveryAddress: m.deliveryAddress || null,
     driverId: m.driverId || null,
     driverName: m.driverName || null,
@@ -541,32 +519,164 @@ var PAYMENT_LABEL = {
   cash: 'نقداً عند الاستلام', card: 'بطاقة بنكية', applePay: 'Apple Pay', mada: 'مدى',
   manualBankTransfer: 'تحويل بنكي',
 };
+// شارة رأس البطاقة لغير الدفع الإلكتروني
+var UNPAID_BADGE = { cash: 'نقداً', manualBankTransfer: 'تحويل بنكي' };
+// الصيغ 05 و5 و9665 للرقم نفسه
+function isSamePhone(name, phone) {
+  var a = String(name).trim();
+  if (!/^\+?[\d\s]+$/.test(a)) return false;
+  var last9 = function (v) { return String(v).replace(/\D/g, '').slice(-9); };
+  return last9(a).length === 9 && last9(a) === last9(phone);
+}
+
+function isOnlinePayment(order) {
+  return order.paymentMethod === 'mada' || order.paymentMethod === 'applePay';
+}
+function isPaidOnline(order) {
+  return isOnlinePayment(order) && order.paymentStatus === 'paid';
+}
+function paidLabel(order) {
+  return order.paymentMethod === 'mada' ? 'مدفوع بمدى' : 'مدفوع بـ Apple Pay';
+}
+// سطر الدفع في الفاتورة ونص المندوب، حتى لا يُطلب مبلغ ممن دفع
+function paymentLine(order) {
+  if (isOnlinePayment(order) && order.paymentStatus === 'refunded') return 'استُرد المبلغ';
+  if (isOnlinePayment(order)) return isPaidOnline(order) ? paidLabel(order) : 'بانتظار تأكيد الدفع';
+  if (order.paymentMethod === 'cash') return 'كاش عند الاستلام';
+  return 'الدفع: ' + (PAYMENT_LABEL[order.paymentMethod] || order.paymentMethod);
+}
 var STATUS_COLOR = {
   pending: 'var(--st-pending)', confirmed: 'var(--st-confirmed)', preparing: 'var(--st-preparing)',
   ready: 'var(--st-ready)', outForDelivery: 'var(--st-delivery)', delivered: 'var(--st-delivered)', cancelled: 'var(--error)',
 };
 
-// ─── العرض الرئيسي ───────────────────────────────────────────────────────────
-// أُبلغ العميل بنفاد أصناف: يختفي من المطبخ كأنه أُلغي حتى يرد العميل. إن اعتمده
-// بدونها يعود طلباً جديداً، وإن اختار غيرها أو ألغاه يُلغى ويصل طلبه الجديد مستقلاً
+// ─── بانتظار رد العميل (ORD-013) ─────────────────────────────────────────────
+// أُبلغ العميل بنفاد أصناف: يقف الطلب في قسمه ورقم العميل ظاهر، حتى يرد من صفحته أو
+// يتصل به الموظف ويسجل رده. لا يُؤكَّد ولا يُسلَّم قبل الرد (والقواعد ترفضه أيضاً)
+var CAN_WAIT = ['pending', 'confirmed', 'preparing', 'ready'];
 function isWaitingCustomer(o) {
-  return (o.unavailableItemIds || []).length > 0 &&
-    o.status !== 'delivered' && o.status !== 'cancelled';
+  return (o.unavailableItemIds || []).length > 0 && CAN_WAIT.indexOf(o.status) >= 0;
 }
+
+// رد العميل من صفحته أو سُجّل من جهاز آخر: يرن المنبه ويُفتح الطلب ليُكمَل
+function trackCustomerAnswers(byId) {
+  var waiting = {};
+  state.activeOrders.forEach(function (o) {
+    if (isWaitingCustomer(o)) waiting[o.id] = o.orderNumber;
+  });
+  Object.keys(state.waitingIds).forEach(function (id) {
+    if (waiting[id] !== undefined) return;
+    // نسخة الجهاز وقت الانقطاع قد تنقصها طلبات، فلا يُحكم منها
+    if (state.isOffline && !byId[id]) { waiting[id] = state.waitingIds[id]; return; }
+    var here = state.answeredHere[id];
+    delete state.answeredHere[id];
+    if (here) return;
+    var label = '#' + pad4(state.waitingIds[id]);
+    if (!byId[id]) { toast('أُلغي الطلب ' + label); return; }
+    state.openOrderId = id;
+    playAlarm();
+    toast('وصل رد العميل، أكملوا الطلب ' + label);
+  });
+  state.waitingIds = waiting;
+}
+
+function namesOf(order, ids) {
+  var seen = {};
+  return order.items.filter(function (i) {
+    if (ids.indexOf(i.menuItemId) < 0 || seen[i.menuItemId]) return false;
+    return (seen[i.menuItemId] = true);
+  }).map(function (i) { return String(i.name).replace(/^↳\s*/, ''); });
+}
+
+// الموظف اتصل بالعميل فوافق. الخادم يحذف الأصناف ويعيد الحساب، ويرفض إن تغيّرت القائمة
+function acceptWithout(order) {
+  return auth.currentUser.getIdToken().then(function (token) {
+    return fetch(WORKER_URL + '/orders/acknowledge-unavailable', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orderId: order.id, itemIds: order.unavailableItemIds }),
+    });
+  }).then(function (res) {
+    return res.json().catch(function () { return {}; }).then(function (data) {
+      if (!res.ok) throw new Error(data.message || 'تعذّر تسجيل الرد، حاول مجدداً');
+      return data;
+    });
+  }, function () { throw new Error('تعذّر الاتصال، تحقق من الإنترنت وحاول مجدداً'); });
+}
+
+function waitingActions(order, doUpdate) {
+  var ids = order.unavailableItemIds;
+  var itemsLeft = order.items.some(function (i) {
+    return String(i.menuItemId).indexOf('combo_') !== 0 && ids.indexOf(i.menuItemId) < 0;
+  });
+  var mainBtns = el('div', { class: 'action-group' }, [
+    itemsLeft ? actionBtn('وافق بدون الصنف', 'primary', function (btnEl) {
+      openConfirmModal('رد العميل', 'وافق العميل على الطلب بدون:\n' + namesOf(order, ids).join('\n'), 'نعم، وافق', function () {
+        btnEl.classList.add('loading');
+        state.answeredHere[order.id] = true;
+        acceptWithout(order).then(function (data) {
+          if (data.alreadyDone) { toast('سبق تسجيل رد العميل'); return; }
+          // المطبوعة السابقة فيها الصنف المحذوف
+          toast(order.status === 'pending' ? 'سُجّل الرد، أكّدوا الطلب' : 'سُجّل الرد، اطبعوا الفاتورة الجديدة');
+        }).catch(function (e) {
+          delete state.answeredHere[order.id];
+          toast(e.message);
+        }).finally(function () { btnEl.classList.remove('loading'); });
+      });
+    }) : null,
+  ]);
+  var awayBtns = el('div', { class: 'action-group away' }, [
+    actionBtn('الأصناف متوفرة', 'ghost', function (btnEl) {
+      openConfirmModal('الأصناف متوفرة', 'يكمل الطلب بكل أصنافه كما طلبه العميل', 'نعم', function () {
+        btnEl.classList.add('loading');
+        state.answeredHere[order.id] = true;
+        updateOrderIf(order, function (d) { return (d.unavailableItemIds || []).length > 0; },
+          { unavailableItemIds: [], unavailableAt: null, updatedAt: firebase.firestore.Timestamp.now() })
+          .catch(function (e) {
+            delete state.answeredHere[order.id];
+            toast(e.message);
+          }).finally(function () { btnEl.classList.remove('loading'); });
+      });
+    }),
+    actionBtn('ألغى الطلب', 'danger', function (btnEl) {
+      openConfirmModal('رد العميل',
+        isPaidOnline(order)
+          ? 'يُلغى الطلب، وتعيد الإدارة للعميل ' + order.total.toFixed(2) + ' ر.س. لا يمكن التراجع عن هذا.'
+          : 'يُلغى الطلب، ولا يمكن التراجع عن هذا.',
+        'إلغاء الطلب', function () { doUpdate('cancelled', btnEl); }, true);
+    }),
+  ]);
+  return el('div', { class: 'order-actions' }, [mainBtns, awayBtns]);
+}
+
+// كتابة بشرط أن الطلب لم يتغير منذ عرضه، فلا يكتب جهازان في اللحظة نفسها
+function updateOrderIf(order, allowed, update) {
+  var ref = db.collection('orders').doc(order.id);
+  return db.runTransaction(function (tx) {
+    return tx.get(ref).then(function (snap) {
+      if (!snap.exists || snap.data().status !== order.status || !allowed(snap.data())) {
+        throw new Error(ORDER_CHANGED_ELSEWHERE);
+      }
+      tx.update(ref, update);
+    });
+  });
+}
+
+// ─── العرض الرئيسي ───────────────────────────────────────────────────────────
 
 function render() {
   var total = state.orders.filter(function (o) {
-    return o.status !== 'delivered' && !isWaitingCustomer(o);
+    return o.status !== 'delivered';
   }).length;
   $('#activeCount').textContent = 'مجموع النشط: ' + total + ' طلب';
   $('#offlineBanner').classList.toggle('hidden', !state.isOffline);
 
   var groups = {
-    pending: [], inProgress: [], ready: [], outForDelivery: [], delivered: [],
+    pending: [], waiting: [], inProgress: [], ready: [], outForDelivery: [], delivered: [],
   };
   state.orders.forEach(function (o) {
-    if (isWaitingCustomer(o)) return;
-    if (o.status === 'pending') groups.pending.push(o);
+    if (isWaitingCustomer(o)) groups.waiting.push(o);
+    else if (o.status === 'pending') groups.pending.push(o);
     else if (o.status === 'confirmed' || o.status === 'preparing') groups.inProgress.push(o);
     else if (o.status === 'ready') groups.ready.push(o);
     else if (o.status === 'outForDelivery') groups.outForDelivery.push(o);
@@ -583,6 +693,9 @@ function render() {
   }
   root.innerHTML = '';
   root.appendChild(buildSection('طلبات جديدة', groups.pending, 'var(--st-pending)', 'لا توجد طلبات جديدة'));
+  if (groups.waiting.length) {
+    root.appendChild(buildSection('بانتظار رد العميل', groups.waiting, 'var(--error)', ''));
+  }
   root.appendChild(buildSection('قيد التحضير', groups.inProgress, 'var(--st-preparing)', 'لا توجد طلبات قيد التحضير'));
   root.appendChild(buildSection('جاهزة', groups.ready, 'var(--st-ready)', 'لا توجد طلبات جاهزة'));
   root.appendChild(buildSection('التوصيل', groups.outForDelivery, 'var(--st-delivery)', 'لا توجد طلبات في الطريق حالياً'));
@@ -647,6 +760,9 @@ function openUnavailableItemsModal(order) {
   var body = el('div', { class: 'modal-body' }, [
     el('p', { style: 'font-size:13px;color:var(--text-secondary);margin-bottom:8px' }, ['اختر الأصناف غير المتوفرة في هذا الطلب:']),
     el('div', { style: 'max-height:260px;overflow-y:auto' }, checkboxRows),
+    isPaidOnline(order) ? el('p', { class: 'paid-refund-note' }, [
+      'الطلب مدفوع: بعد رد العميل تعيد الإدارة له قيمة ما لم يتوفر.',
+    ]) : null,
     el('p', { style: 'font-size:11.5px;color:var(--text-hint);margin-top:10px' }, ['يُبلَّغ العميل ليختار بديلاً بدل إلغاء طلبه كاملاً']),
   ]);
 
@@ -658,15 +774,18 @@ function openUnavailableItemsModal(order) {
         var ids = Object.keys(selected).filter(function (k) { return !!selected[k]; });
         if (!ids.length) { toast('اختر صنفاً واحداً على الأقل'); return; }
         closeModal();
-        db.collection('orders').doc(order.id).update({
+        delete state.answeredHere[order.id];
+        updateOrderIf(order, function (d) { return !(d.unavailableItemIds || []).length; }, {
           unavailableItemIds: ids,
+          // بساعة الخادم: ينبه بوت تيليجرام الإدارة إن لم يُسجَّل الرد خلال 5 دقائق
+          unavailableAt: firebase.firestore.FieldValue.serverTimestamp(),
           updatedAt: firebase.firestore.Timestamp.now(),
         })
           .then(function () {
-            toast('أُبلغ العميل، وسيعود الطلب جديداً إن اعتمده');
+            toast('أُبلغ العميل، اتصلوا به وسجّلوا رده');
             askStopInMenu(ids, ids.map(function (id) { return selected[id]; }));
           })
-          .catch(function (e) { toast('خطأ: ' + e.message); });
+          .catch(function (e) { toast(e.message === ORDER_CHANGED_ELSEWHERE ? e.message : 'خطأ: ' + e.message); });
       },
     }, ['تأكيد وإبلاغ العميل']),
   ]);
@@ -697,15 +816,6 @@ function askStopInMenu(ids, names) {
   );
 }
 
-function verifyPhone(phone) {
-  if (!phone) return;
-  var staffName = state.orders.length > 0 ? (auth.currentUser && auth.currentUser.email) : '';
-  db.collection('verified_phones').doc(phone).set({
-    verifiedAt: firebase.firestore.Timestamp.now(),
-    verifiedBy: staffName || 'kitchen',
-  }).catch(function (e) { console.warn('verify error', e); });
-}
-
 // الوجبة المختارة على الصنف: سطر واحد باسمها وما اختاره العميل منها
 function mealLine(o) {
   var names = o.selectedNames || [];
@@ -730,7 +840,9 @@ function buildOrderCard(order, index) {
   var color = STATUS_COLOR[order.status] || 'var(--text-hint)';
 
   // الطلب الجديد مميز بلونه حتى يُتخذ فيه إجراء، ولا يشبه باقي الطلبات
-  var isNewOrder = order.status === 'pending';
+  var isWaiting = isWaitingCustomer(order);
+  var isNewOrder = order.status === 'pending' && !isWaiting;
+  if (isWaiting) color = 'var(--error)';
   var card = el('div', {
     class: 'order-card' + (isUrgent ? ' urgent' : '') + (isNewOrder ? ' is-new' : ''), 'data-id': order.id,
   });
@@ -745,36 +857,14 @@ function buildOrderCard(order, index) {
   if (order.status === 'confirmed' || order.status === 'preparing') {
     badges.push(el('span', { class: 'badge accent' }, [STATUS_LABEL[order.status]]));
   }
-
-  var isVerified = !!state.verifiedPhones[order.customerPhone];
-
   var callBtn = el('button', { class: 'call-btn', title: 'اتصل بالعميل' });
   callBtn.appendChild(svgIcon('phone'));
   callBtn.addEventListener('click', function () { window.location.href = 'tel:' + order.customerPhone; });
 
-  // badge التوثيق
-  var verifyBadge;
-  if (isVerified) {
-    verifyBadge = el('div', { class: 'verify-badge verified', title: 'رقم موثق' }, [
-      el('span', { class: 'verify-icon' }, ['✓']),
-      el('span', {}, ['موثق']),
-    ]);
-  } else {
-    var verifyBtn = el('button', { class: 'verify-btn', title: 'وثّق الرقم بعد الاتصال' }, [
-      el('span', { class: 'verify-icon' }, ['⚠']),
-      el('span', {}, ['غير موثق']),
-    ]);
-    verifyBtn.addEventListener('click', function (e) {
-      e.stopPropagation();
-      verifyPhone(order.customerPhone);
-    });
-    verifyBadge = verifyBtn;
-  }
-
   // الرأس: رقم الطلب والعد التنازلي والإجمالي فقط، والضغط عليه يفتح الطلب أو
   // يطويه. المطوي رأس فقط، فيأخذ مساحة صغيرة
   var cardOpen = isCardOpen(order);
-  var hasCountdown = order.estimatedMinutes != null && order.estimatedSetAt && !isTerminal;
+  var hasCountdown = order.estimatedMinutes != null && order.estimatedSetAt && !isTerminal && !isWaiting;
   var elapsedPill = el('div', {
     class: 'pill elapsed-pill' + (isUrgent ? ' loud' : ''), 'data-created': order.createdAt.getTime(),
   }, [elapsedMin + ' د']);
@@ -784,22 +874,37 @@ function buildOrderCard(order, index) {
     el('div', { class: 'order-id' }, ['#' + pad4(order.orderNumber)]),
     isNewOrder ? el('span', { class: 'new-badge' }, ['جديد']) : null,
     hasCountdown ? countdownPill(order) : elapsedPill,
+    // الدفع الإلكتروني ظاهر حتى والطلب مطوي. لا يُسلَّم قبل تأكيد ميسر (والقواعد ترفضه أيضاً)
+    // استُرد المبلغ (من لوحة ميسر مثلاً): لا يُسلَّم، فيُوقف تحضيره
+    isOnlinePayment(order) && order.paymentStatus === 'refunded' ? el('span', { class: 'pay-badge refunded' }, ['استُرد المبلغ']) :
+    isOnlinePayment(order) ? el('span', { class: 'pay-badge' + (isPaidOnline(order) ? ' paid' : ' waiting') }, [
+      isPaidOnline(order) ? paidLabel(order) : 'بانتظار الدفع',
+    ]) : UNPAID_BADGE[order.paymentMethod] ? el('span', { class: 'pay-badge unpaid' }, [UNPAID_BADGE[order.paymentMethod]]) : null,
     el('div', { class: 'order-total' }, [order.total.toFixed(2) + ' ر.س']),
     el('span', { class: 'fold-icon' }, [cardOpen ? '▲' : '▼']),
   ]));
+  // الرقم وزر الاتصال ظاهران حتى والطلب مطوي
+  if (isWaiting) {
+    var dial = function () { window.location.href = 'tel:' + order.customerPhone; };
+    card.appendChild(el('div', { class: 'waiting-call' }, [
+      el('div', { class: 'order-phone', onclick: dial }, [order.customerPhone]),
+      actionBtn('اتصال', 'primary', dial),
+    ]));
+  }
   if (!cardOpen) return card;
 
-  var side = el('div', { class: 'order-side' }, [callBtn]);
+  var side = el('div', { class: 'order-side' }, isWaiting ? [] : [callBtn]);
   if (hasCountdown) side.appendChild(elapsedPill);
 
   var head = el('div', { class: 'order-head' }, [
     el('div', { class: 'order-info' }, [
-      el('div', { class: 'order-name' }, [order.customerName]),
-      el('div', { class: 'order-phone-row' }, [
+      // بلا اسم يُحفظ الجوال مكانه، فلا يُعرض مرتين
+      isSamePhone(order.customerName, order.customerPhone)
+        ? null : el('div', { class: 'order-name' }, [order.customerName]),
+      isWaiting ? null : el('div', { class: 'order-phone-row' }, [
         el('div', {
           class: 'order-phone', onclick: function () { window.location.href = 'tel:' + order.customerPhone; },
         }, [order.customerPhone]),
-        verifyBadge,
       ]),
       el('div', { class: 'badges' }, badges),
     ]),
@@ -844,21 +949,22 @@ function buildOrderCard(order, index) {
     card.appendChild(el('div', { class: 'order-notes' }, [order.notes]));
   }
   // Driver panel (delivery only, not terminal)
-  if (order.orderType === 'delivery' && !isTerminal) {
+  if (order.orderType === 'delivery' && !isTerminal && !isWaiting) {
     card.appendChild(buildDriverPanel(order));
   }
 
-  // Actions — زر أساسي واحد فقط (الخطوة التالية) بلون بنفسجي موحّد؛ الباقي
-  // أزرار محايدة (ghost) ما عدا الإلغاء (نص أحمر بلا تعبئة)
-  var actionsRow = el('div', { class: 'action-btns' });
-  actionsRow.appendChild(actionBtn('طباعة', 'ghost', function () { printOrder(order); }));
+  // جهتان: الخطوة التالية والطباعة معاً في جهة البداية، و«غير متوفر» و«إلغاء» في
+  // الطرف المقابل، فلا يُضغط الإلغاء خطأً مكان التأكيد
+  var mainBtns = el('div', { class: 'action-group' });
+  var awayBtns = el('div', { class: 'action-group away' });
+  mainBtns.appendChild(actionBtn('طباعة', 'ghost', function () { printOrder(order); }));
 
-  if (!isTerminal) {
+  if (CAN_WAIT.indexOf(order.status) >= 0) {
     var unavailBtn = actionBtn('غير متوفر', 'ghost', function () {
       openUnavailableItemsModal(order);
     });
     unavailBtn.style.color = 'var(--error)';
-    actionsRow.appendChild(unavailBtn);
+    awayBtns.appendChild(unavailBtn);
   }
 
   function doUpdate(newStatus, btnEl, minutesOverride) {
@@ -876,16 +982,12 @@ function buildOrderCard(order, index) {
         update.estimatedSetAt = firebase.firestore.Timestamp.now();
       }
     }
-    // بمعاملة تتأكد أن الحالة لم تتغير، حتى لا يؤكد جهازان نفس الطلب ويطبعاه مرتين
-    var ref = db.collection('orders').doc(order.id);
-    db.runTransaction(function (tx) {
-      return tx.get(ref).then(function (snap) {
-        if (!snap.exists || snap.data().status !== order.status) {
-          throw new Error(ORDER_CHANGED_ELSEWHERE);
-        }
-        tx.update(ref, update);
-      });
-    })
+    if (isWaiting) state.answeredHere[order.id] = true;
+    // بمعاملة تتأكد أن الحالة لم تتغير، حتى لا يؤكد جهازان نفس الطلب ويطبعاه مرتين،
+    // وأن العميل لا يُنتظر رده على أصناف حُدّدت من جهاز آخر. والطلب الذي مع المندوب يُسلَّم
+    updateOrderIf(order, function (d) {
+      return newStatus === 'cancelled' || order.status === 'outForDelivery' || !(d.unavailableItemIds || []).length;
+    }, update)
       .then(function () {
         var accepted = order.status === 'pending' && newStatus === 'preparing';
         if (accepted) printOrder(order);
@@ -899,13 +1001,19 @@ function buildOrderCard(order, index) {
         }
       })
       .catch(function (e) {
+        delete state.answeredHere[order.id];
         toast(e.message === ORDER_CHANGED_ELSEWHERE ? e.message : 'خطأ: ' + e.message);
       })
       .finally(function () { btnEl.classList.remove('loading'); });
   }
 
+  if (isWaiting) {
+    card.appendChild(waitingActions(order, doUpdate));
+    return card;
+  }
+
   if (order.status === 'pending') {
-    actionsRow.appendChild(actionBtn('تأكيد', 'primary', function (btnEl) {
+    mainBtns.prepend(actionBtn('تأكيد', 'primary', function (btnEl) {
       openWaitTimeModal(function (minutes) {
         if (order.driverId && !order.driverAcceptedAt) {
           openConfirmModal(
@@ -920,25 +1028,30 @@ function buildOrderCard(order, index) {
     }));
   }
   if (order.status === 'confirmed') {
-    actionsRow.appendChild(actionBtn('بدء التحضير', 'primary', function (btnEl) { doUpdate('preparing', btnEl); }));
+    mainBtns.prepend(actionBtn('بدء التحضير', 'primary', function (btnEl) { doUpdate('preparing', btnEl); }));
   }
   if (order.status === 'preparing') {
-    actionsRow.appendChild(actionBtn('جاهز', 'primary', function (btnEl) { doUpdate('ready', btnEl); }));
+    mainBtns.prepend(actionBtn('جاهز', 'primary', function (btnEl) { doUpdate('ready', btnEl); }));
   }
-  if (order.status === 'ready' && order.orderType === 'pickup') {
-    actionsRow.appendChild(actionBtn('تم التسليم', 'primary', function (btnEl) { doUpdate('delivered', btnEl); }));
+  var handoffBlocked = isOnlinePayment(order) && order.paymentStatus !== 'paid';
+  if (order.status === 'ready' && order.orderType === 'pickup' && !handoffBlocked) {
+    mainBtns.prepend(actionBtn('تم التسليم', 'primary', function (btnEl) { doUpdate('delivered', btnEl); }));
   }
   if (order.status === 'outForDelivery') {
-    actionsRow.appendChild(actionBtn('تم التسليم', 'primary', function (btnEl) { doUpdate('delivered', btnEl); }));
+    mainBtns.prepend(actionBtn('تم التسليم', 'primary', function (btnEl) { doUpdate('delivered', btnEl); }));
   }
   if (order.status !== 'ready' && order.status !== 'outForDelivery' && !isTerminal) {
-    actionsRow.appendChild(actionBtn('إلغاء', 'danger', function (btnEl) {
-      openConfirmModal('إلغاء الطلب', 'هل تريد إلغاء طلب "' + order.customerName + '"؟ لا يمكن التراجع عن هذا.',
+    awayBtns.appendChild(actionBtn('إلغاء', 'danger', function (btnEl) {
+      var cancelText = 'هل تريد إلغاء طلب "' + order.customerName + '"؟ لا يمكن التراجع عن هذا.';
+      if (isPaidOnline(order)) {
+        cancelText = 'هذا الطلب ' + paidLabel(order) + ' (' + order.total.toFixed(2) + ' ر.س). ألغِه في الحالات الاضطرارية فقط، وتعيد الإدارة المبلغ للعميل.';
+      }
+      openConfirmModal('إلغاء الطلب', cancelText,
         'إلغاء الطلب', function () { doUpdate('cancelled', btnEl); }, true);
     }));
   }
 
-  var actionsWrap = el('div', { class: 'order-actions' }, [actionsRow]);
+  var actionsWrap = el('div', { class: 'order-actions' }, [mainBtns, awayBtns]);
   card.appendChild(actionsWrap);
 
   return card;
@@ -972,7 +1085,7 @@ function buildDriverCopyText(order) {
   lines.push('العميل: ' + order.customerName);
   lines.push('الجوال: ' + order.customerPhone);
   if (order.deliveryAddress) lines.push('العنوان: ' + order.deliveryAddress);
-  lines.push('طريقة الدفع: ' + (PAYMENT_LABEL[order.paymentMethod] || order.paymentMethod));
+  lines.push(order.paymentMethod === 'cash' ? 'كاش: ' + order.total.toFixed(2) + ' ر.س' : paymentLine(order));
   lines.push('---');
   order.items.forEach(function (item) {
     lines.push('×' + (item.displayQuantity || item.quantity) + ' ' + item.name);
@@ -1179,7 +1292,8 @@ function buildReceiptPlainText(order) {
   lines.push('طلب رقم ' + pad4(order.orderNumber));
   lines.push(df.format(order.createdAt));
   lines.push(sep);
-  lines.push('العميل: ' + order.customerName);
+  // من لم يسجّل اسماً يُحفظ جواله مكان الاسم، فلا يُكرَّر
+  if (!isSamePhone(order.customerName, order.customerPhone)) lines.push('العميل: ' + order.customerName);
   lines.push('الجوال: ' + order.customerPhone);
   lines.push('النوع: ' + (order.orderType === 'delivery' ? 'توصيل' : 'استلام من المطعم'));
   if (order.orderType === 'delivery' && order.deliveryAddress) lines.push('العنوان: ' + order.deliveryAddress);
@@ -1213,10 +1327,12 @@ function buildReceiptPlainText(order) {
       });
     if (item.note && item.note.trim()) lines.push('ملاحظة: ' + item.note);
   });
+  // مع الأصناف وقبل الحساب، حتى يراها من يجهّز الطلب
+  if (order.notes && order.notes.trim()) { lines.push(sep); lines.push('ملاحظات العميل: ' + order.notes.trim()); }
   lines.push(sep);
   if (order.deliveryFee > 0) lines.push('التوصيل: ' + order.deliveryFee.toFixed(2));
   lines.push('الإجمالي: ' + order.total.toFixed(2));
-  if (order.notes) { lines.push(sep); lines.push('ملاحظات: ' + order.notes); }
+  lines.push(paymentLine(order));
   lines.push(sep);
   lines.push('شكراً لطلبك من ' + state.settings.restaurantName);
   return lines.join('\n');
@@ -1261,6 +1377,16 @@ function openPrintFailedModal(order, reason) {
   openModal('تعذّرت الطباعة', body, [actions]);
 }
 
+// النسخة التجريبية وحدها: جهاز بلا تطبيق الطباعة يعرض نص الفاتورة نفسه على الشاشة
+function openReceiptPreview(text) {
+  openModal('معاينة الفاتورة', el('div', { class: 'modal-body' }, [
+    el('div', { style: 'white-space:pre-wrap;width:240px;margin:0 auto;padding:14px 12px;' +
+      'background:#fff;color:#000;font-weight:bold;font-size:15px;line-height:1.7;border-radius:6px' }, [text]),
+  ]), [el('div', { class: 'modal-actions' }, [
+    el('button', { class: 'btn-ghost', onclick: closeModal }, ['إغلاق']),
+  ])]);
+}
+
 // هذه الصفحة مخصَّصة لأجهزة Sunmi التي عليها تطبيق الجسر (راجع
 // sunmi_print_bridge/). الفشل يظهر للموظف حتى لا يضيع طلب مؤكد بلا تذكرة، وجهاز
 // لم يتصل به الجسر قط (مثل كمبيوتر المدير) يكتفي بتنبيه صغير بدل نافذة مع كل طلب.
@@ -1286,6 +1412,8 @@ function printOrder(order, isRetry) {
     console.warn('Sunmi bridge print failed', e);
     if (bridgeSeenOnThisDevice()) {
       openPrintFailedModal(order, 'تطبيق الطباعة لا يستجيب. تأكد أنه يعمل على الجهاز.');
+    } else if (/-staging$/.test(firebase.app().options.projectId)) {
+      openReceiptPreview(text);
     } else {
       toast('لم تُطبع الفاتورة: لا يوجد تطبيق طباعة على هذا الجهاز');
     }

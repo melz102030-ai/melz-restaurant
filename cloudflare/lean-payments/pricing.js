@@ -31,11 +31,24 @@ const cleanText = (v, max) => {
   return t.length ? t : null;
 };
 
-// الاسم والرقم يأتيان من ملف يعدّله صاحبه، ويظهران في شاشة المطبخ والفاتورة
-export function customerContact(profile) {
+// معرّف العميل c_<رقمه الدولي> يصدره الخادم بعد رمز التحقق، فهو الرقم الموثَّق
+export function verifiedPhone(uid) {
+  const m = /^c_(\d{9,15})$/.exec(typeof uid === "string" ? uid : "");
+  if (!m) return null;
+  const e164 = `+${m[1]}`;
+  return e164.startsWith("+9665") && e164.length === 13 ? `0${e164.slice(4)}` : e164;
+}
+
+// رقم الطلب هو رقم الدخول برمز التحقق، لا ما في الملف. الاسم من الملف.
+// عميل بلا رقم موثَّق (جلسة ضيف قديمة) يُطلب منه الدخول برقمه أولاً
+export function customerContact(profile, uid) {
+  const phone = verifiedPhone(uid);
+  if (!phone && profile?.role === "customer") {
+    throw new OrderRejected("login-required", "سجّل دخولك برقم جوالك ثم أعد الطلب", 401);
+  }
   return {
     customerName: cleanText(profile?.name, MAX_NAME) ?? "",
-    customerPhone: cleanText(profile?.phone, MAX_PHONE) ?? "",
+    customerPhone: phone ?? cleanText(profile?.phone, MAX_PHONE) ?? "",
   };
 }
 
@@ -197,6 +210,27 @@ function orderLine({ menuItemId, name, price, quantity, imageUrl, selectedOption
   };
 }
 
+// نصيب كل صنف من سعر الوجبة الواحدة بنسبة سعره في المنيو، فهو سعره نفسه إن كانت الوجبة
+// بمجموع أصنافها. بالهللة وبالفروق التراكمية، فمجموع الأنصبة سعر الوجبة تماماً
+function comboShares(price, subs) {
+  const total = Math.round(price * 100);
+  let weights = subs.map((s) => Math.max(0, Math.round(itemBasePrice(s) * 100)));
+  let sum = weights.reduce((a, b) => a + b, 0);
+  if (sum === 0) {
+    weights = subs.map(() => 1);
+    sum = subs.length;
+  }
+  let seen = 0;
+  let given = 0;
+  return weights.map((w) => {
+    seen += w;
+    const upTo = Math.round((total * seen) / sum);
+    const share = (upTo - given) / 100;
+    given = upTo;
+    return share;
+  });
+}
+
 // يبني أسطر الطلب من طلب العميل وبيانات الأصناف والتركيبات الحية
 export function buildOrderLines(request, itemsById, combosById) {
   const reqItems = Array.isArray(request.items) ? request.items : [];
@@ -268,12 +302,13 @@ export function buildOrderLines(request, itemsById, combosById) {
       })
     );
 
-    // أصناف التركيبة تُحفظ بسعر صفر حتى يراها المطبخ، والسعر كله في سطر الرأس
+    // أصناف التركيبة تُحفظ بسعر صفر حتى يراها المطبخ، والسعر كله في سطر الرأس. ونصيب كل
+    // صنف منه (comboShare) يُخصم إن نفد بعد الطلب (removeUnavailableItems)
     const subIds = [
       ...(Array.isArray(combo.items) ? combo.items.map((r) => r.itemId) : []),
       ...(optionIds.length > 0 ? [req.optionItemId] : []),
     ];
-    for (const id of subIds) {
+    const subs = subIds.map((id) => {
       const sub = itemsById.get(id);
       if (!sub || sub.isAvailable === false) {
         throw new OrderRejected(
@@ -282,16 +317,21 @@ export function buildOrderLines(request, itemsById, combosById) {
           409
         );
       }
-      lines.push(
-        orderLine({
+      return sub;
+    });
+    const shares = comboShares(price, subs);
+    subs.forEach((sub, i) => {
+      lines.push({
+        ...orderLine({
           menuItemId: sub.id,
           name: `↳ ${sub.name}`,
           price: 0,
           quantity,
           imageUrl: sub.imageUrl,
-        })
-      );
-    }
+        }),
+        comboShare: shares[i],
+      });
+    });
   }
 
   return { lines, subtotal: round2(subtotal) };
@@ -385,7 +425,7 @@ function cashAllowed(settings, isDelivery) {
   }
 }
 
-function checkPayment(method, settings, isDelivery) {
+function checkPayment(method, settings, isDelivery, allowOnline = false) {
   if (method === "cash") {
     if (!cashAllowed(settings, isDelivery)) {
       throw new OrderRejected(
@@ -402,14 +442,24 @@ function checkPayment(method, settings, isDelivery) {
     }
     return;
   }
-  // تُضاف هنا طرق الدفع الجديدة عند تفعيلها
+  // مدى وApple Pay (D-016): عبر جلسة الدفع وحدها (/checkouts)، التي تتحقق من مفتاح الإيقاف.
+  // مسار الطلبات العادي (/orders) لا يمرر allowOnline، فلا يُنشأ منه طلب إلكتروني بلا دفع.
+  if (allowOnline && (method === "mada" || method === "applePay")) {
+    if (settings.onlinePaymentEnabled !== true) {
+      throw new OrderRejected("online-payment-disabled", "الدفع الإلكتروني غير متاح حالياً", 403);
+    }
+    return;
+  }
   throw new OrderRejected("payment-not-allowed", "طريقة الدفع غير متاحة حالياً");
 }
 
 // يتحقق من كل شروط الطلب ويحسبه بالكامل. يعيد الحقول المالية وحقول التوصيل
 // الجاهزة للحفظ، أو يرمي OrderRejected برسالة تُعرض للعميل كما هي.
-export function priceOrder({ request, settings, zones, itemsById, combosById, nowMs = Date.now() }) {
-  if (!isRestaurantOpen(settings, nowMs)) {
+export function priceOrder({ request, settings, zones, itemsById, combosById, nowMs = Date.now(), allowOnline = false, tester = false }) {
+  // وضع «صيانة وتحديث»: العملاء لا يطلبون، وأرقام التجربة تطلب ولو كان المطعم مغلقاً
+  if (settings.maintenanceMode === true) {
+    if (!tester) throw new OrderRejected("maintenance", "الموقع تحت الصيانة والتحديث", 503);
+  } else if (!isRestaurantOpen(settings, nowMs)) {
     throw new OrderRejected("restaurant-closed", "المطعم مغلق حالياً، لا يمكن إرسال الطلب");
   }
 
@@ -435,7 +485,7 @@ export function priceOrder({ request, settings, zones, itemsById, combosById, no
     delivery = resolveDelivery(settings, zones, lat, lng);
   }
 
-  checkPayment(request.paymentMethod, settings, isDelivery);
+  checkPayment(request.paymentMethod, settings, isDelivery, allowOnline);
 
   const total = round2(subtotal + delivery.fee);
 
@@ -468,6 +518,29 @@ export function priceOrder({ request, settings, zones, itemsById, combosById, no
   };
 }
 
+const isComboHead = (line) => String(line.menuItemId ?? "").startsWith("combo_");
+const isComboPart = (line) => String(line.name ?? "").startsWith("↳ ");
+
+// الأسطر الباقية. الوجبة المجمّعة سطر رأس بسعرها ثم أصنافها (↳): ما نفد منها يُخصم نصيبه
+// من سعرها، وإن نفدت كلها زالت بسعرها
+function keepAvailable(lines, removed) {
+  const kept = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (!isComboHead(line)) {
+      if (!removed.has(line.menuItemId)) kept.push(line);
+      continue;
+    }
+    const parts = [];
+    while (i + 1 < lines.length && isComboPart(lines[i + 1])) parts.push(lines[++i]);
+    const left = parts.filter((p) => !removed.has(p.menuItemId));
+    if (removed.has(line.menuItemId) || (parts.length > 0 && left.length === 0)) continue;
+    const gone = parts.filter((p) => removed.has(p.menuItemId)).reduce((s, p) => s + Number(p.comboShare ?? 0), 0);
+    kept.push(gone > 0 ? { ...line, price: Math.max(0, round2(Number(line.price ?? 0) - gone)) } : line, ...left);
+  }
+  return kept;
+}
+
 // موافقة العميل على إزالة ما أبلغ المطبخ بعدم توفره: يُعاد حساب الطلب من أسعار
 // أسطره المحفوظة ورسوم توصيله، فالسعر لا يأتي من المتصفح. null تعني لا شيء لإزالته.
 export function removeUnavailableItems(order) {
@@ -476,21 +549,18 @@ export function removeUnavailableItems(order) {
   if (order.status === "delivered" || order.status === "cancelled") {
     throw new OrderRejected("order-closed", "لا يمكن تعديل هذا الطلب بعد إغلاقه", 409);
   }
-  const items = (order.items ?? []).filter((i) => !removedIds.includes(i.menuItemId));
+  const items = keepAvailable(order.items ?? [], new Set(removedIds));
   if (items.length === 0) {
     throw new OrderRejected("nothing-left", "لا تتبقى أصناف في طلبك، بإمكانك إلغاء الطلب", 409);
   }
   const subtotal = round2(items.reduce((sum, i) => sum + Number(i.price ?? 0) * i.quantity, 0));
-  // اختفى من المطبخ وقت انتظار رد العميل، فيعود إليه طلباً جديداً من أوله
+  // يكمل من مرحلته نفسها: كان موقوفاً في المطبخ بانتظار الرد، ووقت تحضيره محفوظ (ORD-013)
   return {
     items,
     subtotal,
     total: round2(subtotal + Number(order.deliveryFee ?? 0)),
     unavailableItemIds: [],
-    status: "pending",
-    estimatedTime: null,
-    estimatedMinutes: null,
-    estimatedSetAt: null,
+    unavailableAt: null,
   };
 }
 
