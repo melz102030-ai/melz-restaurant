@@ -121495,10 +121495,10 @@ A.PO.prototype={
 W(){return new A.Z7(new A.bX(B.ab,$.as()),B.dX)}}
 A.Z7.prototype={
 a9S(a,b){var s=B.c.bL(u.I,B.c.hU("melz-restaurant","-staging")?"pk_test_":"pk_live_")&&a.fx,r=s&&A.ck1(),q=A.a([],t.F7)
+if(s&&r)q.push(B.dj)
+if(s)q.push(B.dk)
 if(a.aXb(b))q.push(B.j8)
 if(a.fr&&a.gaj4())q.push(B.hV)
-if(s)q.push(B.dk)
-if(s&&r)q.push(B.dj)
 return q},
 aax(a,b){var s=this.a9S(a,b)
 return B.b.p(s,this.as)?this.as:A.hY(s)},

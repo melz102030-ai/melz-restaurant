@@ -121572,10 +121572,10 @@ A.PO.prototype={
 W(){return new A.Z7(new A.bX(B.ab,$.as()),B.dX)}}
 A.Z7.prototype={
 a9T(a,b){var s=B.c.bL("",B.c.hU("kababjik","-staging")?"pk_test_":"pk_live_")&&a.fx,r=s&&A.ck5(),q=A.a([],t.F7)
+if(s&&r)q.push(B.dj)
+if(s)q.push(B.dk)
 if(a.aXd(b))q.push(B.j9)
 if(a.fr&&a.gaj6())q.push(B.hV)
-if(s)q.push(B.dk)
-if(s&&r)q.push(B.dj)
 return q},
 aay(a,b){var s=this.a9T(a,b)
 return B.b.p(s,this.as)?this.as:A.i6(s)},
