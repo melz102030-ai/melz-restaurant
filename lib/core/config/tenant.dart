@@ -24,10 +24,13 @@ abstract class Tenant {
   // لغة تصميم موقع العميل: soft (ميلز) أو modern (حديث أنيق، راجع k_design.dart)
   static const String design = String.fromEnvironment('DESIGN', defaultValue: 'soft');
 
-  // المفتاح العام لميسر (pk_test_ في النسخة التجريبية فقط، المرحلة 2). مقيّد بإنشاء الدفعات،
-  // ويُمرَّر عند البناء من مخزن GitHub. فارغ في الإنتاج، فلا يظهر الدفع الإلكتروني فيه.
+  // المفتاح العام لميسر، مقيّد بإنشاء الدفعات، ويُمرَّر عند البناء من مخزن GitHub. فارغ: لا يظهر
+  // الدفع الإلكتروني. التجريبي لمشروع -staging وحده والحقيقي لغيره، فلا يختلط الوضعان.
   static const String moyasarPublishableKey = String.fromEnvironment('MOYASAR_PUBLISHABLE_KEY');
-  static bool get onlinePaymentsAvailable => moyasarPublishableKey.startsWith('pk_test_');
+  static bool get onlinePaymentsAvailable => keyFitsProject(moyasarPublishableKey, firebaseProjectId);
+
+  static bool keyFitsProject(String key, String projectId) =>
+      key.startsWith(projectId.endsWith('-staging') ? 'pk_test_' : 'pk_live_');
 
   // ميزات خاصة بمطعم دون الآخر، مفصولة بفواصل في FEATURES
   static const String _features = String.fromEnvironment('FEATURES');

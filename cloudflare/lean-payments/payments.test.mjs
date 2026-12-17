@@ -31,6 +31,11 @@ import worker from "./worker.js";
 const SECRET = "test-webhook-secret-0123456789";
 const env = { ONLINE_PAYMENTS: "test", FIREBASE_PROJECT_ID: "melz-staging", MOYASAR_WEBHOOK_SECRET: SECRET };
 const NOW = new Date("2026-12-08T12:00:00Z");
+// مفاتيح وهمية تُبنى وقت التشغيل، فلا يشبه نص في المستودع مفتاحاً
+const LIVE = {
+  ONLINE_PAYMENTS: "live", FIREBASE_PROJECT_ID: "melz-restaurant", MOYASAR_WEBHOOK_SECRET: SECRET,
+  MOYASAR_SECRET_KEY: ["sk", "live", "x".repeat(20)].join("_"),
+};
 
 function memoryStore({ checkouts = [], orders = [] } = {}) {
   const s = {
@@ -113,6 +118,36 @@ test("live بصيغة غير منطقية لا تُعامل كحية: النص \
   assert.equal((await run(event({ live: "true" }), store)).body.result, "paid");
 });
 
+test("الوضع الحقيقي: إشعار تجريبي أو بلا live لا يُنشئ طلباً، والحقيقي يُنشئه", async () => {
+  const data = payment({ metadata: { checkout_id: "chk_0123456789abcdef", project: "melz-restaurant" } });
+  for (const live of [false, undefined, "true", 1, null]) {
+    const store = memoryStore({ checkouts: [checkout()] });
+    assert.equal((await run(event({ live, data }), store, LIVE)).body.result, "mode-mismatch", String(live));
+    assert.equal(store.s.orders.size, 0);
+  }
+  const store = memoryStore({ checkouts: [checkout()] });
+  assert.equal((await run(event({ live: true, data }), store, LIVE)).body.result, "paid");
+  // وإشعار التجريبي لا يصل للحقيقي ولو قال live
+  assert.equal((await run(event({ id: "evt_s", live: true }), memoryStore({ checkouts: [checkout()] }), LIVE)).body.result, "other-project");
+});
+
+test("الوضع الحقيقي: مفتاح من الوضع الآخر يُرفض قبل أي اتصال بميسر", async () => {
+  const testKey = ["sk", "test", "x".repeat(20)].join("_");
+  assert.equal(refundKeyOk(LIVE), true);
+  assert.equal(refundKeyOk({ ...LIVE, MOYASAR_SECRET_KEY: testKey }), false);
+  assert.equal(refundKeyOk({ ...env, MOYASAR_SECRET_KEY: LIVE.MOYASAR_SECRET_KEY }), false);
+  assert.equal(refundKeyOk({ ...env, MOYASAR_SECRET_KEY: testKey }), true);
+  assert.equal(refundKeyOk({ ...LIVE, ONLINE_PAYMENTS: undefined }), false, "قبل التفعيل لا يُستخدم المفتاح ولو وُضع");
+  const calls = [];
+  const moyasar = new Proxy({}, { get: (_, name) => async () => { calls.push(name); return { ok: false }; } });
+  for (const e of [{ ...LIVE, MOYASAR_SECRET_KEY: testKey }, { ...LIVE, ONLINE_PAYMENTS: undefined }]) {
+    const store = memoryStore({ checkouts: [checkout()] });
+    await processReturn({ uid: "uid-1", checkoutId: "chk_0123456789abcdef", status: "failed", paymentId: "pay_1111111111" }, { env: e, store, moyasar, now: NOW });
+    await processPendingPayments({ env: e, store, moyasar, now: NOW });
+  }
+  assert.deepEqual(calls, []);
+});
+
 test("مبلغ الهللة دقيق", () => {
   assert.equal(toHalalas(57.5), 5750);
   assert.equal(toHalalas(0.1 + 0.2), 30);
@@ -129,6 +164,11 @@ test("الدفع الإلكتروني يعمل في الاختبار وعلى م
   assert.equal(onlinePaymentsMode(env), "test");
   assert.equal(onlinePaymentsMode({ ...env, FIREBASE_PROJECT_ID: "melz-restaurant" }), null);
   assert.equal(onlinePaymentsMode({ ...env, ONLINE_PAYMENTS: "live" }), null);
+  assert.equal(onlinePaymentsMode(LIVE), "live");
+  for (const over of [{ FIREBASE_PROJECT_ID: "kababjik" }, { FIREBASE_PROJECT_ID: "melz-restaurant-staging" }, { ONLINE_PAYMENTS: "LIVE" },
+    { ONLINE_PAYMENTS: undefined }, { FIRESTORE_EMULATOR_ORIGIN: "http://127.0.0.1:8080" }]) {
+    assert.equal(onlinePaymentsMode({ ...LIVE, ...over }), null, JSON.stringify(over));
+  }
   assert.equal(onlinePaymentsMode({ FIREBASE_PROJECT_ID: "melz-staging" }), null);
 });
 
