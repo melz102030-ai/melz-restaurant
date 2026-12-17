@@ -4,8 +4,26 @@
 // كود لين أُزيل (القرار D-009، SEC-006)، واسم العامل "lean-payments" باقٍ.
 
 import { priceOrder, removeUnavailableItems, setOptionAvailability, OrderRejected, customerContact } from "./pricing.js";
-import { canDeleteUser, canReclaimStaffAccount, canResetStaffPassword } from "./staff.js";
+import { canAnswerForCustomer, canDeleteUser, canReclaimStaffAccount, canResetStaffPassword } from "./staff.js";
 import { checkOtpLock, recordOtpResult, otpLockedMessage } from "./otp-guard.js";
+import {
+  isOnlineMethod,
+  onlinePaymentFields,
+  onlinePaymentsMode,
+  cartKey,
+  checkOpenAttempts,
+  findRepeatOrder,
+  processCheckoutState,
+  processManualRefund,
+  processPendingPayments,
+  processRefund,
+  processReturn,
+  processWebhook,
+  replaceAttempts,
+  toHalalas,
+} from "./payments.js";
+import { nightlyReconciliation, processReconciliation } from "./reconcile.js";
+import { handleUpdate, processTelegramSettings, quotaDayStart, runAlerts, validWebhook } from "./telegram.js";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -60,6 +78,28 @@ const firestoreOrigin = (env) => env.FIRESTORE_EMULATOR_ORIGIN || "https://fires
 // وكذلك خدمة الرسائل: اختبارات الرحلة تشغّل نسخة وهمية محلية (e2e/fake-authentica.mjs)
 // تقبل رمزاً ثابتاً. لا يوجد في النشر، فالخادم المنشور يتصل بـ Authentica دائماً.
 const authenticaOrigin = (env) => env.AUTHENTICA_ORIGIN || "https://api.authentica.sa";
+
+// النسخة التجريبية (melz-staging) لا ترسل رسائل حقيقية: تقبل الرمز الثابت STAGING_FIXED_OTP.
+// يعمل فقط إذا اجتمع الشرطان: المتغير مضبوط، ومشروع Firebase ينتهي بـ -staging. خوادم
+// الإنتاج لا تضبط المتغير، ومشاريعها لا تنتهي بـ -staging، فلا يمكن تفعيله عليها خطأً.
+export const stagingOtp = (env) =>
+  /^\d{4,8}$/.test(env.STAGING_FIXED_OTP || "") && /-staging$/.test(env.FIREBASE_PROJECT_ID || "")
+    ? env.STAGING_FIXED_OTP
+    : null;
+
+const otpConfigured = (env) => Boolean(env.AUTHENTICA_KEY || stagingOtp(env));
+
+async function authenticaFetch(env, path, init) {
+  const fixed = stagingOtp(env);
+  if (fixed) {
+    const body = JSON.parse(init.body || "{}");
+    const reply = path.endsWith("/send-otp")
+      ? { success: true }
+      : { status: String(body.otp ?? "").trim() === fixed };
+    return new Response(JSON.stringify(reply), { headers: { "Content-Type": "application/json" } });
+  }
+  return fetch(`${authenticaOrigin(env)}${path}`, init);
+}
 
 async function signServiceJwt(sa, claims) {
   const header = { alg: "RS256", typ: "JWT" };
@@ -194,7 +234,7 @@ async function batchGetDocs(env, token, collection, ids) {
   return result;
 }
 
-async function loadOrderContext(env, token, request) {
+async function loadOrderContext(env, token, request, uid) {
   const reqItems = Array.isArray(request.items) ? request.items : [];
   const reqCombos = Array.isArray(request.combos) ? request.combos : [];
 
@@ -221,7 +261,11 @@ async function loadOrderContext(env, token, request) {
     ...docFields(d.fields),
   }));
 
-  return { settings, zones, itemsById, combosById };
+  // رقم تجربة في وضع الصيانة. uid موثَّق من المتصل، ورقمه موثَّق برمز التحقق
+  const tester = settings.maintenanceMode === true &&
+    (await batchGetDocs(env, token, "maintenance_testers", [uid])).has(uid);
+
+  return { settings, zones, itemsById, combosById, tester };
 }
 
 function newDocId() {
@@ -303,13 +347,14 @@ async function commitOrder(env, token, fields, fixedId = null) {
 const MAX_OPEN_ORDERS = 3;
 const CLOSED_STATUSES = new Set(["delivered", "cancelled"]);
 
-async function openOrdersCount(env, token, uid) {
+// طلبات العميل بحقول قليلة: لعدّ المفتوحة، ولكشف دفع السلة نفسها مرتين (PAY-008)
+async function customerOrders(env, token, uid) {
   const res = await fsFetch(env, token, ":runQuery", {
     method: "POST",
     body: JSON.stringify({
       structuredQuery: {
         from: [{ collectionId: "orders" }],
-        select: { fields: [{ fieldPath: "status" }] },
+        select: { fields: ["status", "paymentStatus", "paymentMethod", "createdAt", "cartKey"].map((fieldPath) => ({ fieldPath })) },
         where: {
           fieldFilter: { field: { fieldPath: "customerId" }, op: "EQUAL", value: { stringValue: uid } },
         },
@@ -317,8 +362,41 @@ async function openOrdersCount(env, token, uid) {
     }),
   });
   if (!res.ok) throw new Error(`open-orders-read-failed: ${res.status}`);
-  const rows = await res.json();
-  return rows.filter((r) => r.document && !CLOSED_STATUSES.has(docFields(r.document.fields).status)).length;
+  return (await res.json())
+    .filter((r) => r.document)
+    .map((r) => ({ id: r.document.name.split("/").pop(), ...docFields(r.document.fields) }));
+}
+
+const openCount = (orders) => orders.filter((o) => !CLOSED_STATUSES.has(o.status)).length;
+
+async function openOrdersCount(env, token, uid) {
+  return openCount(await customerOrders(env, token, uid));
+}
+
+// حقول الطلب الجديد الثابتة. base: الطلب المسعَّر مع العميل وبيانات تواصله
+function buildNewOrder(base, now, payment = { paymentStatus: "pending" }) {
+  return {
+    ...base,
+    status: "pending",
+    createdAt: now,
+    updatedAt: now,
+    estimatedTime: null,
+    kitchenNotes: null,
+    estimatedMinutes: null,
+    estimatedSetAt: null,
+    driverId: null,
+    driverName: null,
+    driverPhone: null,
+    assignedAt: null,
+    driverAcceptedAt: null,
+    pickedUpAt: null,
+    driverLat: null,
+    driverLng: null,
+    driverLocationUpdatedAt: null,
+    paymentReceiptUrl: null,
+    unavailableItemIds: [],
+    ...payment,
+  };
 }
 
 async function handleCreateOrder(request, env) {
@@ -376,36 +454,18 @@ async function handleCreateOrder(request, env) {
       }, 429);
     }
 
-    const context = await loadOrderContext(env, adminToken, body);
+    const context = await loadOrderContext(env, adminToken, body, uid);
     const priced = priceOrder({ request: body, ...context });
 
     if (body.dryRun === true) return json({ dryRun: true, ...priced });
 
     const now = new Date();
-    const { orderId, orderNumber, existing } = await commitOrder(env, adminToken, {
-      ...priced,
-      customerId: uid,
-      ...customerContact(profile),
-      status: "pending",
-      createdAt: now,
-      updatedAt: now,
-      estimatedTime: null,
-      kitchenNotes: null,
-      estimatedMinutes: null,
-      estimatedSetAt: null,
-      driverId: null,
-      driverName: null,
-      driverPhone: null,
-      assignedAt: null,
-      driverAcceptedAt: null,
-      pickedUpAt: null,
-      driverLat: null,
-      driverLng: null,
-      driverLocationUpdatedAt: null,
-      paymentStatus: "pending",
-      paymentReceiptUrl: null,
-      unavailableItemIds: [],
-    }, fixedId);
+    const { orderId, orderNumber, existing } = await commitOrder(
+      env,
+      adminToken,
+      buildNewOrder({ ...priced, customerId: uid, ...customerContact(profile, uid) }, now),
+      fixedId,
+    );
     if (existing) return sameOrder(existing, orderId);
     return json({ orderId, orderNumber, total: priced.total });
   } catch (e) {
@@ -418,15 +478,543 @@ async function handleCreateOrder(request, env) {
 }
 
 // العميل يوافق على إزالة ما نفد من طلبه — القواعد تمنع أي متصفح من تعديل الأسعار
+// ─── الدفع الإلكتروني (ميسر، المرحلة 2) ─────────────────────────────────────
+// المنطق في payments.js. هنا ربطه بـ Firestore وبهوية العميل فقط.
+
+// الرمز وعد جاهز، أو دالة تجلبه عند أول قراءة فقط: الطلب المرفوض قبل أي قراءة لا يجلب رمزاً
+function firestoreStore(env, tokenSource) {
+  let pending = null;
+  const token = () => (typeof tokenSource === "function" ? (pending ??= tokenSource()) : tokenSource);
+  const docRoot = `projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents`;
+
+  const getDoc = async (path) => {
+    const res = await fsFetch(env, await token(), path);
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`firestore-get-failed ${path}: ${res.status}`);
+    const doc = await res.json();
+    return { id: doc.name.split("/").pop(), ...docFields(doc.fields) };
+  };
+  // إنشاء بشرط عدم الوجود: false إن كان موجوداً
+  const createDoc = async (path, fields) => {
+    const res = await fsFetch(env, await token(), ":commit", {
+      method: "POST",
+      body: JSON.stringify({
+        writes: [{ update: { name: `${docRoot}/${path}`, fields: toFsFields(fields) }, currentDocument: { exists: false } }],
+      }),
+    });
+    if (res.ok) return true;
+    const failure = await res.text();
+    if (/FAILED_PRECONDITION|ALREADY_EXISTS/.test(failure)) return false;
+    throw new Error(`firestore-create-failed ${path}: ${failure}`);
+  };
+  // تعديل حقول محددة لمستند موجود فقط، فلا يُنشأ مستند ناقص خطأً
+  const patchDoc = async (path, fields) => {
+    const mask = Object.keys(fields).map((f) => `updateMask.fieldPaths=${encodeURIComponent(f)}`).join("&");
+    const res = await fsFetch(env, await token(), `${path}?${mask}&currentDocument.exists=true`, {
+      method: "PATCH",
+      body: JSON.stringify({ fields: toFsFields(fields) }),
+    });
+    if (!res.ok) throw new Error(`firestore-patch-failed ${path}: ${await res.text()}`);
+  };
+
+  const filter = (field, op, value) => ({ fieldFilter: { field: { fieldPath: field }, op, value: toFs(value, field) } });
+  const isTrue = (field) => filter(field, "EQUAL", true);
+  const all = (...filters) => ({ compositeFilter: { op: "AND", filters } });
+  const isNull = (field) => ({ unaryFilter: { field: { fieldPath: field }, op: "IS_NULL" } });
+  const queryDocs = async (collectionId, where, limit) => {
+    const res = await fsFetch(env, await token(), ":runQuery", {
+      method: "POST",
+      body: JSON.stringify({ structuredQuery: { from: [{ collectionId }], where, ...(limit && { limit }) } }),
+    });
+    if (!res.ok) throw new Error(`${collectionId}-query-failed: ${res.status}`);
+    return (await res.json())
+      .filter((r) => r.document)
+      .map((r) => ({ id: r.document.name.split("/").pop(), ...docFields(r.document.fields) }));
+  };
+
+  return {
+    getEvent: (id) => getDoc(`/payment_events/${id}`),
+    saveEvent: (id, fields) => createDoc(`payment_events/${id}`, fields),
+    markEventProcessed: (id, fields) => patchDoc(`/payment_events/${id}`, { ...fields, processed: true }),
+    getCheckout: (id) => getDoc(`/checkouts/${id}`),
+    updateCheckout: (id, fields) => patchDoc(`/checkouts/${id}`, fields),
+    getOrder: (id) => getDoc(`/orders/${id}`),
+    patchOrder: (id, fields) => patchDoc(`/orders/${id}`, fields),
+    // الاسترجاع: قفل لكل طلب، وسجل لكل محاولة. لا وصول لهما من المتصفح (القواعد ترفض الافتراضي)
+    createRefundLock: (orderId, fields) => createDoc(`refund_locks/${orderId}`, fields),
+    getRefundLock: (orderId) => getDoc(`/refund_locks/${orderId}`),
+    replaceRefundLock: (orderId, fields) => patchDoc(`/refund_locks/${orderId}`, fields),
+    deleteRefundLock: async (orderId) => {
+      const res = await fsFetch(env, await token(), `/refund_locks/${orderId}`, { method: "DELETE" });
+      if (!res.ok && res.status !== 404) throw new Error(`firestore-delete-failed refund_locks/${orderId}: ${res.status}`);
+    },
+    logRefund: (fields) => createDoc(`refunds/${newDocId()}`, fields),
+    createOrder: async (checkout, pay, now) => {
+      const fields = buildNewOrder(checkout.order, now, onlinePaymentFields(checkout, pay));
+      const { existing } = await commitOrder(env, await token(), fields, checkout.id);
+      return !existing;
+    },
+    createCheckout: (id, fields) => createDoc(`checkouts/${id}`, fields),
+    // المطابقة: مستند لكل يوم، يقرؤه المدير ويكتبه الخادم وحده
+    getReconciliation: (day) => getDoc(`/reconciliations/${day}`),
+    reviewReconciliation: (day, fields) => patchDoc(`/reconciliations/${day}`, fields),
+    saveReconciliation: async (day, fields) => {
+      const res = await fsFetch(env, await token(), `/reconciliations/${day}`, {
+        method: "PATCH",
+        body: JSON.stringify({ fields: toFsFields(fields) }),
+      });
+      if (!res.ok) throw new Error(`reconciliation-save-failed: ${res.status}`);
+    },
+    getOrders: async (ids) => [...(await batchGetDocs(env, await token(), "orders", ids)).values()],
+    listOrdersCreated: (start, end) =>
+      queryDocs("orders", all(filter("createdAt", "GREATER_THAN_OR_EQUAL", start), filter("createdAt", "LESS_THAN", end))),
+    // استعلامات الفحص الدوري (PAY-005): كل منها بحقل واحد، فيكفيه الفهرس التلقائي، ولا
+    // يقرأ إلا ما يتابعه: طلبات إلكترونية معلّقة، وجلسات دفع لم تنتهِ
+    listPendingOrders: () => queryDocs("orders", isTrue("paymentOpen"), 300),
+    listOpenCheckouts: () => queryDocs("checkouts", isTrue("open"), 300),
+    listOpenCheckoutsOf: (uid) => queryDocs("checkouts", all(filter("customerId", "EQUAL", uid), isTrue("open")), 20),
+    // أصناف غير متوفرة لم يُرد عليها: الوقت يُمسح عند الرد
+    listWaitingCustomer: (since) => queryDocs("orders", filter("unavailableAt", "GREATER_THAN_OR_EQUAL", since), 50),
+    listRecentCheckouts: (since) => queryDocs("checkouts", filter("createdAt", "GREATER_THAN_OR_EQUAL", since), 300),
+    // بوت تيليجرام: إعداده وحالاته للخادم وحده (القواعد ترفض الافتراضي). وما زاد عن حقل
+    // واحد هنا مساواة فقط، فلا يحتاج فهرساً مركباً
+    getTelegram: () => getDoc("/telegram/config"),
+    saveTelegram: async (fields) => {
+      const mask = Object.keys(fields).map((f) => `updateMask.fieldPaths=${encodeURIComponent(f)}`).join("&");
+      const res = await fsFetch(env, await token(), `/telegram/config?${mask}`, {
+        method: "PATCH",
+        body: JSON.stringify({ fields: toFsFields(fields) }),
+      });
+      if (!res.ok) throw new Error(`telegram-save-failed: ${res.status}`);
+    },
+    knownAlerts: async (keys) => [...(await batchGetDocs(env, await token(), "telegram_alerts", keys)).keys()],
+    claimAlert: (key, fields) => createDoc(`telegram_alerts/${key}`, fields),
+    releaseAlert: async (key) => {
+      const res = await fsFetch(env, await token(), `/telegram_alerts/${key}`, { method: "DELETE" });
+      if (!res.ok && res.status !== 404) throw new Error(`telegram-alert-release-failed: ${res.status}`);
+    },
+    listDueReminders: (now) => queryDocs("telegram_alerts", filter("remindAt", "LESS_THAN_OR_EQUAL", now), 10),
+    updateAlert: (key, fields) => patchDoc(`/telegram_alerts/${key}`, fields),
+    listAlertsSince: (since) => queryDocs("telegram_alerts", filter("createdAt", "GREATER_THAN_OR_EQUAL", since), 100),
+    listOpenAlerts: () => queryDocs("telegram_alerts", isTrue("open"), 100),
+    getTickets: async (ids) => [...(await batchGetDocs(env, await token(), "support_tickets", ids)).values()],
+    getReconciliations: async (days) => [...(await batchGetDocs(env, await token(), "reconciliations", days)).values()],
+    listCheckoutsToAlert: () => queryDocs("checkouts", isTrue("needsAlert"), 10),
+    listCancelledPaid: () => queryDocs("orders", all(filter("status", "EQUAL", "cancelled"), filter("paymentStatus", "EQUAL", "paid")), 100),
+    listPaidOnline: () => queryDocs("orders", filter("paymentStatus", "EQUAL", "paid")),
+    listOrdersUpdatedSince: (since) => queryDocs("orders", filter("updatedAt", "GREATER_THAN_OR_EQUAL", since), 200),
+    listOpenTickets: () => queryDocs("support_tickets", filter("status", "EQUAL", "open"), 100),
+    listTicketsSince: (since) => queryDocs("support_tickets", filter("createdAt", "GREATER_THAN_OR_EQUAL", since), 50),
+    listOpenReconciliations: () => queryDocs("reconciliations", all(filter("status", "EQUAL", "diff"), isNull("reviewedAt")), 5),
+    getLastReconciliation: async () => {
+      const res = await fsFetch(env, await token(), "/reconciliations?pageSize=1&orderBy=" + encodeURIComponent("day desc"));
+      if (!res.ok) throw new Error(`reconciliation-read-failed: ${res.status}`);
+      const doc = (await res.json()).documents?.[0];
+      return doc ? { id: doc.name.split("/").pop(), ...docFields(doc.fields) } : null;
+    },
+    getSettings: async () => (await getDoc("/settings/restaurant")) ?? {},
+    getOrderByNumber: async (n) => (await queryDocs("orders", filter("orderNumber", "EQUAL", n), 1))[0] ?? null,
+  };
+}
+
+// الفحص الدوري للطلبات المعلّقة (D-023). الجدولة في wrangler.toml للتجريبي وحده، والدالة
+// نفسها لا تعمل خارج وضع الاختبار
+async function runPendingPaymentsCheck(env) {
+  try {
+    const store = firestoreStore(env, () => getFirestoreAdminToken(env));
+    const results = await processPendingPayments({ env, store, moyasar: moyasarClient(env), now: new Date() });
+    if (results.length) console.log("pending-payments", JSON.stringify(results));
+  } catch (e) {
+    console.error("pending-payments-failed", String(e));
+  }
+}
+
+// ─── بوت تيليجرام (telegram.js) ─────────────────────────────────────────────
+
+// رمز البوت جزء من العنوان، فلا يُكتب العنوان ولا نص الخطأ الخام في السجل
+const telegramClient = (env) => async (method, body) => {
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(8000),
+    });
+    const data = await res.json();
+    if (data.ok === true) return { ok: true, result: data.result };
+    console.error("telegram-failed", method, res.status);
+    return { ok: false, error: String(data.description ?? res.status) };
+  } catch {
+    console.error("telegram-unreachable", method);
+    return { ok: false, error: "unreachable" };
+  }
+};
+
+async function authenticaBalance(env) {
+  // النسخة التجريبية برمز ثابت بلا رسائل، فلا رصيد لها
+  if (!env.AUTHENTICA_KEY || stagingOtp(env)) return null;
+  try {
+    const res = await fetch(`${authenticaOrigin(env)}/api/v2/balance`, {
+      headers: { "X-Authorization": env.AUTHENTICA_KEY, Accept: "application/json" },
+      signal: AbortSignal.timeout(8000),
+    });
+    const value = Number((await res.json())?.data?.balance ?? NaN);
+    return res.ok && Number.isFinite(value) ? value : null;
+  } catch (e) {
+    console.error("authentica-balance-failed", String(e).slice(0, 120));
+    return null;
+  }
+}
+
+// قراءات Firestore منذ تجدد الحد اليومي. من خدمة المراقبة في Google، فلا تُحسب من الحد
+// نفسه. يحتاج حساب الخادم دور Monitoring Viewer. عند التعذّر يرجع السبب نصاً، أو null
+async function firestoreReadsToday(env, now = new Date()) {
+  if (env.FIRESTORE_EMULATOR_ORIGIN) return null;
+  try {
+    const minutes = Math.floor((now.getTime() - quotaDayStart(now).getTime()) / 60_000);
+    if (minutes < 1) return 0;
+    const token = await getFirestoreAdminToken(env, "https://www.googleapis.com/auth/monitoring.read");
+    const params = new URLSearchParams({
+      filter: 'metric.type="firestore.googleapis.com/document/read_ops_count"',
+      "interval.startTime": new Date(now.getTime() - minutes * 60_000).toISOString(),
+      "interval.endTime": now.toISOString(),
+      "aggregation.alignmentPeriod": `${minutes * 60}s`,
+      "aggregation.perSeriesAligner": "ALIGN_SUM",
+      "aggregation.crossSeriesReducer": "REDUCE_SUM",
+    });
+    const res = await fetch(`https://monitoring.googleapis.com/v3/projects/${env.FIREBASE_PROJECT_ID}/timeSeries?${params}`, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) {
+      const why = await res.text();
+      console.error("firestore-reads-failed", res.status, why.slice(0, 200));
+      return why.includes("SERVICE_DISABLED") ? "disabled" : res.status === 403 ? "denied" : null;
+    }
+    const points = ((await res.json()).timeSeries ?? []).flatMap((s) => s.points ?? []);
+    return points.reduce((sum, p) => sum + Number(p.value?.int64Value ?? p.value?.doubleValue ?? 0), 0);
+  } catch (e) {
+    console.error("firestore-reads-failed", String(e).slice(0, 120));
+    return null;
+  }
+}
+
+const telegramContext = (env) => ({
+  env,
+  store: firestoreStore(env, () => getFirestoreAdminToken(env)),
+  telegram: telegramClient(env),
+  balance: () => authenticaBalance(env),
+  reads: () => firestoreReadsToday(env),
+  now: new Date(),
+});
+
+async function runTelegramAlerts(env, slow) {
+  try {
+    await runAlerts({ ...telegramContext(env), slow });
+  } catch (e) {
+    console.error("telegram-alerts-failed", String(e).slice(0, 200));
+  }
+}
+
+// تيليجرام يعيد إرسال ما لم يُرد عليه بـ 200، فلا يُعاد السؤال نفسه عند خطأ عندنا
+async function handleTelegramWebhook(request, env) {
+  if (!(await validWebhook(env, request.headers.get("X-Telegram-Bot-Api-Secret-Token")))) {
+    return json({ error: "unauthorized" }, 401);
+  }
+  let update;
+  try {
+    update = await request.json();
+  } catch {
+    return json({ error: "invalid-body" }, 400);
+  }
+  try {
+    return json({ result: await handleUpdate(update, telegramContext(env)) });
+  } catch (e) {
+    console.error("telegram-update-failed", String(e).slice(0, 200));
+    return json({ result: "error" });
+  }
+}
+
+async function handleTelegramSettings(request, env) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: "invalid-body" }, 400);
+  }
+  const caller = await verifiedCustomer(request, env);
+  if (caller.error) return caller.error;
+  try {
+    const webhookUrl = `${new URL(request.url).origin}/telegram/webhook`;
+    const { status, body: out } = await processTelegramSettings({ profile: caller.staffProfile, body, webhookUrl }, telegramContext(env));
+    return json(out, status);
+  } catch (e) {
+    console.error("telegram-settings-failed", String(e).slice(0, 200));
+    return json({ error: "telegram-failed", message: "تعذّر الحفظ، حاول بعد قليل" }, 502);
+  }
+}
+
+// هوية العميل: قراءة ملفه بتوكنه تجعل Firestore تتحقق من التوقيع (كما في handleCreateOrder)
+async function verifiedCustomer(request, env) {
+  const idToken = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "").trim();
+  const uid = idToken ? decodeUid(idToken) : null;
+  if (!uid || !/^[\w-]+$/.test(uid)) return { error: json({ error: "unauthenticated" }, 401) };
+  const res = await fsFetch(env, idToken, `/users/${uid}`);
+  if (res.status === 401 || res.status === 403) return { error: json({ error: "unauthenticated" }, 401) };
+  if (res.status === 404) {
+    return { error: json({ error: "profile-missing", message: "تعذّر بدء الدفع، أعد تحميل الصفحة وحاول مجدداً" }, 403) };
+  }
+  if (!res.ok) return { error: json({ error: "profile-read-failed", message: "تعذّر بدء الدفع، حاول مجدداً" }, 502) };
+  const profile = docFields((await res.json()).fields);
+  const claims = JSON.parse(atob(idToken.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+  // حساب الضيف ليس موظفاً أبداً، مهما كُتب في ملفه، كما في قواعد قاعدة البيانات. لأعمال الإدارة
+  const staffProfile = claims.firebase?.sign_in_provider === "anonymous" ? null : profile;
+  return { uid, profile, staffProfile };
+}
+
+const onlineDisabled = () =>
+  json({ error: "online-payment-disabled", message: "الدفع الإلكتروني غير متاح حالياً" }, 403);
+
+async function handleCreateCheckout(request, env) {
+  if (!onlinePaymentsMode(env)) return onlineDisabled();
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: "invalid-body" }, 400);
+  }
+  if (!isOnlineMethod(body?.paymentMethod)) return json({ error: "invalid-payment-method" }, 400);
+
+  const caller = await verifiedCustomer(request, env);
+  if (caller.error) return caller.error;
+  const { uid, profile } = caller;
+
+  try {
+    const adminToken = await getFirestoreAdminToken(env);
+    const mine = await customerOrders(env, adminToken, uid);
+    if (openCount(mine) >= MAX_OPEN_ORDERS) {
+      return json({
+        error: "too-many-open-orders",
+        message: `لديك ${MAX_OPEN_ORDERS} طلبات قيد التنفيذ، اطلب مجدداً بعد استلام أحدها`,
+      }, 429);
+    }
+    const context = await loadOrderContext(env, adminToken, body, uid);
+    const priced = priceOrder({ request: body, ...context, allowOnline: true });
+    const key = await cartKey(priced);
+    // دفع ثم أغلق الصفحة فبقيت سلته: يُسأل قبل أن يدفعها مرة ثانية، والقرار له
+    const repeat = body.confirmRepeat === true ? null : findRepeatOrder(mine, key, new Date());
+    if (repeat) {
+      return json({ error: "repeat-paid-order", orderId: repeat, message: "لديك طلب مدفوع بنفس الأصناف" }, 409);
+    }
+    const now = new Date();
+    const store = firestoreStore(env, Promise.resolve(adminToken));
+    // دفعة سابقة للسلة نفسها لم يصلنا خبرها بعد (PAY-014)
+    const before = await checkOpenAttempts({ uid, key }, { env, store, moyasar: moyasarClient(env), now });
+    if (before.orderId && body.confirmRepeat !== true) {
+      return json({ error: "repeat-paid-order", orderId: before.orderId, message: "لديك طلب مدفوع بنفس الأصناف" }, 409);
+    }
+    if (before.waiting && body.confirmWaiting !== true) {
+      return json({ error: "payment-in-progress", message: "لديك دفعة قيد التأكيد" }, 409);
+    }
+    const amountHalalas = toHalalas(priced.total);
+    const checkoutId = newDocId();
+    await store.createCheckout(checkoutId, {
+      customerId: uid,
+      method: body.paymentMethod,
+      amountHalalas,
+      total: priced.total,
+      order: { ...priced, cartKey: key, customerId: uid, ...customerContact(profile, uid) },
+      state: "initiated",
+      open: true,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await replaceAttempts(before.attempts.filter((c) => c.id !== before.orderId), checkoutId, { store, now });
+    return json({ checkoutId, amountHalalas, total: priced.total, project: env.FIREBASE_PROJECT_ID });
+  } catch (e) {
+    if (e instanceof OrderRejected) return json({ error: e.code, message: e.message }, e.status);
+    console.error("create-checkout-failed", String(e));
+    return json({ error: "checkout-failed", message: "تعذّر بدء الدفع، حاول مجدداً" }, 502);
+  }
+}
+
+// صفحة الدفع تسأل هل صار للجلسة طلب، قبل عرض النموذج (PAY-008). بلا دخول: الصفحة ثابتة،
+// والرد رقم الجلسة نفسها فقط
+async function handleCheckoutState(request, env) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: "invalid-body" }, 400);
+  }
+  try {
+    const store = firestoreStore(env, () => getFirestoreAdminToken(env));
+    const { status, body: out } = await processCheckoutState({ checkoutId: body?.checkoutId }, { env, store });
+    return json(out, status);
+  } catch (e) {
+    console.error("checkout-state-failed", String(e));
+    return json({ error: "state-failed" }, 502);
+  }
+}
+
+async function handleCheckoutReturn(request, env) {
+  if (!onlinePaymentsMode(env)) return onlineDisabled();
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: "invalid-body" }, 400);
+  }
+  const caller = await verifiedCustomer(request, env);
+  if (caller.error) return caller.error;
+  try {
+    const store = firestoreStore(env, () => getFirestoreAdminToken(env));
+    const { status, body: out } = await processReturn(
+      { uid: caller.uid, checkoutId: body?.checkoutId, status: body?.status, paymentId: body?.paymentId },
+      { env, store, moyasar: moyasarClient(env) },
+    );
+    return json(out, status);
+  } catch (e) {
+    console.error("checkout-return-failed", String(e));
+    return json({ error: "return-failed", message: "تعذّر التحقق من الدفع، حدّث الصفحة" }, 502);
+  }
+}
+
+// واجهة ميسر بالمفتاح السري (يضعه المالك في أسرار Cloudflare، لا يراه أحد). للاسترجاع وحده
+function moyasarClient(env) {
+  const auth = "Basic " + btoa(env.MOYASAR_SECRET_KEY + ":");
+  const call = async (path, init = {}) => {
+    let res;
+    try {
+      // حد أقصى للانتظار: العميل العائد من صفحة الدفع لا ينتظر ميسر بطيئة. بعده النتيجة
+      // "غير مؤكدة"، فيكمل المسار السابق، ولا يُعاد استرداد لم يتأكد
+      res = await fetch("https://api.moyasar.com/v1" + path, {
+        ...init,
+        headers: { Authorization: auth, "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(8000),
+      });
+    } catch (e) {
+      return { ok: false, definitive: false, error: String(e).slice(0, 200) };
+    }
+    let body = null;
+    try { body = await res.json(); } catch { /* رد بلا JSON */ }
+    if (res.ok) return { ok: true, body };
+    // 4xx رفض صريح (لم يُنفذ شيء). 5xx غير مؤكد
+    return {
+      ok: false,
+      definitive: res.status >= 400 && res.status < 500,
+      error: String(body?.message ?? body?.type ?? res.status).slice(0, 200),
+    };
+  };
+  return {
+    getPayment: (id) => call("/payments/" + encodeURIComponent(id)),
+    voidPayment: (id) => call("/payments/" + encodeURIComponent(id) + "/void", { method: "POST" }),
+    // صفحة من كل الدفعات، الأحدث أولاً (للمطابقة، وللفحص الدوري)
+    listPayments: (page) => call("/payments?page=" + encodeURIComponent(page)),
+    // الدفعات المرفق بها رقم الجلسة (البيانات المرفقة قابلة للبحث في قائمة الدفعات)
+    findPayments: (checkoutId) => call("/payments?metadata%5Bcheckout_id%5D=" + encodeURIComponent(checkoutId)),
+    refund: (id, amount) => call("/payments/" + encodeURIComponent(id) + "/refund", {
+      method: "POST",
+      body: JSON.stringify({ amount }),
+    }),
+  };
+}
+
+async function handleReconciliation(request, env) {
+  if (!onlinePaymentsMode(env)) return onlineDisabled();
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: "invalid-body" }, 400);
+  }
+  const caller = await verifiedCustomer(request, env);
+  if (caller.error) return caller.error;
+  try {
+    const store = firestoreStore(env, () => getFirestoreAdminToken(env));
+    const { status, body: out } = await processReconciliation(
+      { uid: caller.uid, profile: caller.staffProfile, action: body?.action, day: body?.day },
+      { env, store, moyasar: moyasarClient(env) },
+    );
+    return json(out, status);
+  } catch (e) {
+    console.error("reconciliation-failed", String(e));
+    return json({ error: "reconciliation-failed", message: "تعذّرت المطابقة، حاول بعد قليل" }, 502);
+  }
+}
+
+async function runNightlyReconciliation(env) {
+  try {
+    // التوكن يُطلب عند أول قراءة فقط: الدالة تنتهي فوراً خارج وقتها
+    let tokenPromise;
+    const lazyToken = { then: (ok, fail) => (tokenPromise ??= getFirestoreAdminToken(env)).then(ok, fail) };
+    const doc = await nightlyReconciliation({ env, store: firestoreStore(env, lazyToken), moyasar: moyasarClient(env) });
+    if (doc) console.log("reconciliation", doc.day, doc.status, doc.diffsCount);
+  } catch (e) {
+    console.error("nightly-reconciliation-failed", String(e));
+  }
+}
+
+async function handleRefund(request, env, process = processRefund) {
+  if (!onlinePaymentsMode(env)) return onlineDisabled();
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: "invalid-body" }, 400);
+  }
+  const caller = await verifiedCustomer(request, env);
+  if (caller.error) return caller.error;
+  try {
+    const store = firestoreStore(env, () => getFirestoreAdminToken(env));
+    const { status, body: out } = await process(
+      { uid: caller.uid, profile: caller.staffProfile, orderId: body?.orderId, amount: body?.amount },
+      { env, store, moyasar: moyasarClient(env) },
+    );
+    return json(out, status);
+  } catch (e) {
+    console.error("refund-failed", String(e));
+    return json({ error: "refund-failed", message: "تعذّر الاسترجاع، حدّث الصفحة وتأكد من حالته قبل إعادة المحاولة" }, 502);
+  }
+}
+
+const MAX_WEBHOOK_BYTES = 64 * 1024;
+
+async function handleMoyasarWebhook(request, env) {
+  if (Number(request.headers.get("Content-Length") || 0) > MAX_WEBHOOK_BYTES) {
+    return json({ error: "too-large" }, 413);
+  }
+  let event;
+  try {
+    const text = await request.text();
+    if (text.length > MAX_WEBHOOK_BYTES) return json({ error: "too-large" }, 413);
+    event = JSON.parse(text);
+  } catch {
+    return json({ error: "invalid-body" }, 400);
+  }
+  try {
+    // التوكن يُطلب عند أول قراءة فقط، أي بعد التحقق من السر
+    let tokenPromise;
+    const lazyToken = { then: (ok, fail) => (tokenPromise ??= getFirestoreAdminToken(env)).then(ok, fail) };
+    const store = firestoreStore(env, lazyToken);
+    const { status, body } = await processWebhook(event, { env, store });
+    return json(body, status);
+  } catch (e) {
+    // 500 لتعيد ميسر الإرسال (حتى 5 مرات)؛ المعالجة آمنة للتكرار
+    console.error("moyasar-webhook-failed", String(e));
+    return json({ error: "internal" }, 500);
+  }
+}
+
 async function handleAcknowledgeUnavailable(request, env) {
   const authHeader = request.headers.get("Authorization") || "";
   const idToken = authHeader.replace(/^Bearer\s+/i, "").trim();
   const uid = idToken ? decodeUid(idToken) : null;
   if (!uid) return json({ error: "unauthenticated" }, 401);
 
-  let orderId;
+  let orderId, itemIds;
   try {
-    ({ orderId } = await request.json());
+    ({ orderId, itemIds } = await request.json());
   } catch {
     return json({ error: "invalid-body" }, 400);
   }
@@ -434,27 +1022,41 @@ async function handleAcknowledgeUnavailable(request, env) {
     return json({ error: "orderId-required" }, 400);
   }
 
-  const failure = { error: "update-failed", message: "تعذّر تحديث طلبك، حاول مجدداً" };
+  const failure = { error: "update-failed", message: "تعذّر تحديث الطلب، حاول مجدداً" };
   try {
-    // القراءة بتوكن العميل تتحقق من صحته، ثم نتأكد أن الطلب طلبه هو
+    // القراءة بتوكن المتصل تتحقق من صحته، ثم نتأكد أن الطلب طلبه هو، أو أنه موظف اتصل بالعميل
     const orderRes = await fsFetch(env, idToken, `/orders/${orderId}`);
     if (!orderRes.ok) return json({ error: "order-not-found-or-forbidden", message: failure.message }, 403);
     const doc = await orderRes.json();
     const order = docFields(doc.fields);
-    if (order.customerId !== uid) {
-      return json({ error: "order-not-found-or-forbidden", message: failure.message }, 403);
+    const byCustomer = order.customerId === uid;
+    if (!byCustomer) {
+      const caller = await verifiedCustomer(request, env);
+      if (caller.error || !canAnswerForCustomer(caller.staffProfile)) {
+        return json({ error: "order-not-found-or-forbidden", message: failure.message }, 403);
+      }
     }
 
     const changes = removeUnavailableItems(order);
     if (!changes) return json({ ok: true, alreadyDone: true });
+    // الموافقة على ما رآه العميل أو ما قيل له فقط. النسخ الأقدم من التطبيق لا ترسل القائمة
+    const same = (ids) => JSON.stringify([...new Set(ids)].sort());
+    if (itemIds !== undefined && (!Array.isArray(itemIds) || same(itemIds) !== same(order.unavailableItemIds))) {
+      return json({ error: "items-changed", message: "تغيّرت الأصناف غير المتوفرة، راجعها من جديد" }, 409);
+    }
 
-    const fields = { ...changes, updatedAt: new Date() };
-    const mask = Object.keys(fields).map((f) => `updateMask.fieldPaths=${f}`).join("&");
-    const precondition = `currentDocument.updateTime=${encodeURIComponent(doc.updateTime)}`;
+    const fields = { ...changes, unavailableAnsweredBy: byCustomer ? "customer" : uid, updatedAt: new Date() };
     const adminToken = await getFirestoreAdminToken(env);
-    const patchRes = await fsFetch(env, adminToken, `/orders/${orderId}?${mask}&${precondition}`, {
-      method: "PATCH",
-      body: JSON.stringify({ fields: toFsFields(fields) }),
+    // بشرط أن الطلب لم يتغير منذ قراءته، فلا يُكتب رد على قائمة أُلغيت في اللحظة نفسها
+    const patchRes = await fsFetch(env, adminToken, ":commit", {
+      method: "POST",
+      body: JSON.stringify({
+        writes: [{
+          update: { name: doc.name, fields: toFsFields(fields) },
+          updateMask: { fieldPaths: Object.keys(fields) },
+          currentDocument: { updateTime: doc.updateTime },
+        }],
+      }),
     });
     if (!patchRes.ok) {
       console.error("ack-unavailable-patch-failed", await patchRes.text());
@@ -816,7 +1418,7 @@ const STAFF_LOOKUP_ERRORS = {
 };
 
 async function verifyOtpServerSide(env, e164, otp) {
-  const res = await fetch(`${authenticaOrigin(env)}/api/v2/verify-otp`, {
+  const res = await authenticaFetch(env, "/api/v2/verify-otp", {
     method: "POST",
     headers: {
       "X-Authorization": env.AUTHENTICA_KEY,
@@ -864,7 +1466,7 @@ async function handleCustomerLoginOtp(request, env) {
   if (typeof otp !== "string" || otp.trim().length < 4) {
     return json({ error: "invalid-body", message: "رمز التحقق مطلوب" }, 400);
   }
-  if (!env.AUTHENTICA_KEY) return json({ error: "otp-not-configured" }, 503);
+  if (!otpConfigured(env)) return json({ error: "otp-not-configured" }, 503);
 
   const e164 = normalizePhone(phone.trim());
   if (!/^\+\d{9,15}$/.test(e164)) {
@@ -971,7 +1573,7 @@ async function handleVerifyResetOtp(request, env) {
   if (typeof otp !== "string" || otp.trim().length < 4) {
     return json({ error: "invalid-body", message: "رمز التحقق مطلوب" }, 400);
   }
-  if (!env.AUTHENTICA_KEY || !env.OTP_RATE) return json({ error: "otp-not-configured" }, 503);
+  if (!otpConfigured(env) || !env.OTP_RATE) return json({ error: "otp-not-configured" }, 503);
 
   const e164 = normalizePhone(phone.trim());
   const check = await verifyOtpLimited(env, e164, () => verifyOtpServerSide(env, e164, otp));
@@ -1007,7 +1609,7 @@ async function handleResetPasswordByOtp(request, env) {
   if (typeof newPassword !== "string" || newPassword.length < 6 || newPassword.length > 128) {
     return json({ error: "weak-password", message: "كلمة المرور يجب أن تكون 6 أحرف على الأقل" }, 400);
   }
-  if (!env.AUTHENTICA_KEY) return json({ error: "otp-not-configured" }, 503);
+  if (!otpConfigured(env)) return json({ error: "otp-not-configured" }, 503);
 
   const e164 = normalizePhone(phone.trim());
   if (byToken) {
@@ -1096,7 +1698,7 @@ async function sendOtpLimited(request, env, e164, deliver = true) {
   }
 
   if (deliver) {
-    const res = await fetch(`${authenticaOrigin(env)}/api/v2/send-otp`, {
+    const res = await authenticaFetch(env, "/api/v2/send-otp", {
       method: "POST",
       headers: {
         "X-Authorization": env.AUTHENTICA_KEY,
@@ -1128,7 +1730,7 @@ async function sendOtpLimited(request, env, e164, deliver = true) {
 async function handleOtpSend(request, env) {
   const { e164, error } = await readOtpPhone(request);
   if (error) return error;
-  if (!env.AUTHENTICA_KEY) return json({ error: "otp-not-configured" }, 503);
+  if (!otpConfigured(env)) return json({ error: "otp-not-configured" }, 503);
   return sendOtpLimited(request, env, e164);
 }
 
@@ -1136,7 +1738,7 @@ async function handleOtpSend(request, env) {
 async function handleStaffOtpSend(request, env) {
   const { e164, error } = await readOtpPhone(request);
   if (error) return error;
-  if (!env.AUTHENTICA_KEY) return json({ error: "otp-not-configured" }, 503);
+  if (!otpConfigured(env)) return json({ error: "otp-not-configured" }, 503);
   const staff = await findStaffByPhone(env, e164);
   return sendOtpLimited(request, env, e164, !staff.error);
 }
@@ -1151,14 +1753,14 @@ async function handleOtpVerify(request, env) {
   if (typeof phone !== "string" || typeof otp !== "string") {
     return json({ error: "phone-and-otp-required" }, 400);
   }
-  if (!env.AUTHENTICA_KEY) return json({ error: "otp-not-configured" }, 503);
+  if (!otpConfigured(env)) return json({ error: "otp-not-configured" }, 503);
 
   // رفض Authentica لمفتاحنا ليس خطأ من المستخدم، فلا يُعدّ عليه
   const serviceAuthFailed = new Error("otp-service-auth-failed");
   let check;
   try {
     check = await verifyOtpLimited(env, normalizePhone(phone.trim()), async () => {
-      const res = await fetch(`${authenticaOrigin(env)}/api/v2/verify-otp`, {
+      const res = await authenticaFetch(env, "/api/v2/verify-otp", {
         method: "POST",
         headers: {
           "X-Authorization": env.AUTHENTICA_KEY,
@@ -1201,6 +1803,25 @@ export default {
     if (url.pathname === "/orders/acknowledge-unavailable") {
       return handleAcknowledgeUnavailable(request, env);
     }
+    if (url.pathname === "/checkouts") return handleCreateCheckout(request, env);
+    if (url.pathname === "/checkouts/return") return handleCheckoutReturn(request, env);
+    if (url.pathname === "/checkouts/state") return handleCheckoutState(request, env);
+    if (url.pathname === "/orders/refund") return handleRefund(request, env);
+    if (url.pathname === "/orders/refund/manual") return handleRefund(request, env, processManualRefund);
+    if (url.pathname === "/payments/reconciliation") return handleReconciliation(request, env);
+    if (url.pathname === "/telegram/settings") return handleTelegramSettings(request, env);
+    if (url.pathname === "/telegram/webhook") return handleTelegramWebhook(request, env);
+    if (url.pathname === "/payments/moyasar/webhook") return handleMoyasarWebhook(request, env);
     return json({ error: "not-found" }, 404);
+  },
+
+  async scheduled(event, env, ctx) {
+    // البوت كل دقيقة، عدا التي يقرأ فيها فحص الدفعات قائمته الطويلة: عدد الاتصالات في
+    // الدورة محدود، وتأكيد الدفع أولى من التنبيه
+    const tick = new Date(event.scheduledTime ?? Date.now()).getUTCMinutes() % 10;
+    if (env.TELEGRAM_BOT_TOKEN && tick !== 0) ctx.waitUntil(runTelegramAlerts(env, tick === 1));
+    if (!onlinePaymentsMode(env)) return;
+    ctx.waitUntil(runPendingPaymentsCheck(env));
+    ctx.waitUntil(runNightlyReconciliation(env));
   },
 };

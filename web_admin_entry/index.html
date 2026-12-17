@@ -33,11 +33,18 @@
        المطبخ، رغم أن لوحة الإدارة الفعلية جزء من نفس حزمة فلاتر الرئيسية.
        بعد التثبيت، فتح الأيقونة يذهب مباشرة لـ /#/staff-login عبر
        start_url في manifest.json، بلا المرور بهذه الصفحة الوسيطة مرة ثانية -->
+  <script src="/hosts.js"></script>
   <script>
-    // نحفظ السياق (إدارة) في localStorage قبل التحويل حتى يقرأه التطبيق الرئيسي
-    // ويُبدِّل manifest التثبيت لـ "إدارة Meals" بدل "Meals"
-    try { localStorage.setItem('mlz_ctx', 'admin'); } catch(e) {}
-    window.location.replace('/#/staff-login');
+    // بعناوين مستقلة (hosts.js): الإدارة على عنوان الموظفين، فالرابط القديم ينتقل له
+    var H = window.__HOSTS__ || {};
+    if (H.site && H.staff && window.location.origin !== H.staff) {
+      window.location.replace(H.staff + '/#/staff-login');
+    } else {
+      // نحفظ السياق (إدارة) في localStorage قبل التحويل حتى يقرأه التطبيق الرئيسي
+      // ويُبدِّل manifest التثبيت لـ "إدارة Meals" بدل "Meals"
+      try { localStorage.setItem('mlz_ctx', 'admin'); } catch(e) {}
+      window.location.replace('/#/staff-login');
+    }
   </script>
 </body>
 </html>

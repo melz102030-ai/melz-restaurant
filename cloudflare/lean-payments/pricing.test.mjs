@@ -9,6 +9,7 @@ import {
   setOptionAvailability,
   OrderRejected,
   customerContact,
+  verifiedPhone,
 } from "./pricing.js";
 
 const OPEN_SETTINGS = { minOrderAmount: 5, deliveryFee: 10, openTime: "", closeTime: "" };
@@ -172,6 +173,21 @@ test("اسم العميل ورقمه يُقصَّان قبل وصولهما لل
   assert.deepEqual(customerContact(null), { customerName: "", customerPhone: "" });
 });
 
+test("رقم الطلب هو رقم الدخول برمز التحقق، لا الرقم المكتوب في الملف", () => {
+  const profile = { name: "سارة", phone: "0599999999", role: "customer" };
+  assert.deepEqual(customerContact(profile, "c_966512345678"), { customerName: "سارة", customerPhone: "0512345678" });
+  // رقم دولي من خارج السعودية يبقى بصيغته الدولية
+  assert.equal(customerContact(profile, "c_201001234567").customerPhone, "+201001234567");
+  // جلسة ضيف قديمة بلا رقم موثَّق: يُطلب الدخول
+  assert.throws(() => customerContact(profile, "AnonGuestUid123"),
+    (e) => e instanceof OrderRejected && e.code === "login-required" && e.status === 401);
+  assert.throws(() => customerContact(profile, "c_12"), (e) => e.code === "login-required");
+  // الموظف يطلب برقمه المسجّل من الإدارة
+  assert.equal(customerContact({ name: "مدير", phone: "0500000002", role: "admin" }, "staffUid").customerPhone, "0500000002");
+  assert.equal(verifiedPhone("c_966512345678"), "0512345678");
+  assert.equal(verifiedPhone(undefined), null);
+});
+
 test("الحد الأدنى وطرق الدفع", () => {
   const one = { items: [{ itemId: "burger", quantity: 1 }] };
   rejectsWith(() => price(one, { ...OPEN_SETTINGS, minOrderAmount: 100 }), "below-minimum");
@@ -180,6 +196,24 @@ test("الحد الأدنى وطرق الدفع", () => {
   rejectsWith(() => price({ ...one, paymentMethod: "card" }), "payment-not-allowed");
   const r = price({ ...one, paymentMethod: "manualBankTransfer" }, { ...OPEN_SETTINGS, bankIban: "SA00" });
   assert.equal(r.paymentMethod, "manualBankTransfer");
+});
+
+test("مدى وApple Pay: عبر جلسة الدفع فقط، وبمفتاح الإيقاف مفعّلاً", () => {
+  const one = { items: [{ itemId: "burger", quantity: 1 }] };
+  const on = { ...OPEN_SETTINGS, onlinePaymentEnabled: true };
+  const online = (method, settings, allowOnline) =>
+    priceOrder({ request: { orderType: "pickup", ...one, paymentMethod: method }, settings, zones: [], itemsById, combosById, allowOnline });
+  // مسار الطلبات العادي لا يقبلهما أبداً
+  for (const m of ["mada", "applePay"]) rejectsWith(() => online(m, on, false), "payment-not-allowed");
+  // جلسة الدفع: مفتاح الإيقاف مطفأ أو غير مضبوط يرفض
+  rejectsWith(() => online("mada", OPEN_SETTINGS, true), "online-payment-disabled");
+  rejectsWith(() => online("mada", { ...on, onlinePaymentEnabled: "true" }, true), "online-payment-disabled");
+  assert.equal(online("mada", on, true).paymentMethod, "mada");
+  assert.equal(online("applePay", on, true).paymentMethod, "applePay");
+  // فيزا وماستركارد خارج القرار D-016
+  rejectsWith(() => online("card", on, true), "payment-not-allowed");
+  // الطلب النقدي لا يتأثر بالمفتاح
+  assert.equal(price(one, on).paymentMethod, "cash");
 });
 
 test("التوصيل: رسم ثابت، نطاقات، خارج النطاق، وتعطيل التوصيل يحوّل لاستلام", () => {
@@ -231,6 +265,74 @@ test("أوقات العمل بتوقيت الرياض بغض النظر عن ا�
   );
 });
 
+test("وضع الصيانة: يُرفض العميل ولو كان المطعم مفتوحاً، ورقم التجربة يطلب ولو كان مغلقاً", () => {
+  const itemsById = new Map([["a", { id: "a", name: "a", price: 50 }]]);
+  const place = (settings, tester) => priceOrder({
+    request: { paymentMethod: "cash", orderType: "pickup", items: [{ itemId: "a", quantity: 1, options: [] }] },
+    settings: { ...OPEN_SETTINGS, ...settings }, zones: [], itemsById, combosById: new Map(), tester,
+  });
+  rejectsWith(() => place({ maintenanceMode: true }), "maintenance");
+  rejectsWith(() => place({ maintenanceMode: true }, false), "maintenance");
+  assert.equal(place({ maintenanceMode: true, isOpen: false, allowOrders: false }, true).total, 50);
+  // خارج الصيانة لا ميزة لرقم التجربة، وما ليس true لا يفعّلها
+  rejectsWith(() => place({ isOpen: false }, true), "restaurant-closed");
+  assert.equal(place({ maintenanceMode: false }).total, 50);
+});
+
+// وجبة مجمّعة من أصناف بأسعارها في المنيو، كما يبنيها الخادم ثم يحدد المطبخ ما نفد
+const mealOrder = (mealPrice, prices, { quantity = 1, extra = [] } = {}) => {
+  const items = new Map(Object.entries(prices).map(([id, p]) => [id, { id, name: id, price: p }]));
+  const meal = { id: "m", name: "وجبة", price: mealPrice, items: Object.keys(prices).map((itemId) => ({ itemId })) };
+  const r = priceOrder({
+    request: { paymentMethod: "cash", orderType: "pickup", items: extra, combos: [{ comboId: "m", quantity }] },
+    settings: OPEN_SETTINGS, zones: [], itemsById: items, combosById: new Map([["m", meal]]),
+  });
+  return { ...r, status: "confirmed" };
+};
+const without = (order, ...ids) => removeUnavailableItems({ ...order, unavailableItemIds: ids });
+
+test("وجبة نقص منها صنف: يُخصم سعره من الوجبة، وتبقى بسطرها وبقية أصنافها", () => {
+  const order = mealOrder(40, { burger: 24, fries: 8, cola: 8 });
+  assert.equal(order.total, 40);
+  assert.deepEqual(order.items.map((i) => i.price), [40, 0, 0, 0]);
+  const r = without(order, "cola");
+  assert.equal(r.total, 32);
+  assert.deepEqual(r.items.map((i) => [i.menuItemId, i.price]), [["combo_m", 32], ["burger", 0], ["fries", 0]]);
+  // نقص ثانٍ بعد الأول
+  assert.equal(without({ ...order, ...r }, "fries").total, 24);
+  // الكمية 2: يُخصم من كل وجبة
+  assert.equal(without(mealOrder(40, { burger: 24, fries: 8, cola: 8 }, { quantity: 2 }), "cola").total, 64);
+});
+
+test("وجبة سعرها غير مجموع أصنافها: الأنصبة بالنسبة، ومجموعها سعر الوجبة بالهللة", () => {
+  assert.equal(without(mealOrder(30, { burger: 24, fries: 8, cola: 8 }), "cola").total, 24);
+  for (const [meal, prices] of [[30, { a: 7, b: 11, c: 13 }], [29.99, { a: 1, b: 1, c: 1 }], [10, { a: 0, b: 0, c: 0 }], [50, { a: 12.5, b: 3.33, c: 0 }]]) {
+    const order = mealOrder(meal, prices);
+    const shares = order.items.slice(1).map((i) => i.comboShare);
+    assert.ok(shares.every((s) => s >= 0), `نصيب سالب: ${shares}`);
+    assert.equal(Math.round(shares.reduce((s, x) => s + x, 0) * 100), Math.round(meal * 100));
+  }
+});
+
+test("نفدت كل أصناف الوجبة: تزول بسعرها، وإن لم يبق غيرها فلا يُعتمد الطلب", () => {
+  const order = mealOrder(40, { burger: 24, fries: 8, cola: 8 }, { extra: [{ itemId: "fries", quantity: 1 }] });
+  assert.equal(order.total, 48);
+  const r = without(order, "burger", "cola");
+  // البطاطس المستقلة 8، والوجبة بقي منها بطاطس بـ 8
+  assert.equal(r.total, 16);
+  rejectsWith(() => without(order, "burger", "fries", "cola"), "nothing-left");
+  const alone = { ...order, items: [...order.items, { menuItemId: "salad", name: "سلطة", price: 5, quantity: 1 }] };
+  const left = without(alone, "burger", "fries", "cola");
+  assert.deepEqual(left.items.map((i) => i.menuItemId), ["salad"]);
+  assert.equal(left.total, 5);
+});
+
+test("طلب قديم بلا أنصبة محفوظة: يبقى سعر الوجبة كما كان", () => {
+  const order = mealOrder(40, { burger: 24, cola: 16 });
+  const old = { ...order, items: order.items.map(({ comboShare: _omit, ...i }) => i) };
+  assert.equal(without(old, "cola").total, 40);
+});
+
 test("إزالة الأصناف غير المتوفرة تعيد الحساب من الأسطر المحفوظة ورسوم التوصيل", () => {
   const order = {
     status: "confirmed",
@@ -247,7 +349,9 @@ test("إزالة الأصناف غير المتوفرة تعيد الحساب م
   assert.equal(r.subtotal, 37);
   assert.equal(r.total, 47);
   assert.deepEqual(r.unavailableItemIds, []);
-  assert.equal(r.status, "pending", "يعود للمطبخ طلباً جديداً");
+  // ORD-013: يكمل من مرحلته، فلا تتغير حالته ولا وقت تحضيره
+  assert.equal(r.unavailableAt, null);
+  for (const field of ["status", "estimatedTime", "estimatedMinutes", "estimatedSetAt"]) assert.ok(!(field in r), field);
 
   assert.equal(removeUnavailableItems({ ...order, unavailableItemIds: [] }), null, "نقرة مكررة لا تغيّر شيئاً");
   rejectsWith(() => removeUnavailableItems({ ...order, status: "cancelled" }), "order-closed");

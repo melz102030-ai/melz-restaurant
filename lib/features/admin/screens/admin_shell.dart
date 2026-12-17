@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../../core/config/tenant.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_permissions.dart';
 import '../../../core/models/user_model.dart';
 import '../../../core/providers/auth_provider.dart';
 import '../../../shared/utils/kitchen_redirect.dart';
+import '../widgets/payment_alert_banner.dart';
 
 const double _railCollapsedWidth = 64;
 const double _railExpandedWidth = 220;
@@ -56,7 +58,7 @@ class _AdminShellState extends ConsumerState<AdminShell> {
 
   // مجمّعة تحت عناوين أقسام منطقية بدل قائمة مسطّحة واحدة — يظهر عنوان
   // القسم فقط عند التوسيع؛ في الوضع المطوي يفصل بينها خط رفيع فقط
-  static const List<_NavSection> _navSections = [
+  static final List<_NavSection> _navSections = [
     (title: null, items: [
       (icon: Icons.dashboard_outlined, label: 'لوحة التحكم', route: '/admin', perm: Perm.dashboard),
     ]),
@@ -84,8 +86,12 @@ class _AdminShellState extends ConsumerState<AdminShell> {
     ]),
     (title: 'عام', items: [
       (icon: Icons.bar_chart_outlined,    label: 'التقارير',  route: '/admin/reports',  perm: Perm.reports),
+      if (Tenant.onlinePaymentsAvailable)
+        (icon: Icons.fact_check_outlined, label: 'مطابقة المدفوعات', route: '/admin/reconciliation', perm: Perm.orders),
       (icon: Icons.support_agent_outlined, label: 'الدعم الفني', route: '/admin/support', perm: Perm.support),
       (icon: Icons.settings_outlined,     label: 'الإعدادات', route: '/admin/settings', perm: Perm.settings),
+      if (Tenant.onlinePaymentsAvailable)
+        (icon: Icons.send_outlined,       label: 'تنبيهات تيليجرام', route: '/admin/telegram', perm: Perm.settings),
       (icon: Icons.gavel_outlined,        label: 'السياسات والشروط', route: '/admin/legal', perm: Perm.settings),
       (icon: Icons.delete_sweep_outlined, label: 'مسح سجل الطلبات', route: '/admin/clear-history', perm: Perm.clearHistory),
     ]),
@@ -140,7 +146,12 @@ class _AdminShellState extends ConsumerState<AdminShell> {
             bottom: 0,
             left: _railCollapsedWidth,
             right: 0,
-            child: widget.child,
+            child: Column(
+              children: [
+                const PaymentAlertBanner(),
+                Expanded(child: widget.child),
+              ],
+            ),
           ),
 
           Positioned(

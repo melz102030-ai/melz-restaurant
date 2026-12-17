@@ -93,7 +93,7 @@ test("صلاحيات: لا أحد يرقّي نفسه، ويعدّل بيانا�
   await assertFails(updateDoc(doc(db, "users/guest1"), { role: "admin" }));
   await assertFails(updateDoc(doc(db, "users/guest1"), { permissions: { menu: true } }));
   await assertFails(updateDoc(doc(db, "users/guest1"), { systemRole: "assistantAdmin" }));
-  await assertSucceeds(updateDoc(doc(db, "users/guest1"), { name: "اسم جديد", phone: "0522222222" }));
+  await assertSucceeds(updateDoc(doc(db, "users/guest1"), { name: "اسم جديد" }));
   await assertFails(updateDoc(doc(db, "users/guest2"), { name: "تخريب" }));
   await assertFails(updateDoc(doc(staff("kitchen1"), "users/kitchen1"), { role: "admin" }));
   // الرقم السري لتوفر الأصناف: يحفظه صاحب الحساب لنفسه فقط
@@ -169,6 +169,58 @@ test("الطلبات: العميل يلغي طلبه وهو بالانتظار،
 
   await seed((db) => setDoc(doc(db, "orders/o1"), order({ status: "outForDelivery", unavailableItemIds: ["a"] })));
   await assertFails(cancel(guest("guest1")));
+});
+
+test("وضع الصيانة: أرقام التجربة يديرها صاحب صلاحية ساعات العمل، ولا يقرأ العميل إلا نفسه", async () => {
+  await seed(async (db) => {
+    await setDoc(doc(db, "maintenance_testers/guest1"), { phone: "+966500000000" });
+    await setDoc(doc(db, "users/hoursAdmin"), { role: "admin", name: "س", phone: "0588888888", permissions: { workHours: true } });
+  });
+  const at = (db, id = "guest1") => doc(db, `maintenance_testers/${id}`);
+  await assertSucceeds(getDoc(at(guest("guest1"))));
+  await assertSucceeds(getDoc(at(guest("guest2"), "guest2")));
+  await assertFails(getDoc(at(guest("guest2"))));
+  for (const db of [guest("guest1"), staff("kitchen1"), staff("driver1"), staff("ordersAdmin")]) {
+    await assertFails(getDocs(collection(db, "maintenance_testers")));
+    await assertFails(setDoc(at(db, "x"), { phone: "1" }));
+    await assertFails(setDoc(doc(db, "settings/restaurant"), { maintenanceMode: false }, { merge: true }));
+  }
+  for (const db of [staff("hoursAdmin"), staff("admin1")]) {
+    await assertSucceeds(getDocs(collection(db, "maintenance_testers")));
+    await assertSucceeds(setDoc(at(db, "x"), { phone: "1" }));
+    await assertSucceeds(deleteDoc(at(db, "x")));
+    await assertSucceeds(setDoc(doc(db, "settings/restaurant"), { maintenanceMode: true }, { merge: true }));
+  }
+});
+
+test("ORD-013: الطلب الموقوف على رد العميل لا يتقدم، ويُلغى، ويكمل بعد الرد", async () => {
+  const put = (over) => seed((db) => setDoc(doc(db, "orders/o1"), order({ unavailableItemIds: ["a"], ...over })));
+  const set = (who, fields) => updateDoc(doc(staff(who), "orders/o1"), { updatedAt: new Date(), ...fields });
+  for (const [from, to] of [["pending", "preparing"], ["pending", "confirmed"], ["confirmed", "preparing"], ["preparing", "ready"], ["ready", "delivered"]]) {
+    for (const who of ["kitchen1", "admin1"]) {
+      await put({ status: from });
+      await assertFails(set(who, { status: to }));
+      await assertSucceeds(set(who, { status: "cancelled" }));
+    }
+    // بعد الرد، أو إن وُجدت الأصناف
+    await put({ status: from });
+    await assertSucceeds(set("kitchen1", { unavailableItemIds: [], unavailableAt: null }));
+    await assertSucceeds(set("kitchen1", { status: to }));
+  }
+  // أطول مسار مسموح في القاعدة: مدير بصلاحية المطبخ وحدها وطلب إلكتروني مدفوع
+  await seed((db) => setDoc(doc(db, "users/kitchenAdmin"), { role: "admin", name: "م", phone: "0577777777", permissions: { kitchen: true } }));
+  for (const [from, to] of [["pending", "preparing"], ["preparing", "ready"], ["ready", "delivered"], ["ready", "cancelled"]]) {
+    await put({ status: from, paymentMethod: "applePay", paymentStatus: "paid", unavailableItemIds: to === "cancelled" ? ["a"] : [] });
+    await assertSucceeds(set("kitchenAdmin", { status: to }));
+  }
+  await put({ status: "ready", driverId: "driver1" });
+  await assertFails(set("driver1", { status: "outForDelivery", pickedUpAt: new Date() }));
+  // خرج مع المندوب قبل تحديد الأصناف: يُسلَّم
+  await put({ status: "outForDelivery", driverId: "driver1" });
+  await assertSucceeds(set("driver1", { status: "delivered" }));
+  // من سجّل الرد يكتبه الخادم وحده
+  await put({ status: "pending" });
+  await assertFails(set("kitchen1", { unavailableAnsweredBy: "customer" }));
 });
 
 test("الطلبات: الحالة تتقدم بالترتيب ولا ترجع، حتى للمدير", async () => {
@@ -257,6 +309,63 @@ test("الطلبات: حالة الدفع لا يكتبها المطبخ ولا 
   await assertSucceeds(pay(staff("admin1"), "refunded"));
 });
 
+test("الدفع الإلكتروني (مدى، Apple Pay): لا تسليم قبل تأكيد ميسر، ولا أحد يكتب حقول الدفع (المرحلة 2)", async () => {
+  for (const method of ["mada", "applePay"]) {
+    // بانتظار التأكيد: التحضير مسموح، والخروج للتوصيل والتسليم ممنوعان على الجميع
+    await seed((d) => setDoc(doc(d, "orders/o1"), order({
+      status: "ready", driverId: "driver1", paymentMethod: method, paymentStatus: "pending",
+    })));
+    await assertFails(updateDoc(doc(staff("kitchen1"), "orders/o1"), { status: "delivered", updatedAt: new Date() }));
+    await assertFails(updateDoc(doc(staff("admin1"), "orders/o1"), { status: "outForDelivery", updatedAt: new Date() }));
+    await assertFails(updateDoc(doc(staff("driver1"), "orders/o1"), { status: "outForDelivery", updatedAt: new Date() }));
+    await seed((d) => setDoc(doc(d, "orders/o1"), order({ status: "pending", paymentMethod: method, paymentStatus: "pending" })));
+    await assertSucceeds(updateDoc(doc(staff("kitchen1"), "orders/o1"), { status: "preparing", updatedAt: new Date() }));
+
+    // حقول الدفع للخادم وحده، حتى للمدير
+    for (const field of ["paymentStatus", "paymentId", "paidAt", "paidAmount", "paymentConfirmedBy", "paymentIssue", "paymentOpen", "paymentCheck", "checkoutId", "refundedAt", "refundedAmount", "manualRefundedAmount", "manualRefundedAt", "manualRefundedBy"]) {
+      await assertFails(updateDoc(doc(staff("admin1"), "orders/o1"), { [field]: "x" }));
+      await assertFails(updateDoc(doc(staff("ordersAdmin"), "orders/o1"), { [field]: "x" }));
+    }
+
+    // المؤكَّد دفعه يُسلَّم عادياً
+    await seed((d) => setDoc(doc(d, "orders/o1"), order({ status: "ready", paymentMethod: method, paymentStatus: "paid" })));
+    await assertSucceeds(updateDoc(doc(staff("kitchen1"), "orders/o1"), { status: "delivered", updatedAt: new Date() }));
+
+    // العميل لا يلغي طلبه المدفوع إلكترونياً بنفسه (الاسترداد عبر المطعم)
+    await seed((d) => setDoc(doc(d, "orders/o1"), order({ status: "pending", paymentMethod: method, paymentStatus: "paid" })));
+    await assertFails(updateDoc(doc(guest("guest1"), "orders/o1"), { status: "cancelled", updatedAt: new Date() }));
+
+    // إلا عند نفاد أصناف حدّدها المدير: يلغي ويسترجع المدير المبلغ
+    for (const status of ["pending", "preparing", "ready"]) {
+      await seed((d) => setDoc(doc(d, "orders/o1"), order({ status, paymentMethod: method, paymentStatus: "paid", unavailableItemIds: ["a"] })));
+      await assertFails(updateDoc(doc(guest("guest2"), "orders/o1"), { status: "cancelled", updatedAt: new Date() }));
+      await assertSucceeds(updateDoc(doc(guest("guest1"), "orders/o1"), { status: "cancelled", updatedAt: new Date() }));
+    }
+    await seed((d) => setDoc(doc(d, "orders/o1"), order({ status: "outForDelivery", driverId: "driver1", paymentMethod: method, paymentStatus: "paid", unavailableItemIds: ["a"] })));
+    await assertFails(updateDoc(doc(guest("guest1"), "orders/o1"), { status: "cancelled", updatedAt: new Date() }));
+  }
+
+  // الطلب النقدي لم يتأثر: يُسلَّم بلا دفع مسبق، ويلغيه العميل وهو بالانتظار
+  await seed((d) => setDoc(doc(d, "orders/o1"), order({ status: "ready", paymentMethod: "cash", paymentStatus: "pending" })));
+  await assertSucceeds(updateDoc(doc(staff("kitchen1"), "orders/o1"), { status: "delivered", updatedAt: new Date() }));
+  await seed((d) => setDoc(doc(d, "orders/o1"), order({ status: "pending", paymentMethod: "cash" })));
+  await assertSucceeds(updateDoc(doc(guest("guest1"), "orders/o1"), { status: "cancelled", updatedAt: new Date() }));
+
+  // جلسات الدفع وسجل الإشعارات: لا يصل إليها أي متصفح
+  await seed(async (d) => {
+    await setDoc(doc(d, "checkouts/c1"), { customerId: "guest1", amountHalalas: 1000 });
+    await setDoc(doc(d, "payment_events/e1"), { type: "payment_paid" });
+    await setDoc(doc(d, "telegram/config"), { chatId: "-100" });
+  });
+  for (const db of [guest("guest1"), staff("admin1"), staff("kitchen1")]) {
+    await assertFails(getDoc(doc(db, "checkouts/c1")));
+    await assertFails(getDoc(doc(db, "payment_events/e1")));
+    await assertFails(getDoc(doc(db, "telegram/config")));
+    await assertFails(setDoc(doc(db, "telegram/config"), { chatId: "-200" }));
+    await assertFails(setDoc(doc(db, "checkouts/c2"), { customerId: "guest1" }));
+  }
+});
+
 test("القائمة: الجميع يقرأ، والمطبخ يغيّر توفر الصنف فقط", async () => {
   await assertSucceeds(getDoc(doc(env.unauthenticatedContext().firestore(), "menu_items/m1")));
   await assertFails(updateDoc(doc(guest("guest1"), "menu_items/m1"), { price: 1 }));
@@ -334,10 +443,8 @@ test("ملخصات التقارير: لمن له صلاحية التقارير �
 test("حدود الطول: الملف الشخصي ورسائل الدعم", async () => {
   const long = (n) => "ا".repeat(n);
   const me = doc(guest("guest1"), "users/guest1");
-  await assertSucceeds(updateDoc(me, { name: long(60), phone: "5".repeat(20) }));
+  await assertSucceeds(updateDoc(me, { name: long(60) }));
   await assertFails(updateDoc(me, { name: long(61) }));
-  await assertFails(updateDoc(me, { phone: "5".repeat(21) }));
-  await assertSucceeds(updateDoc(me, { phone: null }));
 
   const plain = { role: "customer", extraRoles: [], systemRole: "none", permissions: {} };
   await assertFails(setDoc(doc(guest("new1"), "users/new1"), { ...plain, name: long(61) }));
@@ -395,10 +502,13 @@ test("صلاحيات المدراء: حماية المدير الأعلى ومس
   await assertSucceeds(updateDoc(doc(top, "menu_items/m1"), { price: 9 }));
 });
 
-test("الموظف لا يغيّر رقمه ولا يأخذ أحد رقم المدير الأعلى، والعميل يعدّل رقمه", async () => {
+test("لا أحد يغيّر رقمه بنفسه، موظفاً كان أو عميلاً، ولا يأخذ أحد رقم المدير الأعلى", async () => {
   await assertFails(updateDoc(doc(staff("kitchen1"), "users/kitchen1"), { phone: "0599999999" }));
   await assertSucceeds(updateDoc(doc(staff("kitchen1"), "users/kitchen1"), { name: "اسم جديد" }));
-  await assertSucceeds(updateDoc(doc(guest("guest1"), "users/guest1"), { phone: "0522222222" }));
+  // العميل: رقمه هو رقم الدخول برمز التحقق، فلا يغيّره ولا يمسحه
+  await assertFails(updateDoc(doc(guest("guest1"), "users/guest1"), { phone: "0522222222" }));
+  await assertFails(updateDoc(doc(guest("guest1"), "users/guest1"), { phone: null }));
+  await assertSucceeds(updateDoc(doc(guest("guest1"), "users/guest1"), { name: "اسم آخر" }));
   await assertFails(updateDoc(doc(guest("guest1"), "users/guest1"), { phone: "0531131125" }));
 });
 
@@ -448,4 +558,14 @@ test("مسح السجل: لا يمنحها إلا المدير الأعلى", as
   await assertSucceeds(updateDoc(doc(staff("super1"), "users/ordersAdmin"), { permissions: { orders: true, clearHistory: true } }));
   await seed((d) => setDoc(doc(d, "daily_summaries/2026-11-02"), { totalOrders: 1 }));
   await assertSucceeds(deleteDoc(doc(staff("ordersAdmin"), "daily_summaries/2026-11-02")));
+});
+
+test("المطابقة: يقرؤها المدير بصلاحية الطلبات وحده، ولا يكتبها أحد من المتصفح", async () => {
+  await seed((db) => setDoc(doc(db, "reconciliations/2026-12-12"), { day: "2026-12-12", status: "diff" }));
+  await assertSucceeds(getDoc(doc(staff("ordersAdmin"), "reconciliations/2026-12-12")));
+  for (const db of [staff("usersAdmin"), staff("kitchen1"), staff("driver1"), guest("guest1")]) {
+    await assertFails(getDoc(doc(db, "reconciliations/2026-12-12")));
+  }
+  await assertFails(updateDoc(doc(staff("ordersAdmin"), "reconciliations/2026-12-12"), { status: "ok" }));
+  await assertFails(setDoc(doc(staff("super1"), "reconciliations/2026-12-13"), { status: "ok" }));
 });

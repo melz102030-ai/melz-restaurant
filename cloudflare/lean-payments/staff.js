@@ -10,17 +10,25 @@ const isSuperPhone = (phone) => SUPER_PHONES.includes(phone);
 
 const STAFF_ROLES = ["admin", "kitchen", "driver"];
 
-// caller ملف المتصل من users، وisAnonymous لحسابه (الضيف ليس موظفاً أبداً)
-function hasUsersPermission(caller, isAnonymous) {
+// صلاحية في لوحة الإدارة، مطابقة لـ hasPerm في القواعد. caller ملف المتصل من
+// users، وisAnonymous لحسابه (الضيف ليس موظفاً أبداً)
+export function hasAdminPermission(caller, key, isAnonymous = false) {
   if (isAnonymous || !caller || caller.role !== "admin") return false;
   const permissions = caller.permissions ?? {};
   return (
     isSuperPhone(caller.phone ?? "") ||
     caller.systemRole === "assistantAdmin" ||
     Object.keys(permissions).length === 0 ||
-    permissions.users === true
+    permissions[key] === true
   );
 }
+
+// المطبخ يسجّل رد عميله بعد الاتصال به على الأصناف غير المتوفرة، كمن يدير الطلب في القواعد
+export const canAnswerForCustomer = (caller, isAnonymous = false) =>
+  !isAnonymous && (caller?.role === "kitchen" ||
+    hasAdminPermission(caller, "orders") || hasAdminPermission(caller, "kitchen"));
+
+const hasUsersPermission = (caller, isAnonymous) => hasAdminPermission(caller, "users", isAnonymous);
 
 // المدير الأعلى لا يمسّه غيره، ومساعده لا يمسّه إلا المدير الأعلى
 function canManageTarget(caller, target) {

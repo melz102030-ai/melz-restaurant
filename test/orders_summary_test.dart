@@ -39,6 +39,33 @@ OrderModel _order({
 }
 
 void main() {
+  test('وجبة نفدت كل أصنافها لا تُعد باقية في الطلب', () {
+    OrderItem line(String id, String name) => _item(id, name, 1);
+    OrderModel order(List<OrderItem> items, List<String> out) => OrderModel.fromMap({
+          ..._order(total: 40, items: items).toMap(), 'unavailableItemIds': out,
+        }, 'x');
+    final meal = [line('combo_m', 'وجبة'), line('a', '↳ برجر'), line('b', '↳ كولا')];
+    expect(order(meal, ['b']).hasItemsLeft, true);
+    expect(order(meal, ['a', 'b']).hasItemsLeft, false);
+    expect(order([...meal, line('c', 'سلطة')], ['a', 'b']).hasItemsLeft, true);
+    expect(order([line('c', 'سلطة')], ['c']).hasItemsLeft, false);
+  });
+
+  test('المستحق بعد استرداد ميسر يرجعه المطعم بنفسه، ويختفي بعد تأكيده (PAY-006)', () {
+    OrderModel paid(Map<String, dynamic> extra) => OrderModel.fromMap({
+          'total': 30, 'paidAmount': 35, 'status': 'cancelled',
+          'paymentMethod': 'mada', 'paymentStatus': 'paid', ...extra,
+        }, 'x');
+    expect(paid({}).refundDue, 35);
+    expect(paid({}).refundByHand, false);
+    expect(paid({'refundedAmount': 5}).refundDue, 30);
+    expect(paid({'refundedAmount': 5}).refundByHand, true);
+    final done = paid({'refundedAmount': 5, 'manualRefundedAmount': 30});
+    expect(done.refundDue, 0);
+    expect(done.refundByHand, false);
+    expect(done.returnedTotal, 35);
+  });
+
   test('الإيرادات مفصولة عن رسوم التوصيل، ومن المسلَّم فقط', () {
     final s = summarizeOrders([
       _order(total: 60, deliveryFee: 10),

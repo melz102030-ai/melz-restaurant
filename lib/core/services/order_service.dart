@@ -6,12 +6,16 @@ import '../constants/app_config.dart';
 import '../models/closing_report.dart';
 import '../models/orders_summary.dart';
 import '../models/order_model.dart';
+import '../models/reconciliation.dart';
 import '../models/settings_model.dart';
 
 // رفض الخادم للطلب، ورسالته جاهزة للعرض للعميل كما هي
 class OrderRejectedException implements Exception {
   final String message;
-  const OrderRejectedException(this.message);
+  // رمز الرفض وبياناته من الخادم، لمن يحتاج أن يتصرف بحسبه
+  final String? code;
+  final Map<String, dynamic> data;
+  const OrderRejectedException(this.message, {this.code, this.data = const {}});
 }
 
 class OrderService {
@@ -23,9 +27,10 @@ class OrderService {
 
   // يرسل للخادم بتوكن المستخدم، ويرمي OrderRejectedException برسالة جاهزة للعرض
   static Future<Map<String, dynamic>> _postToServer(
-      String url, Map<String, dynamic> body) async {
+      String url, Map<String, dynamic> body,
+      {String failure = _serverFailure}) async {
     final user = FirebaseAuth.instance.currentUser;
-    if (user == null) throw const OrderRejectedException(_serverFailure);
+    if (user == null) throw OrderRejectedException(failure);
     final idToken = await user.getIdToken();
 
     final res = await http.post(
@@ -41,10 +46,11 @@ class OrderService {
     try {
       data = jsonDecode(res.body) as Map<String, dynamic>;
     } on FormatException {
-      throw const OrderRejectedException(_serverFailure);
+      throw OrderRejectedException(failure);
     }
     if (res.statusCode != 200) {
-      throw OrderRejectedException(data['message'] as String? ?? _serverFailure);
+      throw OrderRejectedException(data['message'] as String? ?? failure,
+          code: data['error'] as String?, data: data);
     }
     return data;
   }
@@ -59,6 +65,32 @@ class OrderService {
     return (
       orderId: data['orderId'] as String,
       total: (data['total'] as num).toDouble(),
+    );
+  }
+
+  // الدفع الإلكتروني (مدى، Apple Pay): الخادم يسعّر السلة ويحفظ جلسة دفع، ولا يُنشأ
+  // الطلب إلا بعد الدفع (docs/payments/PHASE2_DESIGN.md)
+  static Future<({String checkoutId, int amountHalalas, String project})> createCheckout(
+      Map<String, dynamic> request) async {
+    final data = await _postToServer('$kWorkerUrl/checkouts', request);
+    if (data['checkoutId'] == null || data['amountHalalas'] is! num) {
+      throw const OrderRejectedException(_serverFailure);
+    }
+    return (
+      checkoutId: data['checkoutId'] as String,
+      amountHalalas: (data['amountHalalas'] as num).toInt(),
+      project: data['project'] as String,
+    );
+  }
+
+  // عودة العميل من صفحة الدفع. orderId فارغ يعني أن الدفع لم يكتمل
+  static Future<({String? orderId, String? paymentStatus})> returnFromCheckout(
+      String checkoutId, String? status, String? paymentId) async {
+    final data = await _postToServer('$kWorkerUrl/checkouts/return',
+        {'checkoutId': checkoutId, 'status': status, 'paymentId': paymentId});
+    return (
+      orderId: data['orderId'] as String?,
+      paymentStatus: data['paymentStatus'] as String?,
     );
   }
 
@@ -96,6 +128,80 @@ class OrderService {
         .limit(limit)
         .snapshots()
         .map((snap) => snap.docs.map((d) => OrderModel.fromMap(d.data(), d.id)).toList());
+  }
+
+  // استرجاع المستحق للعميل عبر الخادم (المدير بصلاحية الطلبات وحده): الخادم يحسب
+  // المبلغ من الطلب ومن ميسر، ولا يُرسل أي مبلغ من هنا. يرجع ما استُرجع بالريال
+  static Future<double> refundOrder(String orderId) async {
+    const failure = 'تعذّر الاسترجاع، حدّث الصفحة وتأكد من حالته قبل إعادة المحاولة';
+    final data = await _postToServer(
+        '$kWorkerUrl/orders/refund', {'orderId': orderId}, failure: failure);
+    return (data['refundedAmount'] as num?)?.toDouble() ?? 0;
+  }
+
+  // المدير أرجع الباقي للعميل خارج ميسر ويؤكده. المبلغ المرسل للمقارنة فقط: يرفض الخادم
+  // إن تغيّر المستحق بعد أن رآه المدير
+  static Future<void> confirmManualRefund(String orderId, double amount) => _postToServer(
+      '$kWorkerUrl/orders/refund/manual', {'orderId': orderId, 'amount': amount},
+      failure: 'تعذّر التأكيد، حدّث الصفحة وحاول مجدداً');
+
+  // الطلبات المدفوعة إلكترونياً التي بقي للعميل منها مبلغ (ملغاة أو نقصت أصنافها).
+  // فلترة واحدة في Firestore (paymentStatus) والباقي في Dart لتجنب Composite Index
+  // الدفع الإلكتروني بانتظار التأكيد (D-023). paymentOpen يضعه الخادم على الطلب
+  // الإلكتروني المعلّق وحده، فلا تُقرأ الطلبات النقدية (PAY-005)
+  static Stream<List<OrderModel>> streamAwaitingOnlinePayment() {
+    return _db
+        .collection(_colOrders)
+        .where('paymentOpen', isEqualTo: true)
+        .snapshots()
+        .map((snap) {
+          final orders = snap.docs
+              .map((d) => OrderModel.fromMap(d.data(), d.id))
+              .where((o) =>
+                  (o.paymentMethod == PaymentMethod.mada || o.paymentMethod == PaymentMethod.applePay) &&
+                  o.status != OrderStatus.cancelled)
+              .toList();
+          orders.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+          return orders;
+        });
+  }
+
+  // المطابقة اليومية مع ميسر: الخادم يقارن ويحفظ النتيجة، والواجهة تعرضها فقط
+  static const _reconcileFailure = 'تعذّرت المطابقة، حاول بعد قليل';
+
+  static Future<void> reconcileDay(String day) => _postToServer(
+      '$kWorkerUrl/payments/reconciliation', {'action': 'run', 'day': day},
+      failure: _reconcileFailure);
+
+  static Future<void> reviewReconciliation(String day) => _postToServer(
+      '$kWorkerUrl/payments/reconciliation', {'action': 'review', 'day': day},
+      failure: _reconcileFailure);
+
+  // تنبيهات تيليجرام: الإعداد كله في الخادم، والواجهة ترسل الأمر وتعرض الحالة
+  static Future<Map<String, dynamic>> telegramSettings(Map<String, dynamic> body) =>
+      _postToServer('$kWorkerUrl/telegram/settings', body,
+          failure: 'تعذّر الاتصال، حاول بعد قليل');
+
+  static Stream<List<Reconciliation>> streamReconciliations() => _db
+      .collection('reconciliations')
+      .orderBy('day', descending: true)
+      .limit(30)
+      .snapshots()
+      .map((snap) => snap.docs.map((d) => Reconciliation.fromMap(d.data())).toList());
+
+  static Stream<List<OrderModel>> streamPendingRefunds() {
+    return _db
+        .collection(_colOrders)
+        .where('paymentStatus', isEqualTo: PaymentStatus.paid.name)
+        .snapshots()
+        .map((snap) {
+          final orders = snap.docs
+              .map((d) => OrderModel.fromMap(d.data(), d.id))
+              .where((o) => o.refundDue > 0)
+              .toList();
+          orders.sort((a, b) => a.updatedAt.compareTo(b.updatedAt));
+          return orders;
+        });
   }
 
   // دعوات تعيين لم يردّ عليها المندوب بعد — تُعرض له كـ"قبول/رفض" بغض النظر عن
@@ -276,6 +382,12 @@ class OrderService {
       if (snap.data()?['status'] != from.name) {
         throw Exception('هذا الطلب تغيّرت حالته من جهاز آخر');
       }
+      // كما في القواعد (ORD-013): الموقوف على رد العميل يُلغى ولا يتقدم
+      if (to != OrderStatus.cancelled &&
+          from != OrderStatus.outForDelivery &&
+          ((snap.data()?['unavailableItemIds'] as List?) ?? const []).isNotEmpty) {
+        throw Exception('الطلب بانتظار رد العميل على أصناف غير متوفرة');
+      }
       tx.update(ref, {
         'status': to.name,
         'updatedAt': Timestamp.fromDate(DateTime.now()),
@@ -286,7 +398,8 @@ class OrderService {
   // العميل يوافق على إزالة الأصناف غير المتوفرة — الخادم يحذفها ويعيد الحساب،
   // لأن القواعد تمنع أي متصفح من تعديل أصناف الطلب وأسعاره
   static Future<void> acknowledgeUnavailableItems(OrderModel order) async {
-    await _postToServer('$_ordersUrl/acknowledge-unavailable', {'orderId': order.id});
+    await _postToServer('$_ordersUrl/acknowledge-unavailable',
+        {'orderId': order.id, 'itemIds': order.unavailableItemIds});
   }
 
   // Cancel order (customer)

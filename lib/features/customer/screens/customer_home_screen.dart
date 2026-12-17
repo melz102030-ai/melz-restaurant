@@ -23,6 +23,7 @@ import '../../../core/providers/delivery_location_cache_provider.dart';
 import '../../../core/providers/order_type_provider.dart';
 import '../../../core/providers/popup_ad_provider.dart';
 import '../../../core/providers/settings_provider.dart';
+import '../../../core/providers/maintenance_provider.dart';
 import '../../../core/providers/app_theme_provider.dart';
 import '../../../core/services/cloudinary_service.dart';
 import '../../../core/models/combo_model.dart';
@@ -378,6 +379,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
     final user = ref.watch(authProvider);
     final settingsAsync = ref.watch(settingsStreamProvider);
     final settings = ref.watch(settingsProvider);
+    final isOpen = settings.openFor(tester: ref.watch(isMaintenanceTesterProvider));
     final logoUrl = settingsAsync.valueOrNull?.logoUrl;
     final coverUrl = settingsAsync.valueOrNull?.coverUrl;
     final cartCount = ref.watch(cartItemCountProvider);
@@ -456,7 +458,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
               width: 8,
               height: 8,
               decoration: BoxDecoration(
-                color: settings.effectivelyOpen
+                color: isOpen
                     ? AppColors.success
                     : AppColors.error,
                 shape: BoxShape.circle,
@@ -467,19 +469,21 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  settings.effectivelyOpen ? 'مفتوح الآن' : 'مغلق حالياً',
+                  settings.maintenanceMode
+                      ? (isOpen ? 'وضع الصيانة · طلبك مفتوح' : 'تحت الصيانة والتحديث')
+                      : isOpen ? 'مفتوح الآن' : 'مغلق حالياً',
                   style: TextStyle(
-                    color: settings.effectivelyOpen
+                    color: isOpen
                         ? AppColors.success
                         : AppColors.error,
                     fontSize: 12,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
-                Text(
+                if (!settings.maintenanceMode) Text(
                   settings.minOrderAmount > 0
-                      ? '${settings.effectivelyOpen ? 'يغلق ${settings.closeTimeLabel}' : 'يفتح ${settings.openTimeLabel}'} · الحد الأدنى ${settings.minOrderAmount.toStringAsFixed(0)} ${AppStrings.sar}'
-                      : (settings.effectivelyOpen
+                      ? '${isOpen ? 'يغلق ${settings.closeTimeLabel}' : 'يفتح ${settings.openTimeLabel}'} · الحد الأدنى ${settings.minOrderAmount.toStringAsFixed(0)} ${AppStrings.sar}'
+                      : (isOpen
                           ? 'يغلق ${settings.closeTimeLabel}'
                           : 'يفتح ${settings.openTimeLabel}'),
                   style: TextStyle(

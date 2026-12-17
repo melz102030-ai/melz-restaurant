@@ -54,6 +54,8 @@ jobs:
 
           flutter build web --release --dart-define-from-file=tenants/melz/tenant.json
           publish_lite build/web
+          # عناوين الواجهات المستقلة من إعداد المطعم (فارغة = عنوان واحد كما كان)
+          node tool/write_hosts.mjs tenants/melz/tenant.json build/web
 
           for tenant in $(ls tenants); do
             [ "$tenant" = "melz" ] && continue
@@ -69,6 +71,7 @@ jobs:
             mv /tmp/web_melz build/web
             publish_lite "build/web_$tenant"
             node tool/apply_tenant.mjs "$tenant" "build/web_$tenant"
+            node tool/write_hosts.mjs "tenants/$tenant/tenant.json" "build/web_$tenant"
           done
 
       # يُنشر مباشرة بعد البناء (قبل الالتزام بالمخرجات) بدل الاعتماد على
