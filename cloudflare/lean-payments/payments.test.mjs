@@ -625,11 +625,12 @@ const fakeKey = (kind) => ["sk", kind, "0123456789abcdef"].join("_");
 const refundEnv = { ...env, MOYASAR_SECRET_KEY: fakeKey("test") };
 
 function refundStore(order) {
-  const s = { orders: new Map([[order.id, { ...order }]]), locks: new Map(), log: [] };
+  const s = { orders: new Map([[order.id, { ...order }]]), locks: new Map(), log: [], checkouts: new Map(), writes: [] };
   return {
     s,
+    updateCheckout: async (id, f) => { s.writes.push("checkout"); s.checkouts.set(id, { ...s.checkouts.get(id), ...f }); },
     getOrder: async (id) => s.orders.get(id) ?? null,
-    patchOrder: async (id, f) => s.orders.set(id, { ...s.orders.get(id), ...f }),
+    patchOrder: async (id, f) => { s.writes.push("order"); s.orders.set(id, { ...s.orders.get(id), ...f }); },
     createRefundLock: async (id, f) => (s.locks.has(id) ? false : (s.locks.set(id, { ...f }), true)),
     getRefundLock: async (id) => s.locks.get(id) ?? null,
     replaceRefundLock: async (id, f) => s.locks.set(id, { ...f }),
@@ -671,6 +672,20 @@ const paidOrder = (over = {}) => ({
 
 const refund = (store, moyasar, over = {}, e = refundEnv) =>
   processRefund({ uid: "admin-1", profile: { role: "admin", permissions: { orders: true } }, orderId: "chk_0123456789abcdef", ...over }, { env: e, store, moyasar, now: NOW });
+
+test("D-031: زر الاسترجاع يسجّل ما استرده في جلسة الدفع قبل الطلب، بالعكس وبالاسترداد", async () => {
+  for (const voidResult of ["ok", REJECT]) {
+    const store = refundStore(paidOrder({ status: "cancelled" }));
+    assert.equal((await refund(store, fakeMoyasar({ voidResult }))).status, 200);
+    assert.equal(store.s.checkouts.get("chk_0123456789abcdef").adminRefundedHalalas, 5750);
+    assert.deepEqual(store.s.writes, ["checkout", "order"]);
+  }
+  // تعذّر التسجيل لا يوقف استرداداً نُفّذ
+  const store = refundStore(paidOrder({ status: "cancelled" }));
+  store.updateCheckout = async () => { throw new Error("missing"); };
+  assert.equal((await refund(store, fakeMoyasar())).status, 200);
+  assert.equal(store.s.orders.get("chk_0123456789abcdef").paymentStatus, "refunded");
+});
 
 test("الاسترجاع: الطلب الملغى يُسترجع كاملاً، والمبلغ من الخادم لا من الموظف", async () => {
   const store = refundStore(paidOrder({ status: "cancelled" }));

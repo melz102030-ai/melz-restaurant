@@ -13,6 +13,7 @@ const RIYADH = 3 * HOUR;
 
 export const UNCONFIRMED_AFTER_MS = 5 * MINUTE;
 export const REFUND_REMINDER_MS = 2 * HOUR;
+export const OUTSIDE_REFUND_AFTER_MS = 3 * MINUTE;
 const LINK_CODE_MS = 10 * MINUTE;
 const LINK_ATTEMPTS = 5;
 // سقف الرسائل في الدورة الواحدة. ما زاد يُرسل في التالية
@@ -166,15 +167,24 @@ async function collect(ctx, on) {
       });
     }
   }
-  // استُرد المبلغ كاملاً من لوحة ميسر والطلب ما زال عند المطبخ: لا يُسلَّم، فيُنبَّه من يوقفه
+  // مبلغ استُرد من لوحة ميسر مباشرة لا من زر «استرجاع»، أياً كانت حالة الطلب (D-031): من يدخل
+  // اللوحة لا يُخرج مالاً دون علم الإدارة. والطلب الذي عند المطبخ يُوقف تحضيره
   if (on("refund")) {
     for (const o of await store.listOrdersUpdatedSince(new Date(now.getTime() - (slow ? 30 : 4) * MINUTE))) {
-      if (!isOnlineMethod(o.paymentMethod) || o.paymentStatus !== "refunded" || ["cancelled", "delivered"].includes(o.status)) continue;
+      const refunded = toHalalas(o.refundedAmount ?? 0);
+      if (!isOnlineMethod(o.paymentMethod) || refunded < 1) continue;
+      // زر الإدارة يُكمل كتابته خلال دقيقتين، وقد يسبقه إشعار ميسر
+      if (now.getTime() - new Date(o.refundedAt ?? o.updatedAt).getTime() < OUTSIDE_REFUND_AFTER_MS) continue;
+      const checkout = await store.getCheckout(o.checkoutId ?? o.id);
+      const outside = refunded - (checkout?.adminRefundedHalalas ?? 0);
+      if (outside < 1) continue;
+      const active = !["cancelled", "delivered"].includes(o.status);
       found.push({
-        key: `refunded_${o.id}`,
-        kind: "refunded",
+        key: `refunded_${o.id}_${refunded}`,
+        kind: active ? "refunded" : "refundedDone",
         ref: o.id,
-        text: `استُرد مبلغ طلب لم يُلغَ\nالطلب ${number(o)} · ${money(o.refundedAmount ?? o.total)}\nأوقفوا تحضيره أو ألغوه`,
+        amount: outside / 100,
+        text: `استرداد من لوحة ميسر، لا من زر «استرجاع»\nالطلب ${number(o)} (${STATUSES[o.status] ?? o.status}) · ${money(outside / 100)}\n${active ? "أوقفوا تحضيره أو ألغوه" : "إن لم تعرفوا من أجراه، راجعوا لوحة ميسر"}`,
       });
     }
   }
@@ -217,6 +227,7 @@ function outcome(a, doc) {
     if (doc.status === "cancelled") return "أُلغي الطلب";
     return isWaiting(doc) ? null : "رد العميل، والطلب مستمر";
   }
+  if (a.kind === "refundedDone") return "";
   if (a.kind === "refunded") return doc.status === "cancelled" ? "أُلغي الطلب" : doc.status === "delivered" ? "سُلّم الطلب" : null;
   if (a.kind === "support") return doc.status === "closed" ? "أُغلق طلب الدعم" : null;
   if (a.kind === "reconciliation") {
