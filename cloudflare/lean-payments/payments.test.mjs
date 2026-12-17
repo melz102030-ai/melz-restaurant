@@ -148,6 +148,17 @@ test("الوضع الحقيقي: مفتاح من الوضع الآخر يُرف�
   assert.deepEqual(calls, []);
 });
 
+test("الدفع الحقيقي مفعّل لميلز وحده: كبابجي بلا دفع، والتجريبي بمفاتيح الاختبار", async () => {
+  const { readFileSync } = await import("node:fs");
+  const toml = readFileSync(new URL("./wrangler.toml", import.meta.url), "utf8").replace(/\r/g, "");
+  const block = (name) => (toml.split(/^\[/m).find((b) => b.startsWith(name + "]")) ?? "");
+  assert.match(block("vars"), /^ONLINE_PAYMENTS = "live"$/m);
+  assert.match(block("vars"), /^FIREBASE_PROJECT_ID = "melz-restaurant"$/m);
+  assert.doesNotMatch(block("env.kababjik.vars"), /ONLINE_PAYMENTS/);
+  assert.match(block("env.staging.vars"), /^ONLINE_PAYMENTS = "test"$/m);
+  assert.equal(toml.match(/ONLINE_PAYMENTS = "live"/g).length, 1);
+});
+
 test("مبلغ الهللة دقيق", () => {
   assert.equal(toHalalas(57.5), 5750);
   assert.equal(toHalalas(0.1 + 0.2), 30);
