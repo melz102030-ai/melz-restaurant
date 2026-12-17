@@ -225,6 +225,8 @@ $('#loginForm').addEventListener('submit', function (e) {
     });
 });
 
+$('#forgotBtn').addEventListener('click', function () { forgotPassword($('#phoneInput').value); });
+
 function authErrorMessage(err) {
   var code = err && err.code;
   switch (code) {
@@ -1498,7 +1500,7 @@ function openSecretModal(title, fields, confirmLabel, submit, footer) {
     submit().catch(function (err) {
       errBox.textContent = err.message;
       errBox.style.display = 'block';
-      fields.forEach(function (f) { f.input.value = ''; });
+      fields.forEach(function (f) { if (!f.keep) f.input.value = ''; });
       fields[0].input.focus();
     }).finally(function () { okBtn.disabled = false; });
   });
@@ -1506,7 +1508,8 @@ function openSecretModal(title, fields, confirmLabel, submit, footer) {
   fields[0].input.focus();
   // أُغلقت النافذة أو تبدّل الحساب أثناء التحقق: لا يُكمَل
   return function (user) {
-    return backdrop.isConnected && !!auth.currentUser && auth.currentUser.uid === user.uid;
+    var current = auth.currentUser;
+    return backdrop.isConnected && (current ? current.uid : null) === (user ? user.uid : null);
   };
 }
 
@@ -1560,6 +1563,62 @@ function askPin(user, saved, onOk) {
   }, forgot);
 }
 
+// ─── نسيان كلمة المرور من شاشة الدخول ────────────────────────────────────────
+// خطوات صفحة دخول الموظفين نفسها: الجوال، ثم الرمز، ثم كلمة مرور جديدة. الخادم يتحقق
+// من الرمز ويعطي تصريحاً لمرة واحدة، ولا يقول إن كان الرقم لموظف أم لا (SEC-008)
+function textField(label, type, autocomplete) {
+  var input = el('input', { type: type, autocomplete: autocomplete });
+  return { input: input, node: el('div', { class: 'field' }, [el('label', {}, [label]), input]) };
+}
+
+function forgotPassword(typed) {
+  var field = textField('رقم الجوال', 'tel', 'username');
+  field.input.value = typed.trim();
+  field.keep = true;
+  var isLive = openSecretModal('نسيت كلمة المرور', [field], 'إرسال الرمز', function () {
+    var login = field.input.value.replace(/[٠-٩]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); }).replace(/[\s-]/g, '');
+    if (!/^\+?\d{9,15}$/.test(login)) return Promise.reject(new Error('أدخل رقم الجوال'));
+    var phone = accountPhone({ email: login });
+    return sendPinOtp(phone).then(function (result) {
+      if (!isLive(null)) return;
+      askOtp('نسيت كلمة المرور', null, phone, result, function (otp) {
+        return postOtp('/staff/verify-reset-otp', { phone: phone, otp: otp }).then(function (r) {
+          if (r.status === 401) throw new Error('رمز التحقق غير صحيح');
+          if (r.status !== 200 || !r.data.resetToken) throw new Error(r.data.message || 'تعذّر التحقق من الرمز، حاول مجدداً');
+          return r.data.resetToken;
+        });
+      }, function (token) { askNewPassword(login, phone, token); });
+    });
+  });
+}
+
+function askNewPassword(login, phone, token) {
+  var first = textField('كلمة المرور الجديدة', 'password', 'new-password');
+  var second = textField('تأكيد كلمة المرور', 'password', 'new-password');
+  var isLive = openSecretModal('كلمة مرور جديدة', [first, second], 'حفظ', function () {
+    // بلا مسافات في الطرفين، كما تُقرأ عند الدخول
+    var password = first.input.value.trim();
+    if (password.length < 6) return Promise.reject(new Error('كلمة المرور يجب أن تكون 6 أحرف على الأقل'));
+    if (password !== second.input.value.trim()) return Promise.reject(new Error('كلمتا المرور غير متطابقتين'));
+    return postOtp('/staff/reset-password-otp', { phone: phone, resetToken: token, newPassword: password }).then(function (r) {
+      // التصريح لمرة واحدة و10 دقائق: يبدأ من جديد برمز جديد
+      if (r.status === 401) {
+        toast(r.data.message || 'انتهت صلاحية التحقق، اطلب رمزاً جديداً');
+        if (isLive(null)) forgotPassword(login);
+        return;
+      }
+      if (r.status !== 200 || r.data.ok !== true) throw new Error(r.data.message || 'تعذّر تغيير كلمة المرور، حاول مجدداً');
+      toast('تم تعيين كلمة المرور الجديدة، سجّل دخولك الآن');
+      if (!isLive(null)) return;
+      closeModal();
+      $('#loginError').style.display = 'none';
+      $('#phoneInput').value = login;
+      $('#passwordInput').value = '';
+      $('#passwordInput').focus();
+    });
+  });
+}
+
 // ─── نسيان الرقم السري: رمز تحقق لجوال الحساب، ثم رقم جديد ───────────────────
 // جوال الموظف هو اسم دخوله. نفس صيغة normalizePhone في الخادم، لأن التحقق يحتاج الرقم الذي أُرسل له
 function accountPhone(user) {
@@ -1607,6 +1666,17 @@ function resetPin(user, onOk, btn) {
 }
 
 function askPinOtp(user, phone, firstSend, onOk) {
+  askOtp('نسيت الرقم السري', user, phone, firstSend, function (otp) {
+    return postOtp('/otp/verify', { phone: phone, otp: otp }).then(function (r) {
+      if (r.status === 429) throw new Error(r.data.message || 'محاولات خاطئة كثيرة، حاول لاحقاً');
+      if (r.status !== 200) throw new Error('تعذّر التحقق من الرمز، حاول مجدداً');
+      if (r.data.verified !== true) throw new Error('رمز التحقق غير صحيح');
+    });
+  }, function () { createPin(user, onOk); });
+}
+
+// نافذة الرمز مع إعادة الإرسال. verify ترمي برسالة الخطأ، وonOk تستلم ما أرجعته
+function askOtp(title, user, phone, firstSend, verify, onOk) {
   var field = digitsField('الرمز المرسل إلى الجوال المنتهي بـ ' + phone.slice(-4), true);
   var resend = el('button', { type: 'button' }, []);
   var nextAt = 0;
@@ -1625,14 +1695,9 @@ function askPinOtp(user, phone, firstSend, onOk) {
     sendPinOtp(phone).then(applySend).catch(function (e) { tick(); toast(e.message); });
   });
 
-  var isLive = openSecretModal('نسيت الرقم السري', [field], 'تحقق', function () {
+  var isLive = openSecretModal(title, [field], 'تحقق', function () {
     if (field.input.value.length !== 4) return Promise.reject(new Error('رمز التحقق 4 أرقام'));
-    return postOtp('/otp/verify', { phone: phone, otp: field.input.value }).then(function (r) {
-      if (r.status === 429) throw new Error(r.data.message || 'محاولات خاطئة كثيرة، حاول لاحقاً');
-      if (r.status !== 200) throw new Error('تعذّر التحقق من الرمز، حاول مجدداً');
-      if (r.data.verified !== true) throw new Error('رمز التحقق غير صحيح');
-      if (isLive(user)) createPin(user, onOk);
-    });
+    return verify(field.input.value).then(function (result) { if (isLive(user)) onOk(result); });
   }, el('div', { class: 'modal-foot' }, [resend]));
   applySend(firstSend);
   var timer = setInterval(function () {
