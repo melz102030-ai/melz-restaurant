@@ -17,18 +17,26 @@ export const isOnlineMethod = (method) => Object.hasOwn(ONLINE_METHODS, method);
 // يعمل فقط في وضع الاختبار وعلى مشروع ينتهي بـ -staging. الإنتاج (المرحلة 4) يحتاج تغييراً
 // صريحاً هنا، فلا يمكن تفعيله بمتغير وحده. محاكي Firestore المحلي (firestore_tests/) مستثنى:
 // المتغير FIRESTORE_EMULATOR_ORIGIN لا يوجد في أي نشر، ويوجّه كل الكتابة للمحاكي.
-export const onlinePaymentsMode = (env) =>
-  env.ONLINE_PAYMENTS === "test" &&
-  (/-staging$/.test(env.FIREBASE_PROJECT_ID || "") || Boolean(env.FIRESTORE_EMULATOR_ORIGIN))
-    ? "test"
-    : null;
+//
+// الحقيقي ("live"): لمشروع مسمّى هنا وحده، فلا يعمل على التجريبي ولا على مطعم لم يُفعَّل بعد.
+// تفعيله بمتغير ONLINE_PAYMENTS في wrangler.toml، ولا يوضع قبل المرحلة 4
+const LIVE_PROJECTS = ["melz-restaurant"];
 
-const EXPECTED_LIVE = false;
+export const onlinePaymentsMode = (env) => {
+  const project = env.FIREBASE_PROJECT_ID || "";
+  const emulator = Boolean(env.FIRESTORE_EMULATOR_ORIGIN);
+  if (env.ONLINE_PAYMENTS === "test") return /-staging$/.test(project) || emulator ? "test" : null;
+  if (env.ONLINE_PAYMENTS === "live") return LIVE_PROJECTS.includes(project) && !emulator ? "live" : null;
+  return null;
+};
 
 // رسالة التحقق من الإشعار تصل بلا حقل live (ثبت 2026-12-08)، والتوثيق لا يحسم وجوده في إشعارات
-// الدفع. خادم الاختبار يرفض الصريح live: true فقط. خادم الإنتاج (المرحلة 4) يجب أن يشترط
-// live === true صراحةً، فلا تُقبل دفعة تجريبية على طلب حقيقي إن غاب الحقل.
-export const modeMatches = (event) => (EXPECTED_LIVE ? event.live === true : event.live !== true);
+// الدفع. خادم الاختبار يرفض الصريح live: true فقط. والحقيقي يشترط live === true صراحةً، فلا
+// تُقبل دفعة تجريبية على طلب حقيقي. وإن غاب الحقل أكّد الدفعةَ سؤالُ ميسر بالمفتاح الحقيقي.
+export const modeMatches = (event, env) => {
+  const mode = onlinePaymentsMode(env);
+  return mode === "live" ? event.live === true : mode === "test" && event.live !== true;
+};
 
 // الجلسة صالحة لإنشاء طلب "بانتظار التأكيد" عند العودة خلال هذه المدة فقط.
 // الإشعار الموثَّق ينشئ الطلب في أي وقت، فالعميل دفع فعلاً.
@@ -173,7 +181,7 @@ export async function processWebhook(event, { env, store, now = new Date() }) {
     });
   }
 
-  const outcome = modeMatches(event) ? await applyEvent(event, { env, store, now }) : "mode-mismatch";
+  const outcome = modeMatches(event, env) ? await applyEvent(event, { env, store, now }) : "mode-mismatch";
   await store.markEventProcessed(eventId, { result: outcome, processedAt: now });
   return reply(200, { ok: true, result: outcome });
 }
@@ -503,10 +511,13 @@ export function onlinePaymentFields(checkout, pay) {
 // استرجعته ميسر فعلاً (تُقرأ الدفعة منها قبل كل استرجاع، فلا يُسترجع مرتين).
 export const REFUND_LOCK_MS = 2 * 60 * 1000;
 
-// المفتاح السري: للاسترجاع (D-021)، ولسؤال ميسر عن الدفعة (D-023). التجريبي وحده في المرحلة 2
-export const secretKeyOk = (env) =>
-  typeof env.MOYASAR_SECRET_KEY === "string" &&
-  (onlinePaymentsMode(env) === "test" ? env.MOYASAR_SECRET_KEY.startsWith("sk_test_") : false);
+// المفتاح السري: للاسترجاع (D-021)، ولسؤال ميسر عن الدفعة (D-023). مفتاح من الوضع الآخر يُرفض
+// قبل أي اتصال بميسر
+const SECRET_PREFIX = { test: "sk_test_", live: "sk_live_" };
+export const secretKeyOk = (env) => {
+  const prefix = SECRET_PREFIX[onlinePaymentsMode(env)];
+  return Boolean(prefix) && typeof env.MOYASAR_SECRET_KEY === "string" && env.MOYASAR_SECRET_KEY.startsWith(prefix);
+};
 export const refundKeyOk = secretKeyOk;
 
 // ما يبقى للمطعم من الدفعة بالهللة: لا شيء إن أُلغي الطلب، وإلا إجماليه الحالي

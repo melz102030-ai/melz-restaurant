@@ -415,7 +415,7 @@ if(k==null)k=6
 t=x.Q
 t!=null
 j=x.as
-if(j==null)j=v.gil()
+if(j==null)j=v.gim()
 i=x.cy
 if(i==null){i=v.gFv()
 i.toString}h=i.cK(u)
@@ -498,7 +498,7 @@ break
 case 3:x=D.Zf
 break
 default:x=null}return x},
-gil(){var x=24
+gim(){var x=24
 switch(this.dy.a){case 0:break
 case 1:break
 case 2:x=36
@@ -577,8 +577,8 @@ w=u.w.XK(u.b.gC(0))
 if(x==null){v=d.c
 J.bp(v.save())
 d.ak(0,e.a)
-u.e.iD(d,C.p,w)
-v.restore()}else u.e.iD(d,x,w)}}
+u.e.iE(d,C.p,w)
+v.restore()}else u.e.iE(d,x,w)}}
 A.Dn.prototype={
 L(){return"ListTileTitleAlignment."+this.b},
 WD(d,e,f,g){var x,w,v=this
@@ -640,7 +640,7 @@ l=(l==null?b1.gGf():l).cK(m)}else l=a7
 if(!t){l.toString
 k=B.H4(u,C.aa,C.O,l)}else k=a7
 j=b0.r
-if(j==null)j=b1.giG()
+if(j==null)j=b1.giH()
 j=j.Mm(m,a6.Uj(a8,b0)?13:a7)
 i=B.H4(a6.d,C.aa,C.O,j)
 u=a6.e
@@ -675,7 +675,7 @@ else s=!1
 q=b2==null?C.De:b2
 o=a6.Uj(a8,b0)
 a1=j.Q
-if(a1==null){a1=b1.giG().Q
+if(a1==null){a1=b1.giH().Q
 a1.toString}a2=h==null?a7:h.Q
 if(a2==null){a2=b1.gye().Q
 a2.toString}a3=b0.as
@@ -804,7 +804,7 @@ v=u.b0
 if(v==null)v=u.gJ2()
 return Math.max(v,x+t+2*s)},
 cJ(d){return this.au(C.bF,d,this.gd8())},
-iW(d){var x=this.e8$,w=x.i(0,D.em)
+iX(d){var x=this.e8$,w=x.i(0,D.em)
 w.toString
 w=w.b
 w.toString
@@ -898,7 +898,7 @@ if(v===$){x=w.gado()
 w.fy!==$&&B.aQ()
 v=w.fy=x.ok}return v},
 gBm(){return C.G},
-giG(){var x=this.gUr().y
+giH(){var x=this.gUr().y
 x.toString
 return x.cK(this.gDm().k3)},
 gye(){var x,w,v=this.gUr().z
@@ -1030,4 +1030,4 @@ D.Zf=new B.d9(D.a2a,C.E)
 D.Zg=new B.d9(C.Da,C.E)
 D.aNC=new A.arM(0,"regular")
 D.a1i=new A.arM(3,"extended")})()};
-(a=>{a["ejT9ukouWFwnLgRUBC/WOwwO+X8="]=a.current})($__dart_deferred_initializers__);
+(a=>{a["sflmdUObMMJ1zRaBZrBbMZLZskY="]=a.current})($__dart_deferred_initializers__);
