@@ -316,16 +316,38 @@ test("الطلب النقدي الملغى والتحويل لا يظهران ف
   assert.equal(refundDue(order({ status: "cancelled", refundedAmount: 5 })), 30);
 });
 
-test("استرداد كامل من لوحة ميسر لطلب لم يُلغَ: تنبيه فوري، ورد عند إلغائه", async () => {
-  const t = setup({ orders: [order({ status: "preparing", paymentStatus: "refunded", refundedAmount: 35 }),
-    order({ id: "chk_done", orderNumber: 1454, status: "delivered", paymentStatus: "refunded", refundedAmount: 35 })] });
+test("D-031: استرداد من لوحة ميسر لا من زر الإدارة: تنبيه أياً كانت حالة الطلب، وما أجراه الزر لا يُنبَّه", async () => {
+  const refunded = (over) => order({ paymentStatus: "refunded", refundedAmount: 35, refundedAt: ago(4), updatedAt: ago(4), ...over });
+  const t = setup({
+    orders: [
+      refunded({ status: "preparing" }),
+      refunded({ id: "chk_done", orderNumber: 1454, status: "delivered", paymentStatus: "paid", refundedAmount: 10 }),
+      refunded({ id: "chk_admin", orderNumber: 1455, status: "cancelled" }),
+      refunded({ id: "chk_part", orderNumber: 1456, status: "cancelled", paymentStatus: "paid", refundedAmount: 30 }),
+      refunded({ id: "chk_new", orderNumber: 1457, status: "delivered", refundedAt: ago(1), updatedAt: ago(1) }),
+    ],
+    checkouts: [{ id: "chk_admin", adminRefundedHalalas: 3500 }, { id: "chk_part", adminRefundedHalalas: 2000 }],
+  });
   await runAlerts(t.ctx);
   await runAlerts(t.ctx);
-  assert.equal(t.s.sent.length, 1);
-  assert.match(t.texts()[0], /استُرد مبلغ طلب لم يُلغَ\nالطلب #1453 · 35\.00 ر\.س\nأوقفوا تحضيره أو ألغوه/);
+  const texts = t.texts().filter((x) => /لوحة ميسر/.test(x));
+  assert.equal(texts.length, 3, texts.join("\n---\n"));
+  assert.match(texts.find((x) => x.includes("#1453")), /استرداد من لوحة ميسر، لا من زر «استرجاع»\nالطلب #1453 \(قيد التحضير\) · 35\.00 ر\.س\nأوقفوا تحضيره أو ألغوه/);
+  assert.match(texts.find((x) => x.includes("#1454")), /\(تم التسليم\) · 10\.00 ر\.س\nإن لم تعرفوا من أجراه/);
+  // الزر استرد 20 وزادت اللوحة 10
+  assert.match(texts.find((x) => x.includes("#1456")), /· 10\.00 ر\.س/);
+  assert.ok(!texts.some((x) => x.includes("#1455")), "ما أجراه زر الإدارة لا يُنبَّه");
+
+  // الحديث ينتظر حتى يكمل زر الإدارة، ثم يُنبَّه إن لم يكن منه
+  t.ctx.now = new Date(NOW.getTime() + 3 * 60_000);
+  await runAlerts(t.ctx);
+  assert.ok(t.texts().some((x) => /#1457 \(تم التسليم\)/.test(x)));
+
+  const sent = t.s.sent.length;
   t.s.orders[0].status = "cancelled";
   await runAlerts(t.ctx);
-  assert.match(t.texts()[1], /أُلغي الطلب/);
+  assert.match(t.texts().slice(sent).join(), /أُلغي الطلب/);
+  assert.ok(!t.texts().slice(sent).some((x) => /سُلّم الطلب/.test(x)), "المسلَّم قبل التنبيه لا يُرد عليه");
 });
 
 test("PAY-008: رسالة لكل دفعة زائدة مرة واحدة، ودفعة تصل أثناء الإرسال لا يضيع تنبيهها", async () => {
