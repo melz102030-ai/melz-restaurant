@@ -275,6 +275,8 @@ auth.onAuthStateChanged(function (user) {
     if (role === 'admin') {
       $('#adminBackBtn').classList.remove('hidden');
     }
+    // كل موظف باسم، لأن أعماله تُسجَّل به (D-032). الطلبات تصل والنافذة مفتوحة
+    if (!isRealName(doc.data().name)) askName(user);
     primeAudio();
     // المتصفح يمنع الصوت بعد كل فتح أو إعادة تحميل حتى يلمس أحد الشاشة، ولو سبق
     // تفعيله، فتظهر شاشة التفعيل كلما كان الصوت موقوفاً حتى لا يصمت المنبه
@@ -1562,6 +1564,48 @@ function askPin(user, saved, onOk) {
       onOk();
     });
   }, forgot);
+}
+
+// ─── اسم الموظف إلزامي ───────────────────────────────────────────────────────
+// الشرط نفسه في الخادم (staffName) وفي لوحة الإدارة (UserModel.isRealName)
+function isRealName(name) {
+  var n = String(name || '').trim();
+  return n.length >= 2 && !/^[\d+\s()\-٠-٩]+$/.test(n);
+}
+
+// نافذة لا تُغلق إلا بالحفظ، ومستقلة عن نوافذ الطلبات فلا تغلقها
+function askName(user) {
+  if (document.getElementById('nameModal')) return;
+  var input = el('input', { type: 'text', autocomplete: 'name', maxlength: '40' });
+  var errBox = el('div', { class: 'login-error' });
+  var save = el('button', { type: 'submit', class: 'btn-ghost', style: 'background:var(--purple);color:#fff' }, ['حفظ']);
+  var form = el('form', { class: 'modal-form' }, [
+    el('div', { class: 'modal-body' }, [errBox, el('div', { class: 'field' }, [el('label', {}, ['الاسم']), input])]),
+    el('div', { class: 'modal-actions' }, [save]),
+  ]);
+  var backdrop = el('div', { class: 'modal-backdrop', id: 'nameModal', style: 'z-index:200' }, [
+    el('div', { class: 'modal-card' }, [el('div', { class: 'modal-head' }, ['اكتب اسمك']), form]),
+  ]);
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var name = input.value.trim().replace(/\s+/g, ' ');
+    errBox.style.display = 'none';
+    if (!isRealName(name)) {
+      errBox.textContent = 'اكتب اسمك، لا رقمك';
+      errBox.style.display = 'block';
+      return;
+    }
+    save.disabled = true;
+    db.collection('users').doc(user.uid).update({ name: name })
+      .then(function () { backdrop.remove(); toast('شكراً ' + name); })
+      .catch(function () {
+        errBox.textContent = 'تعذّر الحفظ، حاول مجدداً';
+        errBox.style.display = 'block';
+      })
+      .finally(function () { save.disabled = false; });
+  });
+  $('#modalRoot').appendChild(backdrop);
+  input.focus();
 }
 
 // ─── نسيان كلمة المرور من شاشة الدخول ────────────────────────────────────────

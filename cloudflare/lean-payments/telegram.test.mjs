@@ -288,9 +288,12 @@ test("PAY-006: الباقي بعد استرداد ميسر يُطلب بتحوي
   await runAlerts(t.ctx);
   assert.match(t.texts()[0], /بتحويل منكم[\s\S]*30\.00[\s\S]*أكّدوه/);
   assert.match(await answer(t.ctx, "استرجاع"), /30\.00 ر\.س · بتحويل منكم/);
+  // D-032: رسالة باسم من أكّد الإرجاع، بدل الرد على التنبيه
+  t.s.checkouts.push({ id: "chk_0000000000000001", adminRefundedHalalas: 500, adminRefundedByName: "خالد", manualRefundedHalalas: 3000, manualRefundedByName: "سعد" });
   Object.assign(t.s.orders[0], { paymentStatus: "refunded", manualRefundedAmount: 30, manualRefundedAt: "2026-12-12T17:40:00Z" });
   await runAlerts(t.ctx);
-  assert.match(t.texts()[1], /تم الاسترجاع: 30\.00 ر\.س، 8:40 م/);
+  assert.ok(t.texts().slice(1).some((x) => /إرجاع بتحويل من المطعم\nالطلب #1453 · 30\.00 ر\.س\nأكّده: سعد$/.test(x)), t.texts().join("\n---\n"));
+  assert.ok(!t.texts().some((x) => /تم الاسترجاع/.test(x)));
 });
 
 test("زر «فتح الاسترجاع» في تنبيه الاسترجاع وتذكيره، وبلا عنوان للإدارة لا زر", async () => {
@@ -415,6 +418,29 @@ test("ORD-013: عميل لم يرد على نقص أصناف: تنبيه واح�
     await runAlerts(quiet.ctx);
     assert.equal(quiet.s.sent.length, 0, JSON.stringify(over));
   }
+});
+
+test("D-032: كل استرجاع من الإدارة برسالة باسم من نفّذه، وتنبيه المبلغ يُغلق بلا رد ثانٍ", async () => {
+  const t = setup({ orders: [order({ status: "cancelled" })] });
+  await runAlerts(t.ctx);
+  assert.match(t.texts()[0], /مبلغ يُسترجع للعميل/);
+  // الإدارة استرجعت بزرها: الخادم كتب الجلسة ثم الطلب
+  t.s.checkouts.push({ id: "chk_0000000000000001", adminRefundedHalalas: 3500, adminRefundedByName: "خالد" });
+  Object.assign(t.s.orders[0], { paymentStatus: "refunded", refundedAmount: 35, refundedAt: ago(0), updatedAt: ago(0) });
+  await runAlerts(t.ctx);
+  await runAlerts(t.ctx);
+  t.ctx.now = new Date(NOW.getTime() + 5 * 60_000);
+  await runAlerts(t.ctx);
+  const after = t.texts().slice(1);
+  assert.equal(after.length, 1, after.join("\n---\n"));
+  assert.match(after[0], /^(\[تجريبي\] )?استرجاع من الإدارة\nالطلب #1453 · 35\.00 ر\.س\nبواسطة: خالد$/);
+
+  // الباقي بتحويل من المطعم، وأكّده مدير آخر
+  const m = setup({ orders: [order({ status: "cancelled", refundedAmount: 5, manualRefundedAmount: 30, paymentStatus: "refunded", refundedAt: ago(10) })],
+    checkouts: [{ id: "chk_0000000000000001", adminRefundedHalalas: 500, adminRefundedByName: "خالد", manualRefundedHalalas: 3000, manualRefundedByName: "سعد" }] });
+  await runAlerts(m.ctx);
+  assert.ok(m.texts().some((x) => /إرجاع بتحويل من المطعم\nالطلب #1453 · 30\.00 ر\.س\nأكّده: سعد$/.test(x)), m.texts().join("\n---\n"));
+  assert.ok(!m.texts().some((x) => /لوحة ميسر/.test(x)));
 });
 
 test("لا اسم عميل ولا جواله ولا نص رسالته في أي تنبيه أو جواب", async () => {

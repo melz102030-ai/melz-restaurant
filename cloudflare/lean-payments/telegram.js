@@ -167,15 +167,30 @@ async function collect(ctx, on) {
       });
     }
   }
-  // مبلغ استُرد من لوحة ميسر مباشرة لا من زر «استرجاع»، أياً كانت حالة الطلب (D-031): من يدخل
-  // اللوحة لا يُخرج مالاً دون علم الإدارة. والطلب الذي عند المطبخ يُوقف تحضيره
   if (on("refund")) {
     for (const o of await store.listOrdersUpdatedSince(new Date(now.getTime() - (slow ? 30 : 4) * MINUTE))) {
       const refunded = toHalalas(o.refundedAmount ?? 0);
-      if (!isOnlineMethod(o.paymentMethod) || refunded < 1) continue;
-      // زر الإدارة يُكمل كتابته خلال دقيقتين، وقد يسبقه إشعار ميسر
-      if (now.getTime() - new Date(o.refundedAt ?? o.updatedAt).getTime() < OUTSIDE_REFUND_AFTER_MS) continue;
+      const manual = toHalalas(o.manualRefundedAmount ?? 0);
+      if (!isOnlineMethod(o.paymentMethod) || (refunded < 1 && manual < 1)) continue;
       const checkout = await store.getCheckout(o.checkoutId ?? o.id);
+      // كل استرجاع من الإدارة باسم من نفّذه (D-032)
+      const by = (field) => checkout?.[field] || "غير معروف";
+      if (checkout?.adminRefundedHalalas > 0) {
+        found.push({
+          key: `adminrefund_${o.id}_${checkout.adminRefundedHalalas}`, kind: "audit", ref: o.id,
+          text: `استرجاع من الإدارة\nالطلب ${number(o)} · ${money(checkout.adminRefundedHalalas / 100)}\nبواسطة: ${by("adminRefundedByName")}`,
+        });
+      }
+      if (manual > 0) {
+        found.push({
+          key: `manualrefund_${o.id}_${manual}`, kind: "audit", ref: o.id,
+          text: `إرجاع بتحويل من المطعم\nالطلب ${number(o)} · ${money(manual / 100)}\nأكّده: ${by("manualRefundedByName")}`,
+        });
+      }
+      // مبلغ استُرد من لوحة ميسر مباشرة لا من زر «استرجاع»، أياً كانت حالة الطلب (D-031): من يدخل
+      // اللوحة لا يُخرج مالاً دون علم الإدارة. والطلب الذي عند المطبخ يُوقف تحضيره.
+      // زر الإدارة يُكمل كتابته خلال دقيقتين، وقد يسبقه إشعار ميسر
+      if (refunded < 1 || now.getTime() - new Date(o.refundedAt ?? o.updatedAt).getTime() < OUTSIDE_REFUND_AFTER_MS) continue;
       const outside = refunded - (checkout?.adminRefundedHalalas ?? 0);
       if (outside < 1) continue;
       const active = !["cancelled", "delivered"].includes(o.status);
@@ -227,7 +242,7 @@ function outcome(a, doc) {
     if (doc.status === "cancelled") return "أُلغي الطلب";
     return isWaiting(doc) ? null : "رد العميل، والطلب مستمر";
   }
-  if (a.kind === "refundedDone") return "";
+  if (a.kind === "refundedDone" || a.kind === "audit") return "";
   if (a.kind === "refunded") return doc.status === "cancelled" ? "أُلغي الطلب" : doc.status === "delivered" ? "سُلّم الطلب" : null;
   if (a.kind === "support") return doc.status === "closed" ? "أُغلق طلب الدعم" : null;
   if (a.kind === "reconciliation") {
@@ -264,6 +279,9 @@ async function followUp(ctx, on, deliver) {
     let text = outcome(a, doc);
     if (text === null && now.getTime() - new Date(a.createdAt).getTime() <= FOLLOW_FOR_MS) continue;
     if (!on(a.kind) || (a.kind === "refund" && latest.get(a.ref) !== a)) text = "";
+    // استرجاع من الإدارة: رسالته باسم من نفّذه تكفي، فيُغلق تنبيه المبلغ بلا رد ثانٍ
+    if (text && a.kind === "refund" && doc && (doc.manualRefundedAmount > 0 ||
+      (await store.getCheckout(doc.checkoutId ?? doc.id))?.adminRefundedHalalas > 0)) text = "";
     if (text && orders.has(a.ref)) text = `الطلب ${number(doc)}: ${text}`;
     if (text && !(await deliver(text, { replyTo: a.messageId }))) continue;
     await store.updateAlert(a.id, { open: false });

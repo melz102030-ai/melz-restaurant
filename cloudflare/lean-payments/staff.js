@@ -12,6 +12,14 @@ const STAFF_ROLES = ["admin", "kitchen", "driver"];
 
 // صلاحية في لوحة الإدارة، مطابقة لـ hasPerm في القواعد. caller ملف المتصل من
 // users، وisAnonymous لحسابه (الضيف ليس موظفاً أبداً)
+// اسم الموظف كما يُسجَّل في الاسترجاع وتنبيهاته: حرفان فأكثر، وليس رقماً (من لا اسم له
+// يُحفظ جواله مكان الاسم). null: لا اسم، فيُطلب منه قبل أي عمل يُسجَّل باسمه
+export function staffName(profile) {
+  const name = String(profile?.name ?? "").trim().replace(/\s+/g, " ");
+  if (name.length < 2 || /^[\d+\s()\-٠-٩]+$/.test(name)) return null;
+  return name.slice(0, 40);
+}
+
 export function hasAdminPermission(caller, key, isAnonymous = false) {
   if (isAnonymous || !caller || caller.role !== "admin") return false;
   const permissions = caller.permissions ?? {};

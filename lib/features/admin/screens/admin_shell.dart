@@ -8,6 +8,7 @@ import '../../../core/constants/app_permissions.dart';
 import '../../../core/models/user_model.dart';
 import '../../../core/providers/auth_provider.dart';
 import '../../../shared/utils/kitchen_redirect.dart';
+import '../../../core/services/auth_service.dart';
 import '../widgets/payment_alert_banner.dart';
 
 const double _railCollapsedWidth = 64;
@@ -38,6 +39,54 @@ class _AdminShellState extends ConsumerState<AdminShell> {
   // مطوية (أيقونات فقط) افتراضياً — يمكن توسيعها من زر الطي/التوسيع، ويُتذكَّر
   // اختيار الأدمن عبر الجلسات بدل العودة للطي الافتراضي في كل مرة
   bool _expanded = false;
+  bool _askingName = false;
+
+  // كل موظف باسم: لا يعمل في الإدارة قبل كتابته، لأن أعماله تُسجَّل به (D-032)
+  void _requireName(UserModel? user) {
+    if (user == null || !user.isStaff || user.hasRealName || _askingName) return;
+    _askingName = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      final ctrl = TextEditingController();
+      String? error;
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setState) => PopScope(
+            canPop: false,
+            child: AlertDialog(
+              title: const Text('اكتب اسمك'),
+              content: TextField(
+                controller: ctrl,
+                autofocus: true,
+                decoration: InputDecoration(labelText: 'الاسم', errorText: error),
+              ),
+              actions: [
+                ElevatedButton(
+                  onPressed: () async {
+                    final name = ctrl.text.trim().replaceAll(RegExp(r'\s+'), ' ');
+                    if (!UserModel.isRealName(name)) {
+                      setState(() => error = 'اكتب اسمك، لا رقمك');
+                      return;
+                    }
+                    try {
+                      await AuthService.updateUserName(user.id, name);
+                      if (ctx.mounted) Navigator.pop(ctx);
+                    } catch (_) {
+                      setState(() => error = 'تعذّر الحفظ، حاول مجدداً');
+                    }
+                  },
+                  child: const Text('حفظ'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      _askingName = false;
+    });
+  }
 
   @override
   void initState() {
@@ -133,6 +182,7 @@ class _AdminShellState extends ConsumerState<AdminShell> {
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(authProvider);
+    _requireName(user);
     final loc = GoRouterState.of(context).uri.path;
     final selectedRoute = _selectedRouteForLocation(loc);
 

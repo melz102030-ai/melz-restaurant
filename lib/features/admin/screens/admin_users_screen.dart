@@ -375,7 +375,7 @@ class _UserTile extends StatelessWidget {
           ElevatedButton(
             onPressed: () {
               final newName = nameCtrl.text.trim();
-              if (newName.isEmpty) return;
+              if (!UserModel.isRealName(newName)) return;
               Navigator.pop(ctx);
               runOrShowError(context, () => AuthService.adminUpdateUserName(user.id, newName));
             },
@@ -1038,6 +1038,10 @@ class _AddStaffDialogState extends State<_AddStaffDialog> {
 
   Future<void> _save() async {
     if (_nameCtrl.text.isEmpty || _phoneCtrl.text.isEmpty || _passwordCtrl.text.isEmpty) {
+      return;
+    }
+    if (!UserModel.isRealName(_nameCtrl.text)) {
+      setState(() => _error = 'اكتب اسم الموظف، لا رقمه');
       return;
     }
     setState(() {
