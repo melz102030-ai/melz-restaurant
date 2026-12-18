@@ -599,6 +599,7 @@ export async function processRefund({ uid, profile, orderId }, { env, store, moy
       return reply(502, { error: "refund-unknown", message: "لم نتأكد من تنفيذ الاسترجاع، حدّث الصفحة بعد دقيقتين" });
     }
     if (voided.ok) {
+      await markAdminRefund(store, order, payment.amount, now);
       await syncRefunded(store, order, payment, payment.amount, now);
       await store.logRefund({ ...log, kind: "void", result: "done", refundedAfter: payment.amount });
       await store.deleteRefundLock(orderId);
@@ -629,6 +630,7 @@ export async function processRefund({ uid, profile, orderId }, { env, store, moy
     await store.logRefund({ ...log, kind: "refund", result: "unknown", error: "unconfirmed-response" });
     return reply(502, { error: "refund-unknown", message: "لم نتأكد من تنفيذ الاسترجاع، حدّث الصفحة بعد دقيقتين" });
   }
+  await markAdminRefund(store, order, refundedAfter, now);
   await syncRefunded(store, order, { ...payment, ...result.body }, refundedAfter, now);
   await store.logRefund({ ...log, kind: "refund", result: "done", refundedAfter });
   await store.deleteRefundLock(orderId);
@@ -638,6 +640,17 @@ export async function processRefund({ uid, profile, orderId }, { env, store, moy
 // رد ميسر هو الدفعة نفسها بالحالة والمبلغ المتوقعين
 const isPayment = (body, id, status, amount) =>
   body?.id === id && body.status === status && body.amount === amount;
+
+// ما استُرد بزر «استرجاع» في الإدارة، في جلسة الدفع التي لا يكتبها أي متصفح. ما زاد عليه في
+// الطلب استُرد من لوحة ميسر مباشرة، فيُنبَّه عنه (D-031). يُكتب قبل الطلب، فلا يُحسب خارجياً
+// فشل هذه الكتابة لا يوقف استرداداً نُفّذ في ميسر: أسوأ أثرها تنبيه زائد
+async function markAdminRefund(store, order, refundedHalalas, now) {
+  try {
+    await store.updateCheckout(order.checkoutId ?? order.id, { adminRefundedHalalas: refundedHalalas, updatedAt: now });
+  } catch (e) {
+    console.error("admin-refund-mark-failed", String(e).slice(0, 200));
+  }
+}
 
 async function syncRefunded(store, order, payment, refundedHalalas, now) {
   if (refundedHalalas < 1) return;
