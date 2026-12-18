@@ -558,8 +558,10 @@ $('#audioActivation').addEventListener('click', function () {
 // صوت الطلب الجديد: ثلاث نغمات صاعدة، ثم الكلام المسجل، ثم ثانيتان، ويتكرر (اختيار المالك
 // 2026-12-18). يُشغَّل بسياق الصوت نفسه الذي فعّله الموظف، فلا يمنعه المتصفح. وقبل تحميل
 // الملف، أو إن تعذّر، يعمل الصوت القديم حتى لا يصمت المنبه
-var ALARM_MS = 22000;
 var alertVoice = null;
+// يستمر حتى «إيقاف» أو أي لمسة: يُرتَّب 20 ثانية مقدماً، ويُضاف غيرها قبل انتهائها
+var ALARM_CHUNK_S = 20;
+var alarmNextAt = 0, alarmRefill = null;
 function loadAlertVoice() {
   if (alertVoice || !window.fetch) return;
   fetch('new-order.mp3').then(function (r) { return r.arrayBuffer(); }).then(function (data) {
@@ -583,8 +585,8 @@ function scheduleChimeAndVoice(ctx) {
     osc.stop(at + dur + 0.05);
     kScheduled.push(osc);
   }
-  var t = ctx.currentTime + 0.05;
-  var end = t + ALARM_MS / 1000;
+  var t = Math.max(ctx.currentTime + 0.05, alarmNextAt);
+  var end = t + ALARM_CHUNK_S;
   while (t < end) {
     chimeTone(784, t, 0.5);
     chimeTone(988, t + 0.13, 0.5);
@@ -596,33 +598,51 @@ function scheduleChimeAndVoice(ctx) {
     kScheduled.push(voice);
     t += 1.1 + alertVoice.duration + 2;
   }
+  alarmNextAt = t;
+}
+
+// الصوت القديم احتياطاً: نغمتان مربعتان متبادلتان
+function scheduleFallbackTones(ctx) {
+  function tone(freq, at, dur) {
+    var osc = ctx.createOscillator();
+    var gain = ctx.createGain();
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(freq, at);
+    gain.gain.setValueAtTime(1.0, at);
+    gain.gain.setValueAtTime(1.0, at + dur - 0.02);
+    gain.gain.linearRampToValueAtTime(0, at + dur);
+    osc.start(at);
+    osc.stop(at + dur + 0.01);
+    kScheduled.push(osc);
+  }
+  var t = Math.max(ctx.currentTime + 0.05, alarmNextAt);
+  var end = t + ALARM_CHUNK_S;
+  for (; t < end; t += 0.5) {
+    tone(1400, t, 0.25);
+    tone(750, t + 0.25, 0.23);
+  }
+  alarmNextAt = t;
 }
 
 function playAlarm() {
+  // يعمل أصلاً: طلب ثانٍ لا يضاعف الصوت
+  if (state.alarmPlaying) return;
+  state.alarmPlaying = true;
   try {
     var ctx = getCtx();
+    function scheduleChunk() {
+      if (alertVoice) scheduleChimeAndVoice(ctx);
+      else scheduleFallbackTones(ctx);
+    }
     function scheduleTones() {
-      if (alertVoice) { scheduleChimeAndVoice(ctx); return; }
-      function tone(freq, startSec, durationSec, vol) {
-        var osc = ctx.createOscillator();
-        var gain = ctx.createGain();
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.type = 'square';
-        osc.frequency.setValueAtTime(freq, ctx.currentTime + startSec);
-        gain.gain.setValueAtTime(vol, ctx.currentTime + startSec);
-        gain.gain.setValueAtTime(vol, ctx.currentTime + startSec + durationSec - 0.02);
-        gain.gain.linearRampToValueAtTime(0, ctx.currentTime + startSec + durationSec);
-        osc.start(ctx.currentTime + startSec);
-        osc.stop(ctx.currentTime + startSec + durationSec + 0.01);
-        kScheduled.push(osc);
-      }
-      var REPS = 40;
-      for (var i = 0; i < REPS; i++) {
-        var t = i * 0.5;
-        tone(1400, t, 0.25, 1.0);
-        tone(750, t + 0.25, 0.23, 1.0);
-      }
+      if (!state.alarmPlaying) return;
+      alarmNextAt = 0;
+      scheduleChunk();
+      alarmRefill = setInterval(function () {
+        if (ctx.currentTime > alarmNextAt - 8) scheduleChunk();
+      }, 3000);
     }
     if (ctx.state === 'suspended') {
       showAudioActivationIfSuspended();
@@ -631,12 +651,13 @@ function playAlarm() {
       scheduleTones();
     }
   } catch (e) { console.warn('alarm error', e); }
-  state.alarmPlaying = true;
   $('#stopAlarmBtn').classList.remove('hidden');
   $('#alarmBanner').classList.remove('hidden');
-  setTimeout(stopAlarm, ALARM_MS);
 }
 function stopAlarm() {
+  clearInterval(alarmRefill);
+  alarmRefill = null;
+  alarmNextAt = 0;
   kScheduled.forEach(function (o) { try { o.stop(); } catch (e) {} });
   kScheduled = [];
   // لا نوقف kCtx.suspend() — إبقاء السياق "running" يضمن عمل التنبيه
