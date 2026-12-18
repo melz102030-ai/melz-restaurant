@@ -57,6 +57,7 @@ function setup({ orders = [], tickets = [], checkouts = [], recon = [], config =
       listWaitingCustomer: async (d) => s.orders.filter((o) => o.unavailableAt && new Date(o.unavailableAt) >= d),
       listStaffEvents: async () => (s.staffEvents ?? []).filter((e) => !e.announced),
       markStaffEvent: async (id) => { (s.staffEvents ?? []).find((e) => e.id === id).announced = true; },
+      listProviderRefundsSince: async (d) => s.checkouts.filter((c) => c.providerRefundedAt && new Date(c.providerRefundedAt) >= d),
       listCheckoutsToAlert: async () => s.checkouts.filter((c) => c.needsAlert),
       updateCheckout: async (id, f) => Object.assign(s.checkouts.find((c) => c.id === id), f),
       getCheckout: async (id) => s.checkouts.find((c) => c.id === id) ?? null,
@@ -331,12 +332,22 @@ test("D-031: استرداد من لوحة ميسر لا من زر الإدارة
       refunded({ id: "chk_part", orderNumber: 1456, status: "cancelled", paymentStatus: "paid", refundedAmount: 30 }),
       refunded({ id: "chk_new", orderNumber: 1457, status: "delivered", refundedAt: ago(1), updatedAt: ago(1) }),
     ],
-    checkouts: [{ id: "chk_admin", adminRefundedHalalas: 3500 }, { id: "chk_part", adminRefundedHalalas: 2000 }],
+    // ما سجّله إشعار ميسر في جلسة الدفع، وما سجّله زر الإدارة
+    checkouts: [
+      { id: "chk_0000000000000001", providerRefundedHalalas: 3500, providerRefundedAt: ago(4) },
+      { id: "chk_done", providerRefundedHalalas: 1000, providerRefundedAt: ago(4) },
+      { id: "chk_admin", providerRefundedHalalas: 3500, providerRefundedAt: ago(4), adminRefundedHalalas: 3500 },
+      { id: "chk_part", providerRefundedHalalas: 3000, providerRefundedAt: ago(4), adminRefundedHalalas: 2000 },
+      { id: "chk_new", providerRefundedHalalas: 3500, providerRefundedAt: ago(1) },
+      // حُذف طلبها، ويبقى أثرها (مراجعة 2026-12-18، البند 3)
+      { id: "chk_gone", providerRefundedHalalas: 3500, providerRefundedAt: ago(4) },
+    ],
   });
   await runAlerts(t.ctx);
   await runAlerts(t.ctx);
   const texts = t.texts().filter((x) => /لوحة ميسر/.test(x));
-  assert.equal(texts.length, 3, texts.join("\n---\n"));
+  assert.equal(texts.length, 4, texts.join("\n---\n"));
+  assert.ok(texts.some((x) => /طلب محذوف · 35\.00 ر\.س\nإن لم تعرفوا من أجراه/.test(x)), "الطلب المحذوف يُنبَّه عنه");
   assert.match(texts.find((x) => x.includes("#1453")), /استرداد من لوحة ميسر، لا من زر «استرجاع»\nالطلب #1453 \(قيد التحضير\) · 35\.00 ر\.س\nأوقفوا تحضيره أو ألغوه/);
   assert.match(texts.find((x) => x.includes("#1454")), /\(تم التسليم\) · 10\.00 ر\.س\nإن لم تعرفوا من أجراه/);
   // الزر استرد 20 وزادت اللوحة 10

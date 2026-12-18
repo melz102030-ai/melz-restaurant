@@ -187,19 +187,26 @@ async function collect(ctx, on) {
           text: `إرجاع بتحويل من المطعم\nالطلب ${number(o)} · ${money(manual / 100)}\nأكّده: ${by("manualRefundedByName")}`,
         });
       }
-      // مبلغ استُرد من لوحة ميسر مباشرة لا من زر «استرجاع»، أياً كانت حالة الطلب (D-031): من يدخل
-      // اللوحة لا يُخرج مالاً دون علم الإدارة. والطلب الذي عند المطبخ يُوقف تحضيره.
-      // زر الإدارة يُكمل كتابته خلال دقيقتين، وقد يسبقه إشعار ميسر
-      if (refunded < 1 || now.getTime() - new Date(o.refundedAt ?? o.updatedAt).getTime() < OUTSIDE_REFUND_AFTER_MS) continue;
-      const outside = refunded - (checkout?.adminRefundedHalalas ?? 0);
+    }
+    // مبلغ استُرد من لوحة ميسر مباشرة لا من زر «استرجاع»، أياً كانت حالة الطلب (D-031): من يدخل
+    // اللوحة لا يُخرج مالاً دون علم الإدارة. والطلب الذي عند المطبخ يُوقف تحضيره. يُقرأ من جلسة
+    // الدفع، فيصل ولو حُذف الطلب (مراجعة 2026-12-18، البند 3). وزر الإدارة يُكمل كتابته خلال
+    // دقيقتين، وقد يسبقه إشعار ميسر
+    const since = new Date(now.getTime() - (slow ? 30 : 6) * MINUTE);
+    for (const c of await store.listProviderRefundsSince(since)) {
+      const refunded = c.providerRefundedHalalas ?? 0;
+      if (now.getTime() - new Date(c.providerRefundedAt).getTime() < OUTSIDE_REFUND_AFTER_MS) continue;
+      const outside = refunded - (c.adminRefundedHalalas ?? 0);
       if (outside < 1) continue;
-      const active = !["cancelled", "delivered"].includes(o.status);
+      const o = await store.getOrder(c.id);
+      const active = o && !["cancelled", "delivered"].includes(o.status);
+      const where = o ? `الطلب ${number(o)} (${STATUSES[o.status] ?? o.status})` : "طلب محذوف";
       found.push({
-        key: `refunded_${o.id}_${refunded}`,
+        key: `refunded_${c.id}_${refunded}`,
         kind: active ? "refunded" : "refundedDone",
-        ref: o.id,
+        ref: c.id,
         amount: outside / 100,
-        text: `استرداد من لوحة ميسر، لا من زر «استرجاع»\nالطلب ${number(o)} (${STATUSES[o.status] ?? o.status}) · ${money(outside / 100)}\n${active ? "أوقفوا تحضيره أو ألغوه" : "إن لم تعرفوا من أجراه، راجعوا لوحة ميسر"}`,
+        text: `استرداد من لوحة ميسر، لا من زر «استرجاع»\n${where} · ${money(outside / 100)}\n${active ? "أوقفوا تحضيره أو ألغوه" : "إن لم تعرفوا من أجراه، راجعوا لوحة ميسر"}`,
       });
     }
   }
