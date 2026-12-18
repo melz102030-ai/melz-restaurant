@@ -285,6 +285,7 @@
   #historyRoot { padding: 12px 16px 24px; }
   .history-summary { padding: 4px 2px 12px; }
   .history-day { font-weight: bold; font-size: 15px; }
+  .history-day-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
   .history-stats { color: var(--text-secondary); font-size: 13px; margin-top: 4px; }
   .history-row { background: var(--surface); border-radius: 14px; margin: 8px 0; border: 1px solid rgba(0,0,0,.05); }
   .history-row.is-cancelled { opacity: .7; }
@@ -434,6 +435,7 @@
       </div>
       <button id="stopAlarmBtn" class="stop-alarm-btn hidden">إيقاف 🔇</button>
       <button id="adminBackBtn" class="icon-btn hidden" title="العودة للإدارة">🏠</button>
+      <button id="todayBtn" class="icon-btn history-btn" title="طلبات اليوم">اليوم</button>
       <button id="historyBtn" class="icon-btn history-btn" title="طلبات الأمس">أمس</button>
       <button id="availBtn" class="icon-btn" title="إدارة توفر الأصناف">🍽️</button>
       <button id="logoutBtn" class="icon-btn" title="خروج">⏻</button>
@@ -459,7 +461,7 @@
   <div id="historyView">
     <header class="topbar">
       <button class="icon-btn" id="historyBackBtn">◀</button>
-      <div class="topbar-title"><h1>طلبات الأمس</h1></div>
+      <div class="topbar-title"><h1 id="historyTitle">طلبات الأمس</h1></div>
     </header>
     <div id="historyRoot"></div>
   </div>
