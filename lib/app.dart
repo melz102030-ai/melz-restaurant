@@ -87,6 +87,10 @@ final _routerProvider = Provider<GoRouter>((ref) {
         if (isStaffHost && !staffArea && (user == null || user.role == UserRole.customer)) {
           return '/staff-login';
         }
+        // والموظف المسجّل لا يرى صفحات العميل على عنوان الإدارة، عدا تتبع طلب برابطه
+        if (isStaffHost && !staffArea && !loc.startsWith('/track')) {
+          return user!.role == UserRole.driver ? '/driver' : '/admin';
+        }
       }
 
       // فتح المنيو أو تحديثه يبدأ باختيار الاستلام أو التوصيل. السلة والتتبع والدفع تفتح
