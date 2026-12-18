@@ -4,7 +4,7 @@
 // كود لين أُزيل (القرار D-009، SEC-006)، واسم العامل "lean-payments" باقٍ.
 
 import { priceOrder, removeUnavailableItems, setOptionAvailability, OrderRejected, customerContact } from "./pricing.js";
-import { canAnswerForCustomer, canDeleteUser, canReclaimStaffAccount, canResetStaffPassword } from "./staff.js";
+import { canAnswerForCustomer, canDeleteUser, canReclaimStaffAccount, canResetStaffPassword, newStaffPermissions } from "./staff.js";
 import { checkOtpLock, recordOtpResult, otpLockedMessage } from "./otp-guard.js";
 import {
   isOnlineMethod,
@@ -1411,7 +1411,7 @@ async function handleReclaimStaffAccount(request, env) {
             savedAddress: null,
             extraRoles: [],
             systemRole: "none",
-            permissions: {},
+            permissions: newStaffPermissions(caller.profile, role),
           }),
         }),
       }

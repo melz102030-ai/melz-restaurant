@@ -175,6 +175,7 @@ test("وضع الصيانة: أرقام التجربة يديرها صاحب ص�
   await seed(async (db) => {
     await setDoc(doc(db, "maintenance_testers/guest1"), { phone: "+966500000000" });
     await setDoc(doc(db, "users/hoursAdmin"), { role: "admin", name: "س", phone: "0588888888", permissions: { workHours: true } });
+    await setDoc(doc(db, "settings/restaurant"), { isOpen: true, maintenanceMode: false });
   });
   const at = (db, id = "guest1") => doc(db, `maintenance_testers/${id}`);
   await assertSucceeds(getDoc(at(guest("guest1"))));
@@ -189,8 +190,51 @@ test("وضع الصيانة: أرقام التجربة يديرها صاحب ص�
     await assertSucceeds(getDocs(collection(db, "maintenance_testers")));
     await assertSucceeds(setDoc(at(db, "x"), { phone: "1" }));
     await assertSucceeds(deleteDoc(at(db, "x")));
-    await assertSucceeds(setDoc(doc(db, "settings/restaurant"), { maintenanceMode: true }, { merge: true }));
+    // تشغيلها وإطفاؤها عبر الخادم وحده، فيصل تنبيهها (مراجعة 2026-12-18، البند 2)
+    await assertFails(setDoc(doc(db, "settings/restaurant"), { maintenanceMode: true }, { merge: true }));
   }
+});
+
+test("مراجعة 2026-12-18، البند 2: حالة المطعم عبر الخادم، وحقول الدفع والبنك لصاحب صلاحية الإعدادات", async () => {
+  await seed(async (db) => {
+    await setDoc(doc(db, "settings/restaurant"), { isOpen: true, bankIban: "SA00", restaurantName: "ميلز" });
+    await setDoc(doc(db, "users/contentAdmin"), { role: "admin", name: "م", phone: "0577777771", permissions: { content: true } });
+    await setDoc(doc(db, "users/settingsAdmin"), { role: "admin", name: "س", phone: "0577777772", permissions: { settings: true } });
+  });
+  const set = (who, f) => setDoc(doc(staff(who), "settings/restaurant"), f, { merge: true });
+  for (const f of [{ bankIban: "SA99" }, { onlinePaymentEnabled: true }, { cashPaymentPolicy: "disabled" }, { bankTransferEnabled: true }]) {
+    await assertFails(set("contentAdmin", f));
+    await assertSucceeds(set("settingsAdmin", f));
+  }
+  for (const f of [{ isOpen: false }, { maintenanceMode: true }, { busyUntil: new Date() }, { kitchenOffline: true }]) {
+    for (const who of ["contentAdmin", "settingsAdmin", "admin1", "super1"]) await assertFails(set(who, f));
+  }
+  // ما لم يتغير منها يُحفظ معه كالعادة
+  await assertSucceeds(set("contentAdmin", { restaurantName: "ميلز", isOpen: true }));
+});
+
+test("مراجعة 2026-12-18، البند 3: الطلب المدفوع إلكترونياً لا يحذفه إلا مسح السجل", async () => {
+  for (const [method, ok] of [["mada", false], ["applePay", false], ["cash", true]]) {
+    await seed((db) => setDoc(doc(db, "orders/o1"), order({ paymentMethod: method })));
+    await (ok ? assertSucceeds : assertFails)(deleteDoc(doc(staff("ordersAdmin"), "orders/o1")));
+  }
+  await seed((db) => setDoc(doc(db, "orders/o1"), order({ paymentMethod: "mada" })));
+  await assertSucceeds(deleteDoc(doc(staff("super1"), "orders/o1")));
+});
+
+test("مراجعة 2026-12-18، البند 6: لا مدير بكل الصلاحيات ولا صلاحية لا يملكها مانحها", async () => {
+  const none = Object.fromEntries(["dashboard", "orders", "menu", "users", "reports", "settings", "delivery", "workHours", "appearance", "content", "support", "kitchen", "clearHistory"].map((k) => [k, false]));
+  const make = (who, permissions) => setDoc(doc(staff(who), "users/newAdmin"), { role: "admin", name: "جديد", phone: "0588888881", permissions });
+  await assertFails(make("usersAdmin", {}));
+  await assertFails(make("usersAdmin", { ...none, settings: true }));
+  await assertSucceeds(make("usersAdmin", { ...none, users: true }));
+  await assertSucceeds(make("usersAdmin", none));
+  // تعديل صلاحيات مدير آخر بالشرط نفسه
+  await assertFails(updateDoc(doc(staff("usersAdmin"), "users/newAdmin"), { permissions: { ...none, orders: true } }));
+  await assertFails(updateDoc(doc(staff("usersAdmin"), "users/newAdmin"), { permissions: {} }));
+  // مدير النظام والمدير القديم بكل الصلاحيات كما كانا
+  await assertSucceeds(updateDoc(doc(staff("super1"), "users/newAdmin"), { permissions: {} }));
+  await assertSucceeds(setDoc(doc(staff("admin1"), "users/newKitchen"), { role: "kitchen", name: "م", phone: "0588888882" }));
 });
 
 test("ORD-013: الطلب الموقوف على رد العميل لا يتقدم، ويُلغى، ويكمل بعد الرد", async () => {
@@ -504,7 +548,11 @@ test("صلاحيات المدراء: حماية المدير الأعلى ومس
 
 test("لا أحد يغيّر رقمه بنفسه، موظفاً كان أو عميلاً، ولا يأخذ أحد رقم المدير الأعلى", async () => {
   await assertFails(updateDoc(doc(staff("kitchen1"), "users/kitchen1"), { phone: "0599999999" }));
-  await assertSucceeds(updateDoc(doc(staff("kitchen1"), "users/kitchen1"), { name: "اسم جديد" }));
+  // الموظف لا يغيّر اسمه بنفسه (البند 5)، ويكتبه أول مرة إن كان رقماً أو فارغاً
+  await assertFails(updateDoc(doc(staff("kitchen1"), "users/kitchen1"), { name: "اسم جديد" }));
+  await seed((d) => setDoc(doc(d, "users/kitchen2"), { role: "kitchen", name: "0566666667", phone: "0566666667" }));
+  await assertSucceeds(updateDoc(doc(staff("kitchen2"), "users/kitchen2"), { name: "خالد" }));
+  await assertFails(updateDoc(doc(staff("kitchen2"), "users/kitchen2"), { name: "سعد" }));
   // العميل: رقمه هو رقم الدخول برمز التحقق، فلا يغيّره ولا يمسحه
   await assertFails(updateDoc(doc(guest("guest1"), "users/guest1"), { phone: "0522222222" }));
   await assertFails(updateDoc(doc(guest("guest1"), "users/guest1"), { phone: null }));
@@ -552,7 +600,9 @@ test("مدير النظام الثاني (0544174551) له صلاحيات الم
 test("مسح السجل: لا يمنحها إلا المدير الأعلى", async () => {
   const users = staff("usersAdmin");
   await assertFails(updateDoc(doc(users, "users/ordersAdmin"), { permissions: { orders: true, clearHistory: true } }));
-  await assertSucceeds(updateDoc(doc(users, "users/ordersAdmin"), { permissions: { orders: true, menu: true } }));
+  // لا يمنح صلاحية ليست عنده (البند 6)
+  await assertFails(updateDoc(doc(users, "users/ordersAdmin"), { permissions: { orders: true, menu: true } }));
+  await assertSucceeds(updateDoc(doc(users, "users/ordersAdmin"), { permissions: { orders: false, users: true } }));
   await assertFails(setDoc(doc(users, "users/newAdmin"), { role: "admin", name: "جديد", phone: "0588888888", permissions: { clearHistory: true } }));
   await assertFails(updateDoc(doc(staff("assistant1"), "users/assistant1"), { permissions: { clearHistory: true } }));
   await assertSucceeds(updateDoc(doc(staff("super1"), "users/ordersAdmin"), { permissions: { orders: true, clearHistory: true } }));
