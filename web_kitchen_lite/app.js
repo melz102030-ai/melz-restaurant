@@ -1544,6 +1544,126 @@ function printOrder(order, isRetry) {
   });
 }
 
+// ─── تقرير إغلاق اليوم ────────────────────────────────────────────────────────
+// نفس تقرير الإدارة (ClosingReport في lib/core/models/closing_report.dart): كل طلب غير ملغى
+// في بند دفع واحد، فيطابق المجموع ما حُصِّل فعلاً
+function closingReport(orders) {
+  var r = { total: orders.length, delivered: [0, 0], cash: [0, 0], transferOk: [0, 0], transferPending: [0, 0],
+    electronic: [0, 0], cancelled: [0, 0], open: [0, 0], refundDue: [0, 0], refunded: [0, 0] };
+  function add(k, o) { r[k][0]++; r[k][1] += o.total; }
+  orders.forEach(function (o) {
+    if (o.status === 'cancelled') {
+      add('cancelled', o);
+      if (o.paymentStatus === 'paid') add('refundDue', o);
+      else if (o.paymentStatus === 'refunded') add('refunded', o);
+      return;
+    }
+    var delivered = o.status === 'delivered';
+    add(delivered ? 'delivered' : 'open', o);
+    if (o.paymentMethod === 'cash') { if (delivered) add('cash', o); }
+    else if (o.paymentMethod === 'manualBankTransfer') add(o.paymentStatus === 'paid' ? 'transferOk' : 'transferPending', o);
+    else if (o.paymentStatus === 'paid') add('electronic', o);
+  });
+  return r;
+}
+
+function closingReportText(r, dayStart) {
+  var sep = '--------------------';
+  var lines = ['تقرير إغلاق اليوم', state.settings.restaurantName,
+    new Intl.DateTimeFormat('ar', { weekday: 'long', day: 'numeric', month: 'long' }).format(dayStart), sep];
+  function row(label, v, always) {
+    if (!always && !v[0]) return;
+    lines.push(label);
+    lines.push(v[0] + ' طلب · ' + v[1].toFixed(2) + ' ر.س');
+  }
+  if (!r.total) {
+    lines.push('لا توجد طلبات في هذا اليوم');
+  } else {
+    row('النقد المفترض في الدرج', r.cash, true);
+    row('تحويلات بنكية مؤكدة', r.transferOk, true);
+    row('تحويلات تنتظر المراجعة', r.transferPending);
+    row('مدفوع إلكترونياً', r.electronic);
+    lines.push(sep);
+    row('طلبات مكتملة', r.delivered, true);
+    row('طلبات ملغاة', r.cancelled, true);
+    row('مبالغ يجب استرجاعها', r.refundDue);
+    row('مبالغ مسترجعة', r.refunded);
+    if (r.open[0]) {
+      row('طلبات لم تكتمل بعد', r.open);
+      lines.push('الأرقام ليست نهائية حتى تكتمل');
+    }
+  }
+  lines.push(sep);
+  lines.push('طُبع ' + new Intl.DateTimeFormat('ar', { hour: 'numeric', minute: '2-digit' }).format(new Date()));
+  return lines.join('\n');
+}
+
+// manual: من زر، فيظهر الفشل. التلقائي على جهاز الطباعة وحده، وبصمت إن فشل
+function printClosingReport(dayStart, manual) {
+  var end = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
+  return db.collection('orders')
+    .where('createdAt', '>=', firebase.firestore.Timestamp.fromMillis(dayStart.getTime()))
+    .where('createdAt', '<', firebase.firestore.Timestamp.fromMillis(end.getTime()))
+    .get()
+    .then(function (snap) {
+      var text = closingReportText(closingReport(snap.docs.map(function (d) { return orderFromDoc(d); })), dayStart);
+      return sendToPrintBridge(text).then(function (reply) {
+        if (reply.indexOf('تمت الطباعة') !== 0 && reply.indexOf('طُبعت هذه') !== 0) throw new Error(reply);
+        if (manual) toast('طُبع تقرير الإغلاق');
+      }, function (e) {
+        if (manual && /-staging$/.test(firebase.app().options.projectId) && !bridgeSeenOnThisDevice()) { openReceiptPreview(text); return; }
+        throw e;
+      });
+    })
+    .catch(function (e) {
+      if (manual) toast('لم يُطبع التقرير: ' + (e.message === 'print-bridge-timeout' ? 'تطبيق الطباعة لا يستجيب' : e.message));
+      else throw e;
+    });
+}
+
+// نهاية آخر شفت ليوم عمل يبدأ في dayStart: أبعد إغلاق بين شفتات ذلك اليوم، والإغلاق بعد
+// منتصف الليل في اليوم التالي. null: يوم عطلة
+function lastShiftEnd(s, dayStart) {
+  var shifts = hasDetailedHours(s) ? dayShifts(s, dayStart) : [{ open: s.openTime, close: s.closeTime }];
+  var last = null;
+  shifts.forEach(function (sh) {
+    var open = parseHHMM(sh.open, dayStart), close = parseHHMM(sh.close, dayStart);
+    if (!open || !close) return;
+    if (close <= open) close = new Date(close.getTime() + 24 * 60 * 60 * 1000);
+    if (!last || close > last) last = close;
+  });
+  return last;
+}
+
+// كل دقيقة: إن انتهى آخر شفت ولم يُطبع تقريره، يُطبع مرة واحدة على هذا الجهاز. والجهاز
+// المطفأ وقتها يطبعه أول ما يُفتح خلال 20 ساعة. لا يُطبع ما انتهى قبل أول تشغيل لهذه الميزة
+var CLOSING_SINCE_KEY = 'closingReportSince';
+var closingBusy = false;
+function checkClosingReport() {
+  if (closingBusy || !auth.currentUser || !bridgeSeenOnThisDevice()) return;
+  var since;
+  try {
+    since = Number(localStorage.getItem(CLOSING_SINCE_KEY));
+    if (!since) { since = Date.now(); localStorage.setItem(CLOSING_SINCE_KEY, String(since)); }
+  } catch (e) { return; }
+  var now = new Date();
+  var current = businessDayStart(state.settings, now);
+  var days = [new Date(current.getTime() - 24 * 60 * 60 * 1000), current];
+  days.forEach(function (dayStart) {
+    var end = lastShiftEnd(state.settings, dayStart);
+    var key = 'closingPrinted_' + dayStart.toDateString();
+    var printed = false;
+    try { printed = localStorage.getItem(key) === '1'; } catch (e) {}
+    if (!end || printed || end > now || end.getTime() < since || now - end > 20 * 60 * 60 * 1000) return;
+    closingBusy = true;
+    printClosingReport(dayStart, false)
+      .then(function () { try { localStorage.setItem(key, '1'); } catch (e) {} })
+      .catch(function (e) { console.warn('closing report print failed', e); })
+      .finally(function () { closingBusy = false; });
+  });
+}
+setInterval(checkClosingReport, 60 * 1000);
+
 // ─── الرقم السري لتوفر الأصناف ────────────────────────────────────────────────
 // رقم من 4 خانات لكل حساب، يختاره صاحبه أول مرة ويُطلب بعدها في كل مرة. يُحفظ في
 // ملف الحساب بصمةً لا رقماً، ولا يقرأ الملف إلا صاحبه والإدارة. يمنع الموظف من
@@ -1909,7 +2029,10 @@ function renderHistory(orders, day) {
   var cancelled = orders.filter(function (o) { return o.status === 'cancelled'; });
   var sales = delivered.reduce(function (s, o) { return s + o.total; }, 0);
   root.appendChild(el('div', { class: 'history-summary' }, [
-    el('div', { class: 'history-day' }, [new Intl.DateTimeFormat('ar', { weekday: 'long', day: 'numeric', month: 'long' }).format(day)]),
+    el('div', { class: 'history-day-row' }, [
+      el('div', { class: 'history-day' }, [new Intl.DateTimeFormat('ar', { weekday: 'long', day: 'numeric', month: 'long' }).format(day)]),
+      actionBtn('طباعة تقرير الإغلاق', 'ghost', function () { printClosingReport(day, true); }),
+    ]),
     el('div', { class: 'history-stats' }, [
       orders.length + ' طلب · ' + delivered.length + ' مُسلَّم · ' + cancelled.length + ' ملغى · ' + sales.toFixed(2) + ' ر.س',
     ]),
