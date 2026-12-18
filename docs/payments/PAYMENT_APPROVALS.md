@@ -52,3 +52,4 @@ EXCEPTION: cloudflare/lean-payments/** | until 2026-12-25 | نسخة الدفع 
 EXCEPTION: lib/core/services/online_payment.dart | until 2026-12-25 | نسخة الدفع الحقيقي
 EXCEPTION: .github/workflows/build-web.yml | until 2026-12-25 | نسخة الدفع الحقيقي
 APPROVED: PHASE-3 | 2026-12-18 | المالك
+EXCEPTION: tenants/melz/tenant.json | until 2026-12-25 | عناوين مستقلة للإدارة والمطبخ
