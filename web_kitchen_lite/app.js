@@ -1288,8 +1288,9 @@ function buildReceiptPlainText(order) {
   // بالبولد، فيتّسع عدد أحرف أقل بكل سطر قبل أن يلتف تلقائياً بشكل عشوائي
   var sep = '--------------------';
   var lines = [];
-  lines.push(state.settings.restaurantName);
+  // تطبيق الطباعة يكبّر السطر الأول وحده ويوسّطه، فرقم الطلب أولاً ليُرى من بعيد
   lines.push('طلب رقم ' + pad4(order.orderNumber));
+  lines.push(state.settings.restaurantName);
   lines.push(df.format(order.createdAt));
   lines.push(sep);
   // من لم يسجّل اسماً يُحفظ جواله مكان الاسم، فلا يُكرَّر
