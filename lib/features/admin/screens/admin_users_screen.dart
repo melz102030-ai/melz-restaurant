@@ -113,7 +113,7 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
   void _showAddStaffDialog(BuildContext context) {
     showDialog(
       context: context,
-      builder: (_) => const _AddStaffDialog(),
+      builder: (_) => _AddStaffDialog(actor: ref.read(authProvider)),
     );
   }
 }
@@ -1018,36 +1018,31 @@ class _PasswordField extends StatelessWidget {
   }
 }
 
+// الموظف يُضاف برقم جواله فقط: يدخل أول مرة برمز التحقق ويضع كلمة مروره، ثم يكتب اسمه
 class _AddStaffDialog extends StatefulWidget {
-  const _AddStaffDialog();
+  final UserModel? actor;
+  const _AddStaffDialog({this.actor});
 
   @override
   State<_AddStaffDialog> createState() => _AddStaffDialogState();
 }
 
 class _AddStaffDialogState extends State<_AddStaffDialog> {
-  final _nameCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
-  final _passwordCtrl = TextEditingController();
   UserRole _selectedRole = UserRole.kitchen;
   bool _isSaving = false;
-  bool _obscure = true;
   String? _error;
 
   @override
   void dispose() {
-    _nameCtrl.dispose();
     _phoneCtrl.dispose();
-    _passwordCtrl.dispose();
     super.dispose();
   }
 
   Future<void> _save() async {
-    if (_nameCtrl.text.isEmpty || _phoneCtrl.text.isEmpty || _passwordCtrl.text.isEmpty) {
-      return;
-    }
-    if (!UserModel.isRealName(_nameCtrl.text)) {
-      setState(() => _error = 'اكتب اسم الموظف، لا رقمه');
+    final phone = _phoneCtrl.text.trim();
+    if (!RegExp(r'^[+\d]{9,16}$').hasMatch(phone)) {
+      setState(() => _error = 'أدخل رقم الجوال');
       return;
     }
     setState(() {
@@ -1055,9 +1050,18 @@ class _AddStaffDialogState extends State<_AddStaffDialog> {
       _error = null;
     });
     try {
-      await AuthService.createStaffUser(_phoneCtrl.text.trim(),
-          _nameCtrl.text.trim(), _selectedRole, _passwordCtrl.text.trim());
-      if (mounted) Navigator.pop(context);
+      // الاسم مكان الرقم حتى يكتبه الموظف بنفسه عند أول دخول
+      await AuthService.createStaffUser(phone, phone, _selectedRole, AuthService.randomPassword(),
+          permissions: _selectedRole == UserRole.admin
+              ? AuthService.newAdminPermissions(widget.actor)
+              : const {});
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.of(context);
+      Navigator.pop(context);
+      messenger.showSnackBar(const SnackBar(
+        content: Text('تمت الإضافة. يدخل الموظف أول مرة من «أول دخول» برمز التحقق'),
+        backgroundColor: AppColors.success,
+      ));
     } catch (e) {
       if (mounted) setState(() => _error = e.toString().replaceAll('Exception: ', ''));
     } finally {
@@ -1075,30 +1079,11 @@ class _AddStaffDialogState extends State<_AddStaffDialog> {
         mainAxisSize: MainAxisSize.min,
         children: [
           TextField(
-            controller: _nameCtrl,
-            autofocus: true,
-            style: TextStyle(color: AppColors.textPrimary),
-            decoration: const InputDecoration(labelText: 'الاسم'),
-          ),
-          const SizedBox(height: 12),
-          TextField(
             controller: _phoneCtrl,
+            autofocus: true,
             keyboardType: TextInputType.phone,
             style: TextStyle(color: AppColors.textPrimary),
-            decoration: const InputDecoration(labelText: 'رقم الجوال', hintText: '+966XXXXXXXXX'),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _passwordCtrl,
-            obscureText: _obscure,
-            style: TextStyle(color: AppColors.textPrimary),
-            decoration: InputDecoration(
-              labelText: 'كلمة المرور',
-              suffixIcon: IconButton(
-                icon: Icon(_obscure ? Icons.visibility : Icons.visibility_off),
-                onPressed: () => setState(() => _obscure = !_obscure),
-              ),
-            ),
+            decoration: const InputDecoration(labelText: 'رقم الجوال', hintText: '05XXXXXXXX'),
           ),
           const SizedBox(height: 12),
           DropdownButtonFormField<UserRole>(

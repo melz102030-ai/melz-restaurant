@@ -185,7 +185,7 @@ class _StaffLoginScreenState extends ConsumerState<StaffLoginScreen> {
                         child: TextButton(
                           onPressed: () => showForgotPasswordSheet(context),
                           child: Text(
-                            'نسيت كلمة المرور؟',
+                            'أول دخول أو نسيت كلمة المرور؟',
                             style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
                           ),
                         ),
@@ -342,7 +342,7 @@ class _ForgotPasswordSheetState extends State<_ForgotPasswordSheet> {
               ),
             ),
             Text(
-              _step == 0 ? 'استعادة كلمة المرور' : 'كلمة مرور جديدة',
+              _step == 0 ? 'تعيين كلمة المرور' : 'كلمة مرور جديدة',
               style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 18),
             ),
             const SizedBox(height: 4),

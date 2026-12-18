@@ -123,9 +123,12 @@ class _AdminWorkingHoursScreenState extends ConsumerState<AdminWorkingHoursScree
     setState(() => _isSaving = true);
     try {
       final current = await SettingsService.getSettings();
+      // فتح المطعم وإغلاقه عبر الخادم وحده، فيصل تنبيهه باسم من فعله
+      if (_isOpenTouched && _isOpen != current.isOpen) {
+        await SettingsService.toggleRestaurantOpen(_isOpen);
+      }
       await SettingsService.updateSettings(
         current.copyWith(
-          isOpen: _isOpenTouched ? _isOpen : null,
           allowOrders: _allowOrders,
           workingHours: Map<String, List<WorkShift>>.from(_hours),
         ),

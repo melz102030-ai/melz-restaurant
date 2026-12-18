@@ -1,7 +1,19 @@
 // node --test cloudflare/lean-payments/staff.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { canAnswerForCustomer, canDeleteUser, canReclaimStaffAccount, canResetStaffPassword } from "./staff.js";
+import { canAnswerForCustomer, canDeleteUser, canReclaimStaffAccount, canResetStaffPassword, newStaffPermissions, ADMIN_PERMISSION_KEYS } from "./staff.js";
+
+test("المدير الجديد بصلاحيات محدودة لا كاملة، ولا يُمنح ما لا يملكه مُنشئه (البند 6)", () => {
+  const full = newStaffPermissions(admin, "admin");
+  assert.deepEqual(Object.keys(full).sort(), [...ADMIN_PERMISSION_KEYS].sort());
+  assert.deepEqual(Object.keys(full).filter((k) => full[k]), ["dashboard", "orders"]);
+  const limited = newStaffPermissions(usersAdmin, "admin");
+  assert.equal(Object.values(limited).some(Boolean), false);
+  assert.equal(Object.keys(limited).length, ADMIN_PERMISSION_KEYS.length);
+  assert.deepEqual(Object.keys(newStaffPermissions(top, "admin")).filter((k) => newStaffPermissions(top, "admin")[k]), ["dashboard", "orders"]);
+  assert.deepEqual(newStaffPermissions(admin, "kitchen"), {});
+  assert.deepEqual(newStaffPermissions(admin, "driver"), {});
+});
 
 const admin = { role: "admin", phone: "0500000001" };
 const usersAdmin = { role: "admin", phone: "0500000002", permissions: { users: true } };
