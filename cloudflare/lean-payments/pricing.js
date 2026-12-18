@@ -3,6 +3,8 @@
 // قاعدة البيانات، حتى لا يؤثر أي تلاعب في المتصفح على المبلغ.
 // دوال نقية بلا أي اتصال بالشبكة، ومغطّاة باختبارات pricing.test.mjs.
 
+import { riyadhClock } from "./staff-actions.js";
+
 export class OrderRejected extends Error {
   constructor(code, message, status = 400) {
     super(message);
@@ -377,8 +379,17 @@ function inShift(nowMin, open, close) {
 }
 
 // نفس منطق effectivelyOpen في التطبيق، لكن بتوقيت الرياض دائماً لا بساعة الجهاز
+// وقت انتهاء «مشغول» إن كان سارياً، وإلا null
+// انقطاع اتصال المطبخ: «مشغول» بلا وقت عودة (D-033)
+const kitchenOffline = (settings) => settings.kitchenOffline === true;
+
+export function busyUntil(settings, nowMs = Date.now()) {
+  const until = settings.busyUntil ? new Date(settings.busyUntil).getTime() : NaN;
+  return Number.isFinite(until) && until > nowMs ? new Date(until) : null;
+}
+
 export function isRestaurantOpen(settings, nowMs = Date.now()) {
-  if (settings.isOpen === false || settings.allowOrders === false) return false;
+  if (settings.isOpen === false || settings.allowOrders === false || busyUntil(settings, nowMs) || kitchenOffline(settings)) return false;
 
   const riyadh = new Date(nowMs + RIYADH_OFFSET_MS);
   const nowMin = riyadh.getUTCHours() * 60 + riyadh.getUTCMinutes() + riyadh.getUTCSeconds() / 60;
@@ -459,6 +470,11 @@ export function priceOrder({ request, settings, zones, itemsById, combosById, no
   // وضع «صيانة وتحديث»: العملاء لا يطلبون، وأرقام التجربة تطلب ولو كان المطعم مغلقاً
   if (settings.maintenanceMode === true) {
     if (!tester) throw new OrderRejected("maintenance", "الموقع تحت الصيانة والتحديث", 503);
+  } else if (kitchenOffline(settings)) {
+    throw new OrderRejected("restaurant-busy", "المطعم مشغول حالياً، حاول بعد قليل");
+  } else if (busyUntil(settings, nowMs)) {
+    // «مشغول» من المطبخ: يعود وحده بانتهاء المدة (D-033)
+    throw new OrderRejected("restaurant-busy", `المطعم مشغول حالياً، نستقبل الطلبات بعد ${riyadhClock(busyUntil(settings, nowMs))}`);
   } else if (!isRestaurantOpen(settings, nowMs)) {
     throw new OrderRejected("restaurant-closed", "المطعم مغلق حالياً، لا يمكن إرسال الطلب");
   }

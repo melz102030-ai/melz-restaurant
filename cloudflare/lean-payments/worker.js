@@ -23,6 +23,9 @@ import {
   toHalalas,
 } from "./payments.js";
 import { nightlyReconciliation, processReconciliation } from "./reconcile.js";
+import {
+  checkRestaurantState, processItemsAvailability, processKitchenHeartbeat, processMaintenance, processRestaurantStatus,
+} from "./staff-actions.js";
 import { handleUpdate, processTelegramSettings, quotaDayStart, runAlerts, validWebhook } from "./telegram.js";
 
 const CORS_HEADERS = {
@@ -572,6 +575,31 @@ function firestoreStore(env, tokenSource) {
     // يقرأ إلا ما يتابعه: طلبات إلكترونية معلّقة، وجلسات دفع لم تنتهِ
     listPendingOrders: () => queryDocs("orders", isTrue("paymentOpen"), 300),
     listOpenCheckouts: () => queryDocs("checkouts", isTrue("open"), 300),
+    // تغييرات الموظفين للبوت (D-033): الخادم وحده يكتبها، ولا قاعدة تسمح لمتصفح بقراءتها
+    addStaffEvent: (fields) => createDoc(`staff_events/${newDocId()}`, fields),
+    listStaffEvents: () => queryDocs("staff_events", filter("announced", "EQUAL", false), 50),
+    markStaffEvent: (id) => patchDoc(`/staff_events/${id}`, { announced: true }),
+    patchSettings: (fields) => patchDoc("/settings/restaurant", fields),
+    // نبض جهاز المطبخ: مستند للخادم وحده
+    getPresence: () => getDoc("/presence/kitchen"),
+    setPresence: async (fields) => {
+      const res = await fsFetch(env, await token(), "/presence/kitchen", { method: "PATCH", body: JSON.stringify({ fields: toFsFields(fields) }) });
+      if (!res.ok) throw new Error(`presence-write-failed: ${res.status}`);
+    },
+    getMenuItems: async (ids) => batchGetDocs(env, await token(), "menu_items", ids),
+    setItemsAvailability: async (items) => {
+      const res = await fsFetch(env, await token(), ":commit", {
+        method: "POST",
+        body: JSON.stringify({
+          writes: items.map((i) => ({
+            update: { name: `${docRoot}/menu_items/${i.id}`, fields: toFsFields({ isAvailable: i.isAvailable }) },
+            updateMask: { fieldPaths: ["isAvailable"] },
+            currentDocument: { exists: true },
+          })),
+        }),
+      });
+      if (!res.ok) throw new Error(`availability-commit-failed: ${await res.text()}`);
+    },
     listOpenCheckoutsOf: (uid) => queryDocs("checkouts", all(filter("customerId", "EQUAL", uid), isTrue("open")), 20),
     // أصناف غير متوفرة لم يُرد عليها: الوقت يُمسح عند الرد
     listWaitingCustomer: (since) => queryDocs("orders", filter("unavailableAt", "GREATER_THAN_OR_EQUAL", since), 50),
@@ -952,6 +980,26 @@ async function runNightlyReconciliation(env) {
     if (doc) console.log("reconciliation", doc.day, doc.status, doc.diffsCount);
   } catch (e) {
     console.error("nightly-reconciliation-failed", String(e));
+  }
+}
+
+// حالة المطعم والصيانة وتوفر الأصناف، باسم المتصل (D-033)
+async function handleStaffAction(request, env, process) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: "invalid-body" }, 400);
+  }
+  const caller = await verifiedCustomer(request, env);
+  if (caller.error) return caller.error;
+  try {
+    const store = firestoreStore(env, () => getFirestoreAdminToken(env));
+    const { status, body: out } = await process({ uid: caller.uid, profile: caller.staffProfile, ...body }, { store });
+    return json(out, status);
+  } catch (e) {
+    console.error("staff-action-failed", String(e).slice(0, 300));
+    return json({ error: "action-failed", message: "تعذّر الحفظ، حاول مجدداً" }, 502);
   }
 }
 
@@ -1806,6 +1854,10 @@ export default {
     if (url.pathname === "/checkouts") return handleCreateCheckout(request, env);
     if (url.pathname === "/checkouts/return") return handleCheckoutReturn(request, env);
     if (url.pathname === "/checkouts/state") return handleCheckoutState(request, env);
+    if (url.pathname === "/staff/restaurant-status") return handleStaffAction(request, env, processRestaurantStatus);
+    if (url.pathname === "/staff/maintenance") return handleStaffAction(request, env, processMaintenance);
+    if (url.pathname === "/kitchen/heartbeat") return handleStaffAction(request, env, processKitchenHeartbeat);
+    if (url.pathname === "/menu/availability") return handleStaffAction(request, env, processItemsAvailability);
     if (url.pathname === "/orders/refund") return handleRefund(request, env);
     if (url.pathname === "/orders/refund/manual") return handleRefund(request, env, processManualRefund);
     if (url.pathname === "/payments/reconciliation") return handleReconciliation(request, env);
@@ -1819,6 +1871,8 @@ export default {
     // البوت كل دقيقة، عدا التي يقرأ فيها فحص الدفعات قائمته الطويلة: عدد الاتصالات في
     // الدورة محدود، وتأكيد الدفع أولى من التنبيه
     const tick = new Date(event.scheduledTime ?? Date.now()).getUTCMinutes() % 10;
+    ctx.waitUntil(checkRestaurantState({ store: firestoreStore(env, () => getFirestoreAdminToken(env)) })
+      .catch((e) => console.error("restaurant-state-failed", String(e).slice(0, 200))));
     if (env.TELEGRAM_BOT_TOKEN && tick !== 0) ctx.waitUntil(runTelegramAlerts(env, tick === 1));
     if (!onlinePaymentsMode(env)) return;
     ctx.waitUntil(runPendingPaymentsCheck(env));

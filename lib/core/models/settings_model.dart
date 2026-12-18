@@ -79,6 +79,10 @@ class RestaurantSettings {
   // وضع «صيانة وتحديث»: لا يطلب إلا أرقام التجربة. لا يُكتب في toMap، فلا تغيّره
   // شاشة أخرى تحفظ الإعدادات؛ يكتبه زره وحده (SettingsService.setMaintenance)
   final bool maintenanceMode;
+  // «مشغول» من المطبخ حتى هذا الوقت ثم يعود وحده (D-033). يكتبه الخادم وحده، ولا يدخل toMap
+  final DateTime? busyUntil;
+  // انقطع اتصال جهاز المطبخ والمطعم مفتوح: «مشغول» حتى يعود. يكتبه الخادم وحده
+  final bool kitchenOffline;
 
   const RestaurantSettings({
     this.restaurantName = Tenant.brandName,
@@ -114,7 +118,11 @@ class RestaurantSettings {
     this.supportWhatsappNumber,
     this.splashCollageEnabled = true,
     this.maintenanceMode = false,
+    this.busyUntil,
+    this.kitchenOffline = false,
   });
+
+  bool get isBusy => kitchenOffline || (busyUntil != null && busyUntil!.isAfter(DateTime.now()));
 
   bool get isWhatsappDriverMode => driverSystemMode == 'whatsapp';
   bool get isWhatsappSupportMode => supportMode == 'whatsapp';
@@ -166,7 +174,7 @@ class RestaurantSettings {
 
   // هل المطعم مفتوح فعلياً الآن؟ (الوقت الحالي ضمن الجدول + المفتاح اليدوي)
   bool get effectivelyOpen {
-    if (!isOpen || !allowOrders) return false;
+    if (!isOpen || !allowOrders || isBusy) return false;
 
     // يشمل فترة بدأت أمس وتمتد لبعد منتصف الليل حتى لو كان اليوم عطلة
     if (hasDetailedHours) return _currentOpenShift != null;
@@ -315,6 +323,10 @@ class RestaurantSettings {
   // الحالية/القادمة (تفهم الفترات الليلية الممتدة لما بعد منتصف الليل)
   // بدل openTime/closeTime القديمين اللذين لا علاقة لهما بالجدول التفصيلي
   String get openTimeLabel {
+    if (isBusy && busyUntil != null && busyUntil!.isAfter(DateTime.now())) {
+      final t = busyUntil!.toUtc().add(const Duration(hours: 3));
+      return fmtHHMM('${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}');
+    }
     if (hasDetailedHours) {
       final shift = _nextOpeningShift;
       if (shift != null) return fmtHHMM(shift.open);
@@ -331,6 +343,17 @@ class RestaurantSettings {
   }
 
   String get scheduleLabel => '$openTimeLabel - $closeTimeLabel';
+
+  // Timestamp من Firestore بلا استيراد مكتبته هنا
+  static DateTime? _dateOf(dynamic v) {
+    if (v == null) return null;
+    if (v is DateTime) return v;
+    try {
+      return (v as dynamic).toDate() as DateTime;
+    } catch (_) {
+      return null;
+    }
+  }
 
   static Map<String, List<WorkShift>> _workingHoursFromMap(dynamic raw) {
     if (raw is! Map) return const {};
@@ -356,6 +379,8 @@ class RestaurantSettings {
       logoUrl: map['logoUrl'],
       coverUrl: map['coverUrl'],
       maintenanceMode: map['maintenanceMode'] == true,
+      busyUntil: _dateOf(map['busyUntil']),
+      kitchenOffline: map['kitchenOffline'] == true,
       isOpen: map['isOpen'] ?? true,
       openTime: map['openTime'] ?? '08:00',
       closeTime: map['closeTime'] ?? '00:00',
@@ -470,6 +495,8 @@ class RestaurantSettings {
       logoUrl: logoUrl ?? this.logoUrl,
       coverUrl: coverUrl ?? this.coverUrl,
       maintenanceMode: maintenanceMode,
+      busyUntil: busyUntil,
+      kitchenOffline: kitchenOffline,
       isOpen: isOpen ?? this.isOpen,
       openTime: openTime ?? this.openTime,
       closeTime: closeTime ?? this.closeTime,

@@ -623,6 +623,7 @@ test("الإشعار بسر خاطئ عبر الخادم: 401 بلا أي اتص
 // مفاتيح وهمية تُركَّب هنا حتى لا تشبه سراً حقيقياً في الملف
 const fakeKey = (kind) => ["sk", kind, "0123456789abcdef"].join("_");
 const refundEnv = { ...env, MOYASAR_SECRET_KEY: fakeKey("test") };
+const ADMIN = { role: "admin", name: "خالد", permissions: { orders: true } };
 
 function refundStore(order) {
   const s = { orders: new Map([[order.id, { ...order }]]), locks: new Map(), log: [], checkouts: new Map(), writes: [] };
@@ -671,7 +672,22 @@ const paidOrder = (over = {}) => ({
 });
 
 const refund = (store, moyasar, over = {}, e = refundEnv) =>
-  processRefund({ uid: "admin-1", profile: { role: "admin", permissions: { orders: true } }, orderId: "chk_0123456789abcdef", ...over }, { env: e, store, moyasar, now: NOW });
+  processRefund({ uid: "admin-1", profile: ADMIN, orderId: "chk_0123456789abcdef", ...over }, { env: e, store, moyasar, now: NOW });
+
+test("D-032: لا استرجاع ولا تأكيد إرجاع ممن لا اسم له، والاسم يُسجَّل مع المبلغ", async () => {
+  for (const name of [undefined, "", " ", "0551234567", "+966 55 123", "٠٥٥١٢٣", "خ"]) {
+    const store = refundStore(paidOrder({ status: "cancelled" }));
+    const moyasar = fakeMoyasar();
+    const res = await refund(store, moyasar, { profile: { ...ADMIN, name } });
+    assert.equal(res.body.error, "name-required", String(name));
+    assert.deepEqual(moyasar.calls, []);
+    assert.equal(moyasar.voidCalls, 0);
+  }
+  const store = refundStore(paidOrder({ status: "cancelled" }));
+  assert.equal((await refund(store, fakeMoyasar(), { profile: { ...ADMIN, name: "  خالد   العتيبي " } })).status, 200);
+  assert.equal(store.s.checkouts.get("chk_0123456789abcdef").adminRefundedByName, "خالد العتيبي");
+  assert.equal(store.s.log.at(-1).byName, "خالد العتيبي");
+});
 
 test("D-031: زر الاسترجاع يسجّل ما استرده في جلسة الدفع قبل الطلب، بالعكس وبالاسترداد", async () => {
   for (const voidResult of ["ok", REJECT]) {
@@ -707,7 +723,7 @@ test("الاسترجاع: الطلب الملغى يُسترجع كاملاً، 
 });
 
 const confirmManual = (store, moyasar, over = {}) =>
-  processManualRefund({ uid: "admin-1", profile: { role: "admin", permissions: { orders: true } }, orderId: "chk_0123456789abcdef", amount: 45, ...over }, { env: refundEnv, store, moyasar, now: NOW });
+  processManualRefund({ uid: "admin-1", profile: ADMIN, orderId: "chk_0123456789abcdef", amount: 45, ...over }, { env: refundEnv, store, moyasar, now: NOW });
 
 test("رد ميسر الناجح بلا تفاصيل الدفعة: لا يُسجَّل الاسترجاع، ويبقى غير مؤكد ومقفلاً", async () => {
   for (const voidResult of [{ ok: true, body: null }, { ok: true, body: {} }, { ok: true, body: { id: "pay_other", status: "voided", amount: 5750 } },
@@ -739,7 +755,7 @@ test("تأكيد الإرجاع اليدوي من جهازين معاً: يُس�
   const late = { ...store, getOrder: async (id) => (reads++ === 0 ? { ...stale } : store.getOrder(id)) };
   assert.equal((await confirmManual(store, moyasar, { amount: 45 })).status, 200);
   const second = await processManualRefund(
-    { uid: "admin-2", profile: { role: "admin", permissions: { orders: true } }, orderId: "chk_0123456789abcdef", amount: 45 },
+    { uid: "admin-2", profile: { ...ADMIN, name: "سعد" }, orderId: "chk_0123456789abcdef", amount: 45 },
     { env: refundEnv, store: late, moyasar, now: NOW });
   assert.equal(second.status, 409);
   assert.equal(store.s.log.filter((l) => l.kind === "manual").length, 1);
@@ -844,7 +860,7 @@ test("الاسترجاع: لا مستحق لطلب كامل غير ملغى، و
     assert.equal(moyasar.calls.length, 0);
   }
   for (const profile of [{ role: "admin" }, { role: "admin", permissions: {} }, { role: "admin", systemRole: "assistantAdmin", permissions: { menu: true } }]) {
-    const res = await refund(refundStore(paidOrder({ status: "cancelled" })), fakeMoyasar(), { profile });
+    const res = await refund(refundStore(paidOrder({ status: "cancelled" })), fakeMoyasar(), { profile: { ...profile, name: "خالد" } });
     assert.equal(res.status, 200);
   }
   assert.equal((await refund(refundStore(paidOrder()), fakeMoyasar(), { orderId: "../x" })).status, 400);

@@ -21,4 +21,21 @@ void main() {
   test('معرّف رقم التجربة هو معرّف حساب العميل في الخادم', () {
     expect(SettingsService.testerId('+966500000112'), 'c_966500000112');
   });
+
+  test("مشغول من المطبخ: مغلق للعملاء حتى انتهاء المدة، ثم يعود وحده", () {
+    final soon = RestaurantSettings.fromMap({"busyUntil": DateTime.now().add(const Duration(minutes: 30)), "openTime": "", "closeTime": ""});
+    expect(soon.isBusy, isTrue);
+    expect(soon.effectivelyOpen, isFalse);
+    final past = RestaurantSettings.fromMap({"busyUntil": DateTime.now().subtract(const Duration(minutes: 1)), "openTime": "", "closeTime": ""});
+    expect(past.isBusy, isFalse);
+    expect(past.effectivelyOpen, isTrue);
+    expect(soon.toMap().containsKey("busyUntil"), isFalse);
+  });
+
+  test("انقطاع اتصال المطبخ: مشغول للعملاء بلا وقت عودة", () {
+    final s = RestaurantSettings.fromMap({"kitchenOffline": true, "openTime": "", "closeTime": ""});
+    expect(s.isBusy, isTrue);
+    expect(s.effectivelyOpen, isFalse);
+    expect(s.toMap().containsKey("kitchenOffline"), isFalse);
+  });
 }
