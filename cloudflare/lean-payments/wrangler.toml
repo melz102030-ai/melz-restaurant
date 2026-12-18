@@ -16,7 +16,7 @@ FIREBASE_PROJECT_ID = "melz-restaurant"
 # من الإدارة (مفتاح «الدفع بمدى وApple Pay»)، والإيقاف الكامل بحذف هذا السطر
 ONLINE_PAYMENTS = "live"
 # زر «فتح الاسترجاع» في تنبيهات تيليجرام
-ADMIN_URL = "https://melz-restaurant.vercel.app"
+ADMIN_URL = "https://melz-admin.vercel.app"
 
 # مطعم كبابجي: نفس الكود بمشروعه وتخزينه. ينشر بـ: npx wrangler deploy --env kababjik
 # (المتغيرات والتخزين لا تُورث بين البيئات في wrangler، فتُعرَّف كاملة هنا)

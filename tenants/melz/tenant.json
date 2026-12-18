@@ -13,5 +13,8 @@
   "FIREBASE_STORAGE_BUCKET": "melz-restaurant.firebasestorage.app",
   "WORKER_URL": "https://melz-lean-payments.melz102030.workers.dev",
   "IMAGE_WORKER_URL": "https://melz-delete-image.melz102030.workers.dev",
-  "FEATURES": ""
+  "FEATURES": "",
+  "SITE_URL": "https://melz-restaurant.vercel.app",
+  "STAFF_URL": "https://melz-admin.vercel.app",
+  "KITCHEN_URL": "https://melz-kitchen.vercel.app"
 }
