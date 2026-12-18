@@ -555,10 +555,54 @@ $('#audioActivation').addEventListener('click', function () {
   localStorage.setItem('kitchen_audio_ok', '1');
   setTimeout(function () { $('#audioActivation').classList.add('hidden'); }, 150);
 });
+// صوت الطلب الجديد: ثلاث نغمات صاعدة، ثم الكلام المسجل، ثم ثانيتان، ويتكرر (اختيار المالك
+// 2026-12-18). يُشغَّل بسياق الصوت نفسه الذي فعّله الموظف، فلا يمنعه المتصفح. وقبل تحميل
+// الملف، أو إن تعذّر، يعمل الصوت القديم حتى لا يصمت المنبه
+var ALARM_MS = 22000;
+var alertVoice = null;
+function loadAlertVoice() {
+  if (alertVoice || !window.fetch) return;
+  fetch('new-order.mp3').then(function (r) { return r.arrayBuffer(); }).then(function (data) {
+    getCtx().decodeAudioData(data, function (buffer) { alertVoice = buffer; }, function () {});
+  }).catch(function () {});
+}
+loadAlertVoice();
+
+function scheduleChimeAndVoice(ctx) {
+  function chimeTone(freq, at, dur) {
+    var osc = ctx.createOscillator();
+    var gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(0, at);
+    gain.gain.linearRampToValueAtTime(0.6, at + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(at);
+    osc.stop(at + dur + 0.05);
+    kScheduled.push(osc);
+  }
+  var t = ctx.currentTime + 0.05;
+  var end = t + ALARM_MS / 1000;
+  while (t < end) {
+    chimeTone(784, t, 0.5);
+    chimeTone(988, t + 0.13, 0.5);
+    chimeTone(1319, t + 0.26, 0.9);
+    var voice = ctx.createBufferSource();
+    voice.buffer = alertVoice;
+    voice.connect(ctx.destination);
+    voice.start(t + 1.1);
+    kScheduled.push(voice);
+    t += 1.1 + alertVoice.duration + 2;
+  }
+}
+
 function playAlarm() {
   try {
     var ctx = getCtx();
     function scheduleTones() {
+      if (alertVoice) { scheduleChimeAndVoice(ctx); return; }
       function tone(freq, startSec, durationSec, vol) {
         var osc = ctx.createOscillator();
         var gain = ctx.createGain();
@@ -590,7 +634,7 @@ function playAlarm() {
   state.alarmPlaying = true;
   $('#stopAlarmBtn').classList.remove('hidden');
   $('#alarmBanner').classList.remove('hidden');
-  setTimeout(stopAlarm, 22000);
+  setTimeout(stopAlarm, ALARM_MS);
 }
 function stopAlarm() {
   kScheduled.forEach(function (o) { try { o.stop(); } catch (e) {} });
