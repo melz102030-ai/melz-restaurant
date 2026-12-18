@@ -32,7 +32,9 @@ var state = {
   answeredHere: {}, // ما سُجّل رده من هذا الجهاز، فلا يرن له المنبه
   knownPendingIds: null, // null = لم يُحمَّل بعد (لا تنبيه عند أول تحميل)
   alarmPlaying: false,
-  deliveredExpanded: false,
+  expanded: {}, // الأقسام المطوية المفتوحة (الملغاة اليوم)
+  todayCancelled: [],
+  unsubToday: null,
   openOrderId: null, // الطلب الوحيد المفتوح في الشاشة، والباقي مطوي
   unsubOrders: null,
   unsubRecent: null,
@@ -386,6 +388,7 @@ function setupListeners() {
   state.unsubSettings = db.doc('settings/restaurant').onSnapshot(function (snap) {
     if (snap.exists) state.settings = Object.assign({ restaurantName: 'كبابجي', estimatedPrepTime: 30 }, snap.data());
     renderOpenStatus();
+    if (state.unsubOrders) subscribeTodayOrders();
   });
 
   // مستمعان بدل استعلام واحد يحمّل كل ما سُلِّم منذ أول يوم: الطلبات النشطة
@@ -408,7 +411,54 @@ function setupListeners() {
   state.recentRefreshTimer = setInterval(subscribeRecentOrders, RECENT_REFRESH_MS);
 }
 
+// ─── يوم العمل: يبدأ عند آخر إغلاق يمتد بعد منتصف الليل، كما في الإدارة ────────
+// (RestaurantSettings.businessDayStartMinutes). طلب الساعة 1 ليلاً تابع لوردية الأمس
+function businessDayStart(s, now) {
+  function minutesOf(hhmm) {
+    var p = String(hhmm || '').split(':');
+    var h = parseInt(p[0], 10), m = parseInt(p[1], 10);
+    return p.length === 2 && !isNaN(h) && !isNaN(m) ? h * 60 + m : -1;
+  }
+  var shifts = [];
+  if (hasDetailedHours(s)) {
+    Object.keys(s.workingHours).forEach(function (k) { shifts = shifts.concat(s.workingHours[k] || []); });
+  } else {
+    shifts.push({ open: s.openTime, close: s.closeTime });
+  }
+  var startMin = 0;
+  shifts.forEach(function (sh) {
+    var o = minutesOf(sh.open), c = minutesOf(sh.close);
+    if (o >= 0 && c >= 0 && c < o && c > startMin) startMin = c;
+  });
+  var start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, startMin);
+  if (now < start) start = new Date(start.getTime() - 24 * 60 * 60 * 1000);
+  return start;
+}
+
+// الملغاة في يوم العمل الحالي، حتى يعرف المطبخ ما أُلغي ومتى
+function subscribeTodayOrders() {
+  var start = businessDayStart(state.settings, new Date()).getTime();
+  // الإعدادات تصل بعد بدء المستمع، وقد تنقل بداية اليوم إن كان فيه شفت بعد منتصف الليل
+  if (state.unsubToday && state.todayStartMs === start) return;
+  if (state.unsubToday) state.unsubToday();
+  state.todayStartMs = start;
+  var since = firebase.firestore.Timestamp.fromMillis(start);
+  state.unsubToday = db.collection('orders')
+    .where('createdAt', '>=', since)
+    .onSnapshot(function (snap) {
+      state.todayCancelled = snap.docs
+        .map(function (d) { return orderFromDoc(d); })
+        .filter(function (o) { return o.status === 'cancelled'; })
+        .sort(function (a, b) { return b.updatedAt - a.updatedAt; });
+      render();
+    }, function (err) {
+      console.warn('today orders listener error', err);
+    });
+}
+
 function subscribeRecentOrders() {
+  // ومعه الملغاة اليوم: يتجدد مع بداية يوم العمل
+  subscribeTodayOrders();
   if (state.unsubRecent) state.unsubRecent();
   var since = firebase.firestore.Timestamp.fromMillis(Date.now() - DELIVERED_WINDOW_MS);
   state.unsubRecent = db.collection('orders')
@@ -461,6 +511,8 @@ function teardownListeners() {
   if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
   if (state.unsubOrders) { state.unsubOrders(); state.unsubOrders = null; }
   if (state.unsubRecent) { state.unsubRecent(); state.unsubRecent = null; }
+  if (state.unsubToday) { state.unsubToday(); state.unsubToday = null; state.todayStartMs = null; }
+  state.todayCancelled = [];
   if (state.recentRefreshTimer) { clearInterval(state.recentRefreshTimer); state.recentRefreshTimer = null; }
   state.activeOrders = [];
   state.recentOrders = [];
@@ -773,7 +825,8 @@ function render() {
   root.appendChild(buildSection('قيد التحضير', groups.inProgress, 'var(--st-preparing)', 'لا توجد طلبات قيد التحضير'));
   root.appendChild(buildSection('جاهزة', groups.ready, 'var(--st-ready)', 'لا توجد طلبات جاهزة'));
   root.appendChild(buildSection('التوصيل', groups.outForDelivery, 'var(--st-delivery)', 'لا توجد طلبات في الطريق حالياً'));
-  root.appendChild(buildSection('مُسلَّمة', groups.delivered, 'var(--st-delivered)', 'لا توجد طلبات مُسلَّمة خلال آخر 4 ساعات', true, true));
+  root.appendChild(buildSection('مُسلَّمة', groups.delivered, 'var(--st-delivered)', 'لا توجد طلبات مُسلَّمة خلال آخر 4 ساعات', 'delivered', true));
+  root.appendChild(buildSection('ملغاة اليوم', state.todayCancelled, 'var(--error)', 'لا توجد طلبات ملغاة اليوم', 'cancelled'));
   if (focusedDraft) {
     var field = root.querySelector('[data-draft="' + focusedDraft + '"]');
     if (field) {
@@ -786,7 +839,7 @@ function render() {
 
 function buildSection(label, orders, color, emptyMsg, collapsible, hideCount) {
   var wrap = el('div', { class: 'section' });
-  var expanded = collapsible ? state.deliveredExpanded : true;
+  var expanded = collapsible ? !!state.expanded[collapsible] : true;
   var head = el('div', { class: 'section-head' }, [
     el('div', { class: 'dot', style: 'background:' + color }),
     el('h2', {}, [label]),
@@ -795,7 +848,7 @@ function buildSection(label, orders, color, emptyMsg, collapsible, hideCount) {
   ]);
   if (collapsible) {
     head.addEventListener('click', function () {
-      state.deliveredExpanded = !state.deliveredExpanded;
+      state.expanded[collapsible] = !state.expanded[collapsible];
       render();
     });
   }
@@ -1817,6 +1870,75 @@ function askOtp(title, user, phone, firstSend, verify, onOk) {
     if (!resend.isConnected) { clearInterval(timer); return; }
     if (Date.now() < nextAt + 1000) tick();
   }, 1000);
+}
+
+// ─── طلبات الأمس: سجل للاطلاع فقط ─────────────────────────────────────────────
+$('#historyBtn').addEventListener('click', openHistory);
+$('#historyBackBtn').addEventListener('click', function () {
+  $('#historyView').style.display = 'none';
+  $('#appView').style.display = 'block';
+});
+
+function openHistory() {
+  $('#appView').style.display = 'none';
+  $('#historyView').style.display = 'block';
+  var root = $('#historyRoot');
+  root.innerHTML = '';
+  root.appendChild(el('div', { class: 'empty-msg', style: 'padding:16px' }, ['جاري التحميل...']));
+  var todayStart = businessDayStart(state.settings, new Date());
+  var from = new Date(todayStart.getTime() - 24 * 60 * 60 * 1000);
+  db.collection('orders')
+    .where('createdAt', '>=', firebase.firestore.Timestamp.fromMillis(from.getTime()))
+    .where('createdAt', '<', firebase.firestore.Timestamp.fromMillis(todayStart.getTime()))
+    .get()
+    .then(function (snap) {
+      var orders = snap.docs.map(function (d) { return orderFromDoc(d); })
+        .sort(function (a, b) { return a.createdAt - b.createdAt; });
+      renderHistory(orders, from);
+    })
+    .catch(function (e) {
+      root.innerHTML = '';
+      root.appendChild(el('div', { class: 'empty-msg', style: 'padding:16px' }, ['تعذّر التحميل: ' + e.message]));
+    });
+}
+
+function renderHistory(orders, day) {
+  var root = $('#historyRoot');
+  root.innerHTML = '';
+  var delivered = orders.filter(function (o) { return o.status === 'delivered'; });
+  var cancelled = orders.filter(function (o) { return o.status === 'cancelled'; });
+  var sales = delivered.reduce(function (s, o) { return s + o.total; }, 0);
+  root.appendChild(el('div', { class: 'history-summary' }, [
+    el('div', { class: 'history-day' }, [new Intl.DateTimeFormat('ar', { weekday: 'long', day: 'numeric', month: 'long' }).format(day)]),
+    el('div', { class: 'history-stats' }, [
+      orders.length + ' طلب · ' + delivered.length + ' مُسلَّم · ' + cancelled.length + ' ملغى · ' + sales.toFixed(2) + ' ر.س',
+    ]),
+  ]));
+  if (!orders.length) {
+    root.appendChild(el('div', { class: 'empty-msg', style: 'padding:16px' }, ['لا توجد طلبات أمس']));
+    return;
+  }
+  orders.forEach(function (o) { root.appendChild(historyRow(o)); });
+}
+
+function historyRow(o) {
+  var details = el('div', { class: 'history-details hidden' }, o.items.map(function (i) {
+    return el('div', { class: 'history-item' }, ['×' + (i.displayQuantity || i.quantity) + ' ' + i.name]);
+  }).concat([
+    el('div', { class: 'history-item muted' }, [paymentLine(o)]),
+    el('div', { class: 'action-group', style: 'margin-top:8px' }, [actionBtn('طباعة', 'ghost', function () { printOrder(o, true); })]),
+  ]));
+  var time = new Intl.DateTimeFormat('ar', { hour: 'numeric', minute: '2-digit' }).format(o.createdAt);
+  var row = el('div', { class: 'history-row' + (o.status === 'cancelled' ? ' is-cancelled' : '') }, [
+    el('div', { class: 'history-head', onclick: function () { details.classList.toggle('hidden'); } }, [
+      el('div', { class: 'order-id' }, ['#' + pad4(o.orderNumber)]),
+      el('span', { class: 'history-time' }, [time]),
+      el('span', { class: 'history-status' }, [STATUS_LABEL[o.status] || o.status]),
+      el('div', { class: 'order-total' }, [o.total.toFixed(2) + ' ر.س']),
+    ]),
+    details,
+  ]);
+  return row;
 }
 
 // ─── إدارة توفر الأصناف ───────────────────────────────────────────────────────
