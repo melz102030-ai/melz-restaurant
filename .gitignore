@@ -66,3 +66,6 @@ app.*.map.json
 firestore_tests/node_modules/
 
 e2e/node_modules/
+
+# حالة التشغيل المحلي لخادم Cloudflare، لا تُنشر (مراجعة 2026-12-18، البند 7)
+.wrangler/

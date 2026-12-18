@@ -995,7 +995,11 @@ async function handleStaffAction(request, env, process) {
   if (caller.error) return caller.error;
   try {
     const store = firestoreStore(env, () => getFirestoreAdminToken(env));
-    const { status, body: out } = await process({ uid: caller.uid, profile: caller.staffProfile, ...body }, { store });
+    // الحقول المطلوبة وحدها من الطلب، والهوية من الخادم دائماً: ما يرسله المتصل لا يحل
+    // محل ملفه ولا رقمه (مراجعة 2026-12-18، البند 1)
+    const { state, minutes, on, items } = body ?? {};
+    const { status, body: out } = await process(
+      { state, minutes, on, items, uid: caller.uid, profile: caller.staffProfile }, { store });
     return json(out, status);
   } catch (e) {
     console.error("staff-action-failed", String(e).slice(0, 300));
