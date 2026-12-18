@@ -13,6 +13,7 @@ import '../../../shared/utils/kitchen_redirect.dart';
 import '../../../shared/widgets/app_button.dart';
 import '../../../shared/widgets/gradient_container.dart';
 import '../widgets/otp_verify_sheet.dart';
+import '../../../shared/widgets/install_app_button.dart';
 
 class StaffLoginScreen extends ConsumerStatefulWidget {
   const StaffLoginScreen({super.key});
@@ -189,6 +190,7 @@ class _StaffLoginScreenState extends ConsumerState<StaffLoginScreen> {
                           ),
                         ),
                       ),
+                      const Center(child: InstallAppButton()),
                     ],
                   ),
                 ),

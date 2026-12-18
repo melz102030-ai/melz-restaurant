@@ -287,6 +287,33 @@ $('#loginForm').addEventListener('submit', function (e) {
     });
 });
 
+// ─── «حمّل التطبيق» في شاشة الدخول: يظهر إن أمكن التثبيت من هذا المتصفح ───────
+var installPrompt = null;
+function isStandalone() {
+  return window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
+}
+function isIos() {
+  return /iP(hone|od|ad)/.test(navigator.platform) || (navigator.userAgent.indexOf('Mac') >= 0 && 'ontouchend' in document);
+}
+function refreshInstallBtn() {
+  $('#installBtn').classList.toggle('hidden', isStandalone() || !(installPrompt || isIos()));
+}
+window.addEventListener('beforeinstallprompt', function (e) {
+  e.preventDefault();
+  installPrompt = e;
+  refreshInstallBtn();
+});
+window.addEventListener('appinstalled', function () { installPrompt = null; refreshInstallBtn(); });
+$('#installBtn').addEventListener('click', function () {
+  if (installPrompt) {
+    installPrompt.prompt();
+    installPrompt.userChoice.then(function () { installPrompt = null; refreshInstallBtn(); });
+    return;
+  }
+  openConfirmModal('تثبيت التطبيق', '1. اضغط زر المشاركة في شريط المتصفح\n2. اختر «إضافة إلى الشاشة الرئيسية»\n3. اضغط «إضافة»', 'حسناً', function () {});
+});
+refreshInstallBtn();
+
 $('#forgotBtn').addEventListener('click', function () { forgotPassword($('#phoneInput').value); });
 
 function authErrorMessage(err) {
@@ -1604,7 +1631,7 @@ function closingReport(orders) {
   return r;
 }
 
-function closingReportText(r, dayStart) {
+function closingReportText(r, dayStart, manual) {
   var sep = '--------------------';
   var lines = ['تقرير إغلاق اليوم', state.settings.restaurantName,
     new Intl.DateTimeFormat('ar', { weekday: 'long', day: 'numeric', month: 'long' }).format(dayStart), sep];
@@ -1631,7 +1658,9 @@ function closingReportText(r, dayStart) {
     }
   }
   lines.push(sep);
-  lines.push('طُبع ' + new Intl.DateTimeFormat('ar', { hour: 'numeric', minute: '2-digit' }).format(new Date()));
+  // وقت الطباعة وطريقتها: بعد انتهاء آخر شفت، أو من زر «طباعة تقرير الإغلاق»
+  lines.push((manual ? 'طُبع يدوياً ' : 'طُبع تلقائياً ') +
+    new Intl.DateTimeFormat('ar', { hour: 'numeric', minute: '2-digit' }).format(new Date()));
   return lines.join('\n');
 }
 
@@ -1643,7 +1672,7 @@ function printClosingReport(dayStart, manual) {
     .where('createdAt', '<', firebase.firestore.Timestamp.fromMillis(end.getTime()))
     .get()
     .then(function (snap) {
-      var text = closingReportText(closingReport(snap.docs.map(function (d) { return orderFromDoc(d); })), dayStart);
+      var text = closingReportText(closingReport(snap.docs.map(function (d) { return orderFromDoc(d); })), dayStart, manual);
       return sendToPrintBridge(text).then(function (reply) {
         if (reply.indexOf('تمت الطباعة') !== 0 && reply.indexOf('طُبعت هذه') !== 0) throw new Error(reply);
         if (manual) toast('طُبع تقرير الإغلاق');
