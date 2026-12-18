@@ -32,9 +32,7 @@ var state = {
   answeredHere: {}, // ما سُجّل رده من هذا الجهاز، فلا يرن له المنبه
   knownPendingIds: null, // null = لم يُحمَّل بعد (لا تنبيه عند أول تحميل)
   alarmPlaying: false,
-  expanded: {}, // الأقسام المطوية المفتوحة (الملغاة اليوم)
-  todayCancelled: [],
-  unsubToday: null,
+  expanded: {},
   openOrderId: null, // الطلب الوحيد المفتوح في الشاشة، والباقي مطوي
   unsubOrders: null,
   unsubRecent: null,
@@ -388,7 +386,6 @@ function setupListeners() {
   state.unsubSettings = db.doc('settings/restaurant').onSnapshot(function (snap) {
     if (snap.exists) state.settings = Object.assign({ restaurantName: 'Meals', estimatedPrepTime: 30 }, snap.data());
     renderOpenStatus();
-    if (state.unsubOrders) subscribeTodayOrders();
   });
 
   // مستمعان بدل استعلام واحد يحمّل كل ما سُلِّم منذ أول يوم: الطلبات النشطة
@@ -435,30 +432,7 @@ function businessDayStart(s, now) {
   return start;
 }
 
-// الملغاة في يوم العمل الحالي، حتى يعرف المطبخ ما أُلغي ومتى
-function subscribeTodayOrders() {
-  var start = businessDayStart(state.settings, new Date()).getTime();
-  // الإعدادات تصل بعد بدء المستمع، وقد تنقل بداية اليوم إن كان فيه شفت بعد منتصف الليل
-  if (state.unsubToday && state.todayStartMs === start) return;
-  if (state.unsubToday) state.unsubToday();
-  state.todayStartMs = start;
-  var since = firebase.firestore.Timestamp.fromMillis(start);
-  state.unsubToday = db.collection('orders')
-    .where('createdAt', '>=', since)
-    .onSnapshot(function (snap) {
-      state.todayCancelled = snap.docs
-        .map(function (d) { return orderFromDoc(d); })
-        .filter(function (o) { return o.status === 'cancelled'; })
-        .sort(function (a, b) { return b.updatedAt - a.updatedAt; });
-      render();
-    }, function (err) {
-      console.warn('today orders listener error', err);
-    });
-}
-
 function subscribeRecentOrders() {
-  // ومعه الملغاة اليوم: يتجدد مع بداية يوم العمل
-  subscribeTodayOrders();
   if (state.unsubRecent) state.unsubRecent();
   var since = firebase.firestore.Timestamp.fromMillis(Date.now() - DELIVERED_WINDOW_MS);
   state.unsubRecent = db.collection('orders')
@@ -511,8 +485,7 @@ function teardownListeners() {
   if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
   if (state.unsubOrders) { state.unsubOrders(); state.unsubOrders = null; }
   if (state.unsubRecent) { state.unsubRecent(); state.unsubRecent = null; }
-  if (state.unsubToday) { state.unsubToday(); state.unsubToday = null; state.todayStartMs = null; }
-  state.todayCancelled = [];
+
   if (state.recentRefreshTimer) { clearInterval(state.recentRefreshTimer); state.recentRefreshTimer = null; }
   state.activeOrders = [];
   state.recentOrders = [];
@@ -825,8 +798,7 @@ function render() {
   root.appendChild(buildSection('قيد التحضير', groups.inProgress, 'var(--st-preparing)', 'لا توجد طلبات قيد التحضير'));
   root.appendChild(buildSection('جاهزة', groups.ready, 'var(--st-ready)', 'لا توجد طلبات جاهزة'));
   root.appendChild(buildSection('التوصيل', groups.outForDelivery, 'var(--st-delivery)', 'لا توجد طلبات في الطريق حالياً'));
-  root.appendChild(buildSection('مُسلَّمة', groups.delivered, 'var(--st-delivered)', 'لا توجد طلبات مُسلَّمة خلال آخر 4 ساعات', 'delivered', true));
-  root.appendChild(buildSection('ملغاة اليوم', state.todayCancelled, 'var(--error)', 'لا توجد طلبات ملغاة اليوم', 'cancelled'));
+
   if (focusedDraft) {
     var field = root.querySelector('[data-draft="' + focusedDraft + '"]');
     if (field) {
@@ -1992,29 +1964,32 @@ function askOtp(title, user, phone, firstSend, verify, onOk) {
   }, 1000);
 }
 
-// ─── طلبات الأمس: سجل للاطلاع فقط ─────────────────────────────────────────────
-$('#historyBtn').addEventListener('click', openHistory);
+// ─── سجل اليوم والأمس: كل طلبات يوم العمل، للاطلاع فقط ─────────────────────────
+$('#todayBtn').addEventListener('click', function () { openHistory(0); });
+$('#historyBtn').addEventListener('click', function () { openHistory(1); });
 $('#historyBackBtn').addEventListener('click', function () {
   $('#historyView').style.display = 'none';
   $('#appView').style.display = 'block';
 });
 
-function openHistory() {
+// daysAgo: 0 اليوم، 1 الأمس
+function openHistory(daysAgo) {
   $('#appView').style.display = 'none';
   $('#historyView').style.display = 'block';
+  $('#historyTitle').textContent = daysAgo ? 'طلبات الأمس' : 'طلبات اليوم';
   var root = $('#historyRoot');
   root.innerHTML = '';
   root.appendChild(el('div', { class: 'empty-msg', style: 'padding:16px' }, ['جاري التحميل...']));
-  var todayStart = businessDayStart(state.settings, new Date());
-  var from = new Date(todayStart.getTime() - 24 * 60 * 60 * 1000);
+  var DAY = 24 * 60 * 60 * 1000;
+  var from = new Date(businessDayStart(state.settings, new Date()).getTime() - daysAgo * DAY);
   db.collection('orders')
     .where('createdAt', '>=', firebase.firestore.Timestamp.fromMillis(from.getTime()))
-    .where('createdAt', '<', firebase.firestore.Timestamp.fromMillis(todayStart.getTime()))
+    .where('createdAt', '<', firebase.firestore.Timestamp.fromMillis(from.getTime() + DAY))
     .get()
     .then(function (snap) {
       var orders = snap.docs.map(function (d) { return orderFromDoc(d); })
-        .sort(function (a, b) { return a.createdAt - b.createdAt; });
-      renderHistory(orders, from);
+        .sort(function (a, b) { return b.createdAt - a.createdAt; });
+      renderHistory(orders, from, daysAgo);
     })
     .catch(function (e) {
       root.innerHTML = '';
@@ -2022,7 +1997,7 @@ function openHistory() {
     });
 }
 
-function renderHistory(orders, day) {
+function renderHistory(orders, day, daysAgo) {
   var root = $('#historyRoot');
   root.innerHTML = '';
   var delivered = orders.filter(function (o) { return o.status === 'delivered'; });
@@ -2038,7 +2013,7 @@ function renderHistory(orders, day) {
     ]),
   ]));
   if (!orders.length) {
-    root.appendChild(el('div', { class: 'empty-msg', style: 'padding:16px' }, ['لا توجد طلبات أمس']));
+    root.appendChild(el('div', { class: 'empty-msg', style: 'padding:16px' }, [daysAgo ? 'لا توجد طلبات أمس' : 'لا توجد طلبات اليوم']));
     return;
   }
   orders.forEach(function (o) { root.appendChild(historyRow(o)); });
