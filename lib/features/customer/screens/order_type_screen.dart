@@ -6,6 +6,7 @@ import '../../../core/models/order_model.dart';
 import '../../../core/providers/order_type_provider.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../../../core/theme/k_design.dart';
+import '../../../shared/widgets/install_app_button.dart';
 
 class OrderTypeScreen extends ConsumerWidget {
   const OrderTypeScreen({super.key});
@@ -14,7 +15,9 @@ class OrderTypeScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(settingsProvider);
     final logoUrl = ref.watch(settingsStreamProvider).valueOrNull?.logoUrl;
-    final deliveryEnabled = settings.deliveryEnabled;
+    // قبل وصول إعدادات المطعم لا يُعرض التوصيل بالقيمة الافتراضية، فلا يظهر متاحاً ثم «قريباً»
+    final loaded = ref.watch(settingsStreamProvider).hasValue;
+    final deliveryEnabled = loaded && settings.deliveryEnabled;
 
     void select(OrderType type) {
       ref.read(orderTypeProvider.notifier).state = type;
@@ -76,7 +79,10 @@ class OrderTypeScreen extends ConsumerWidget {
                   const SizedBox(height: 16),
 
                   // توصيل — يعتمد على إعدادات الأدمن
-                  _TypeCard(
+                  AnimatedOpacity(
+                    opacity: loaded ? 1 : 0,
+                    duration: const Duration(milliseconds: 200),
+                    child: _TypeCard(
                     title: 'التوصيل للمنزل',
                     subtitle: deliveryEnabled
                         ? 'نوصّل إليك أينما كنت في نطاق الخدمة'
@@ -86,6 +92,8 @@ class OrderTypeScreen extends ConsumerWidget {
                     badge: deliveryEnabled ? null : 'قريباً',
                     onTap: deliveryEnabled ? () => select(OrderType.delivery) : null,
                   ),
+                  ),
+                  const InstallAppButton(),
                 ],
               ),
             ),
