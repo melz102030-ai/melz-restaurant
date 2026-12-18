@@ -182,6 +182,10 @@ class _AddDriverDialogState extends State<_AddDriverDialog> {
 
   Future<void> _save() async {
     if (_nameCtrl.text.isEmpty || _phoneCtrl.text.isEmpty || _passwordCtrl.text.isEmpty) return;
+    if (!UserModel.isRealName(_nameCtrl.text)) {
+      setState(() => _error = 'اكتب اسم المندوب، لا رقمه');
+      return;
+    }
     setState(() {
       _isSaving = true;
       _error = null;

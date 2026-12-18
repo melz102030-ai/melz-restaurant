@@ -8,7 +8,7 @@
 // الدوال هنا لا تعرف Firestore: تعمل عبر "مخزن" يُمرَّر لها (worker.js يربطه بـ Firestore،
 // والاختبارات بذاكرة)، فيُختبر كل مسار رفض آلياً.
 
-import { hasAdminPermission } from "./staff.js";
+import { hasAdminPermission, staffName } from "./staff.js";
 
 // طرق الدفع الإلكتروني المعتمدة (D-016) ونوع مصدرها في ميسر. الشبكة مدى فقط.
 export const ONLINE_METHODS = Object.freeze({ mada: "creditcard", applePay: "applepay" });
@@ -537,6 +537,11 @@ async function loadRefund({ profile, orderId }, { env, store, moyasar }) {
   if (!hasAdminPermission(profile, "orders")) {
     return { error: reply(403, { error: "forbidden", message: "الاسترجاع للمدير بصلاحية الطلبات" }) };
   }
+  // كل استرجاع يُسجَّل باسم من نفّذه، ويظهر في تنبيه البوت (D-032)
+  const name = staffName(profile);
+  if (!name) {
+    return { error: reply(409, { error: "name-required", message: "أضف اسمك في حسابك أولاً، فكل استرجاع يُسجَّل باسم من نفّذه" }) };
+  }
   if (typeof orderId !== "string" || !ID_RE.test(orderId)) return { error: reply(400, { error: "invalid-order" }) };
 
   const order = await store.getOrder(orderId);
@@ -557,14 +562,14 @@ async function loadRefund({ profile, orderId }, { env, store, moyasar }) {
   const refundedBefore = payment.status === "voided"
     ? payment.amount
     : Number.isInteger(payment.refunded) ? payment.refunded : 0;
-  return { order, payment, refundedBefore, due: refundDueHalalas(order, payment.amount, refundedBefore) };
+  return { order, payment, refundedBefore, name, due: refundDueHalalas(order, payment.amount, refundedBefore) };
 }
 
 // الاسترجاع للمدير بصلاحية الطلبات وحده (D-021)، والمطبخ لا يسترجع
 export async function processRefund({ uid, profile, orderId }, { env, store, moyasar, now = new Date() }) {
   const loaded = await loadRefund({ profile, orderId }, { env, store, moyasar });
   if (loaded.error) return loaded.error;
-  const { order, payment, refundedBefore, due } = loaded;
+  const { order, payment, refundedBefore, due, name } = loaded;
   const role = profile.role;
   if (due < 1) {
     await syncRefunded(store, order, payment, refundedBefore, now);
@@ -586,7 +591,7 @@ export async function processRefund({ uid, profile, orderId }, { env, store, moy
     await store.replaceRefundLock(orderId, lock);
   }
 
-  const log = { orderId, paymentId: order.paymentId, by: uid, role, amountHalalas: due, refundedBefore, at: now };
+  const log = { orderId, paymentId: order.paymentId, by: uid, byName: name, role, amountHalalas: due, refundedBefore, at: now };
 
   // المبلغ كاملاً قبل التسوية: عكس الدفعة (D-022)، فيختفي الحجز من حساب العميل أسرع من
   // الاسترداد. رفض ميسر الصريح (سُوّيت الدفعة مثلاً) يعني استرداداً عادياً. وغير المؤكد
@@ -599,7 +604,7 @@ export async function processRefund({ uid, profile, orderId }, { env, store, moy
       return reply(502, { error: "refund-unknown", message: "لم نتأكد من تنفيذ الاسترجاع، حدّث الصفحة بعد دقيقتين" });
     }
     if (voided.ok) {
-      await markAdminRefund(store, order, payment.amount, now);
+      await markAdminRefund(store, order, { adminRefundedHalalas: payment.amount, adminRefundedByName: name }, now);
       await syncRefunded(store, order, payment, payment.amount, now);
       await store.logRefund({ ...log, kind: "void", result: "done", refundedAfter: payment.amount });
       await store.deleteRefundLock(orderId);
@@ -630,7 +635,7 @@ export async function processRefund({ uid, profile, orderId }, { env, store, moy
     await store.logRefund({ ...log, kind: "refund", result: "unknown", error: "unconfirmed-response" });
     return reply(502, { error: "refund-unknown", message: "لم نتأكد من تنفيذ الاسترجاع، حدّث الصفحة بعد دقيقتين" });
   }
-  await markAdminRefund(store, order, refundedAfter, now);
+  await markAdminRefund(store, order, { adminRefundedHalalas: refundedAfter, adminRefundedByName: name }, now);
   await syncRefunded(store, order, { ...payment, ...result.body }, refundedAfter, now);
   await store.logRefund({ ...log, kind: "refund", result: "done", refundedAfter });
   await store.deleteRefundLock(orderId);
@@ -644,9 +649,10 @@ const isPayment = (body, id, status, amount) =>
 // ما استُرد بزر «استرجاع» في الإدارة، في جلسة الدفع التي لا يكتبها أي متصفح. ما زاد عليه في
 // الطلب استُرد من لوحة ميسر مباشرة، فيُنبَّه عنه (D-031). يُكتب قبل الطلب، فلا يُحسب خارجياً
 // فشل هذه الكتابة لا يوقف استرداداً نُفّذ في ميسر: أسوأ أثرها تنبيه زائد
-async function markAdminRefund(store, order, refundedHalalas, now) {
+// ومن نفّذه، لتنبيه البوت
+async function markAdminRefund(store, order, fields, now) {
   try {
-    await store.updateCheckout(order.checkoutId ?? order.id, { adminRefundedHalalas: refundedHalalas, updatedAt: now });
+    await store.updateCheckout(order.checkoutId ?? order.id, { ...fields, updatedAt: now });
   } catch (e) {
     console.error("admin-refund-mark-failed", String(e).slice(0, 200));
   }
@@ -665,7 +671,7 @@ async function syncRefunded(store, order, payment, refundedHalalas, now) {
 export async function processManualRefund({ uid, profile, orderId, amount }, { env, store, moyasar, now = new Date() }) {
   const loaded = await loadRefund({ profile, orderId }, { env, store, moyasar });
   if (loaded.error) return loaded.error;
-  const { order, payment, refundedBefore, due } = loaded;
+  const { order, payment, refundedBefore, due, name } = loaded;
   if (due < 1) return reply(409, { error: "nothing-due", message: "لا مبلغ مستحق للعميل" });
   if (refundedBefore < 1) return reply(409, { error: "use-refund", message: "استخدم زر الاسترجاع لهذا الطلب" });
   if (typeof amount !== "number" || toHalalas(amount) !== due) {
@@ -688,6 +694,7 @@ export async function processManualRefund({ uid, profile, orderId, amount }, { e
   }
   // مجموع مطلق لا زيادة، فإعادة الكتابة لا تضاعفه
   const manual = manualHalalas(order) + due;
+  await markAdminRefund(store, order, { manualRefundedHalalas: manual, manualRefundedByName: name }, now);
   await store.patchOrder(orderId, {
     ...(refundedBefore + manual >= payment.amount && { paymentStatus: "refunded" }),
     refundedAmount: refundedBefore / 100,
@@ -697,7 +704,7 @@ export async function processManualRefund({ uid, profile, orderId, amount }, { e
     updatedAt: now,
   });
   await store.logRefund({
-    orderId, paymentId: order.paymentId, by: uid, role: profile.role, amountHalalas: due, refundedBefore, at: now,
+    orderId, paymentId: order.paymentId, by: uid, byName: name, role: profile.role, amountHalalas: due, refundedBefore, at: now,
     kind: "manual", result: "done",
   });
   await store.deleteRefundLock(orderId);

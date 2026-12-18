@@ -51,6 +51,16 @@ class UserModel {
 
   bool get hasSavedLocation => savedLat != null && savedLng != null;
 
+  // اسم حقيقي لا رقم: كل عمل للموظف يُسجَّل باسمه، ومنه الاسترجاع في تنبيهات البوت (D-032).
+  // الخادم يطبّق الشرط نفسه (staffName في cloudflare/lean-payments/staff.js)
+  static bool isRealName(String name) {
+    final n = name.trim();
+    return n.length >= 2 && !RegExp(r'^[\d+\s()\-٠-٩]+$').hasMatch(n);
+  }
+
+  bool get hasRealName => isRealName(name);
+  bool get isStaff => role != UserRole.customer;
+
   /// مدير النظام الأساسي — التحقق من الكود لا من قاعدة البيانات
   bool get isSuperAdmin => SystemAdmins.isSuperAdmin(phone);
 

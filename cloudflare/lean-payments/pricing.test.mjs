@@ -265,6 +265,20 @@ test("أوقات العمل بتوقيت الرياض بغض النظر عن ا�
   );
 });
 
+test("مشغول من المطبخ: يُرفض الطلب حتى انتهاء المدة برسالة بوقت العودة، ثم يُقبل وحده", () => {
+  const itemsById = new Map([["a", { id: "a", name: "a", price: 50 }]]);
+  const at = Date.parse("2026-12-18T18:10:00Z");
+  const place = (settings, nowMs = at) => priceOrder({
+    request: { paymentMethod: "cash", orderType: "pickup", items: [{ itemId: "a", quantity: 1, options: [] }] },
+    settings: { ...OPEN_SETTINGS, ...settings }, zones: [], itemsById, combosById: new Map(), nowMs,
+  });
+  const busy = { busyUntil: "2026-12-18T18:40:00Z" };
+  assert.throws(() => place(busy), (e) => e.code === "restaurant-busy" && /بعد 9:40 م/.test(e.message));
+  assert.equal(place(busy, Date.parse("2026-12-18T18:40:01Z")).total, 50);
+  assert.equal(place({ busyUntil: null }).total, 50);
+  assert.throws(() => place({ kitchenOffline: true }), (e) => e.code === "restaurant-busy");
+});
+
 test("وضع الصيانة: يُرفض العميل ولو كان المطعم مفتوحاً، ورقم التجربة يطلب ولو كان مغلقاً", () => {
   const itemsById = new Map([["a", { id: "a", name: "a", price: 50 }]]);
   const place = (settings, tester) => priceOrder({

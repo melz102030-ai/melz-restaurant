@@ -1,4 +1,8 @@
+import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:http/http.dart' as http;
+import '../constants/app_config.dart';
 import '../models/settings_model.dart';
 
 class SettingsService {
@@ -29,8 +33,25 @@ class SettingsService {
   // ─── وضع «صيانة وتحديث» ─────────────────────────────────────────────────────
   static const String _testers = 'maintenance_testers';
 
-  static Future<void> setMaintenance(bool on) =>
-      _db.doc(_docPath).set({'maintenanceMode': on}, SetOptions(merge: true));
+  // عبر الخادم، فيُسجَّل باسم من فعله ويصل في البوت (D-033)
+  static Future<void> setMaintenance(bool on) => _staffPost('/staff/maintenance', {'on': on});
+
+  static Future<void> _staffPost(String path, Map<String, dynamic> body) async {
+    final token = await FirebaseAuth.instance.currentUser?.getIdToken();
+    if (token == null) throw Exception('سجّل الدخول من جديد');
+    final res = await http.post(
+      Uri.parse('$kWorkerUrl$path'),
+      headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'},
+      body: jsonEncode(body),
+    );
+    if (res.statusCode != 200) {
+      String? message;
+      try {
+        message = (jsonDecode(res.body) as Map<String, dynamic>)['message'] as String?;
+      } catch (_) {}
+      throw Exception(message ?? 'تعذّر الحفظ، حاول مجدداً');
+    }
+  }
 
   // معرّف حساب العميل من رقمه الموثَّق، كما ينشئه الخادم (handleCustomerLoginOtp)
   static String testerId(String e164) => 'c_${e164.replaceFirst('+', '')}';
@@ -48,7 +69,6 @@ class SettingsService {
   static Stream<bool> streamIsTester(String uid) =>
       _db.collection(_testers).doc(uid).snapshots().map((d) => d.exists);
 
-  static Future<void> toggleRestaurantOpen(bool isOpen) async {
-    await _db.doc(_docPath).set({'isOpen': isOpen}, SetOptions(merge: true));
-  }
+  static Future<void> toggleRestaurantOpen(bool isOpen) =>
+      _staffPost('/staff/restaurant-status', {'state': isOpen ? 'open' : 'closed'});
 }

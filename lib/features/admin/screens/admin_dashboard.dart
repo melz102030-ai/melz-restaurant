@@ -43,16 +43,29 @@ class AdminDashboard extends ConsumerWidget {
               Text(
                 settings.maintenanceMode
                     ? 'وضع الصيانة'
-                    : settings.isOpen ? AppStrings.isOpen : AppStrings.isClosed,
+                    : settings.kitchenOffline
+                        ? 'انقطع اتصال المطبخ'
+                        : settings.isBusy
+                        ? 'مشغول حتى ${settings.openTimeLabel}'
+                        : settings.isOpen ? AppStrings.isOpen : AppStrings.isClosed,
                 style: TextStyle(
-                  color: settings.isOpen && !settings.maintenanceMode ? AppColors.success : AppColors.error,
+                  color: settings.isOpen && !settings.maintenanceMode && !settings.isBusy
+                      ? AppColors.success
+                      : AppColors.error,
                   fontSize: 13,
                 ),
               ),
               const SizedBox(width: 4),
               Switch(
                 value: settings.isOpen,
-                onChanged: (v) => SettingsService.toggleRestaurantOpen(v),
+                onChanged: (v) => SettingsService.toggleRestaurantOpen(v).catchError((Object e) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                      content: Text(e.toString().replaceAll('Exception: ', '')),
+                      backgroundColor: AppColors.error,
+                    ));
+                  }
+                }),
               ),
               const SizedBox(width: 8),
             ],
