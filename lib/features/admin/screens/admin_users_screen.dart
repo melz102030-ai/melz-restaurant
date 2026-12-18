@@ -472,7 +472,7 @@ class _UserTile extends StatelessWidget {
     if (user.role == UserRole.customer && newRole != UserRole.customer) {
       showDialog(
         context: context,
-        builder: (_) => _PromoteCustomerDialog(customer: user, targetRole: newRole),
+        builder: (_) => _PromoteCustomerDialog(customer: user, targetRole: newRole, actor: actor),
       );
       return;
     }
@@ -711,10 +711,12 @@ class _PermissionsDialogState extends ConsumerState<_PermissionsDialog> {
   }
 }
 
+// مثل إضافة موظف: الرقم فقط، والموظف يدخل أول مرة برمز التحقق ويضع كلمة مروره (D-035)
 class _PromoteCustomerDialog extends StatefulWidget {
   final UserModel customer;
   final UserRole targetRole;
-  const _PromoteCustomerDialog({required this.customer, required this.targetRole});
+  final UserModel? actor;
+  const _PromoteCustomerDialog({required this.customer, required this.targetRole, this.actor});
 
   @override
   State<_PromoteCustomerDialog> createState() => _PromoteCustomerDialogState();
@@ -722,10 +724,6 @@ class _PromoteCustomerDialog extends StatefulWidget {
 
 class _PromoteCustomerDialogState extends State<_PromoteCustomerDialog> {
   late final TextEditingController _phoneCtrl;
-  final _passwordCtrl = TextEditingController();
-  final _confirmCtrl = TextEditingController();
-  bool _obscure = true;
-  bool _obscureConfirm = true;
   bool _isSaving = false;
   String? _error;
 
@@ -744,26 +742,13 @@ class _PromoteCustomerDialogState extends State<_PromoteCustomerDialog> {
   @override
   void dispose() {
     _phoneCtrl.dispose();
-    _passwordCtrl.dispose();
-    _confirmCtrl.dispose();
     super.dispose();
   }
 
   Future<void> _save() async {
     final phone = _phoneCtrl.text.trim();
-    final pw = _passwordCtrl.text.trim();
-    final confirm = _confirmCtrl.text.trim();
-
-    if (phone.isEmpty || pw.isEmpty || confirm.isEmpty) {
-      setState(() => _error = 'جميع الحقول مطلوبة');
-      return;
-    }
-    if (pw != confirm) {
-      setState(() => _error = 'كلمة المرور غير متطابقة');
-      return;
-    }
-    if (pw.length < 6) {
-      setState(() => _error = 'كلمة المرور 6 أحرف على الأقل');
+    if (!RegExp(r'^[+\d]{9,16}$').hasMatch(phone)) {
+      setState(() => _error = 'أدخل رقم الجوال');
       return;
     }
 
@@ -774,10 +759,19 @@ class _PromoteCustomerDialogState extends State<_PromoteCustomerDialog> {
         oldUserId: widget.customer.id,
         phone: phone,
         name: widget.customer.name,
-        password: pw,
+        password: AuthService.randomPassword(),
         newRole: widget.targetRole,
+        permissions: widget.targetRole == UserRole.admin
+            ? AuthService.newAdminPermissions(widget.actor)
+            : const {},
       );
-      if (mounted) Navigator.pop(context);
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.of(context);
+      Navigator.pop(context);
+      messenger.showSnackBar(const SnackBar(
+        content: Text('تمت الترقية. يدخل الموظف أول مرة من «أول دخول» برمز التحقق'),
+        backgroundColor: AppColors.success,
+      ));
     } catch (e) {
       if (mounted) {
         setState(() => _error = e.toString().replaceAll('Exception: ', ''));
@@ -803,33 +797,13 @@ class _PromoteCustomerDialogState extends State<_PromoteCustomerDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'حساب العميل لا يملك كلمة مرور للدخول كموظف.\n'
-            'سيُنشأ حساب موظف جديد بهذا الرقم وكلمة المرور.',
-            style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
-          ),
-          const SizedBox(height: 14),
           TextField(
             controller: _phoneCtrl,
             autofocus: true,
             keyboardType: TextInputType.phone,
             style: TextStyle(color: AppColors.textPrimary),
             decoration: const InputDecoration(
-                labelText: 'رقم الجوال', hintText: '+966XXXXXXXXX'),
-          ),
-          const SizedBox(height: 12),
-          _PasswordField(
-            controller: _passwordCtrl,
-            label: 'كلمة المرور',
-            obscure: _obscure,
-            onToggle: () => setState(() => _obscure = !_obscure),
-          ),
-          const SizedBox(height: 12),
-          _PasswordField(
-            controller: _confirmCtrl,
-            label: 'تأكيد كلمة المرور',
-            obscure: _obscureConfirm,
-            onToggle: () => setState(() => _obscureConfirm = !_obscureConfirm),
+                labelText: 'رقم الجوال', hintText: '05XXXXXXXX'),
           ),
           if (_error != null) ...[
             const SizedBox(height: 10),
