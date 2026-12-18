@@ -12,6 +12,8 @@ import {
   onlinePaymentsMode,
   cartKey,
   checkOpenAttempts,
+  checkoutIdSigned,
+  signedCheckoutId,
   findRepeatOrder,
   processCheckoutState,
   processManualRefund,
@@ -600,6 +602,8 @@ function firestoreStore(env, tokenSource) {
       });
       if (!res.ok) throw new Error(`availability-commit-failed: ${await res.text()}`);
     },
+    // استردادات ميسر حديثاً، من جلسات الدفع التي لا يحذفها متصفح (البند 3)
+    listProviderRefundsSince: (since) => queryDocs("checkouts", filter("providerRefundedAt", "GREATER_THAN_OR_EQUAL", since), 50),
     listOpenCheckoutsOf: (uid) => queryDocs("checkouts", all(filter("customerId", "EQUAL", uid), isTrue("open")), 20),
     // أصناف غير متوفرة لم يُرد عليها: الوقت يُمسح عند الرد
     listWaitingCustomer: (since) => queryDocs("orders", filter("unavailableAt", "GREATER_THAN_OR_EQUAL", since), 50),
@@ -845,7 +849,7 @@ async function handleCreateCheckout(request, env) {
       return json({ error: "payment-in-progress", message: "لديك دفعة قيد التأكيد" }, 409);
     }
     const amountHalalas = toHalalas(priced.total);
-    const checkoutId = newDocId();
+    const checkoutId = await signedCheckoutId(newDocId(), env.MOYASAR_WEBHOOK_SECRET);
     await store.createCheckout(checkoutId, {
       customerId: uid,
       method: body.paymentMethod,
@@ -874,6 +878,10 @@ async function handleCheckoutState(request, env) {
     body = await request.json();
   } catch {
     return json({ error: "invalid-body" }, 400);
+  }
+  // رقم بلا توقيع صحيح يُرفض قبل أي قراءة (مراجعة 2026-12-18، البند 4)
+  if (!(await checkoutIdSigned(body?.checkoutId, env.MOYASAR_WEBHOOK_SECRET))) {
+    return json({ error: "checkout-not-found" }, 404);
   }
   try {
     const store = firestoreStore(env, () => getFirestoreAdminToken(env));

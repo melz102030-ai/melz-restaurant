@@ -53,3 +53,5 @@ EXCEPTION: lib/core/services/online_payment.dart | until 2026-12-25 | نسخة �
 EXCEPTION: .github/workflows/build-web.yml | until 2026-12-25 | نسخة الدفع الحقيقي
 APPROVED: PHASE-3 | 2026-12-18 | المالك
 EXCEPTION: tenants/melz/tenant.json | until 2026-12-25 | عناوين مستقلة للإدارة والمطبخ
+EXCEPTION: firestore.rules | until 2026-12-25 | إصلاحات المراجعة الأمنية 2 و3 و5 و6
+EXCEPTION: lib/core/services/auth_service.dart | until 2026-12-25 | أول دخول للموظف برمز تحقق وكلمة مرور يختارها

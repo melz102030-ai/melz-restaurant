@@ -443,6 +443,41 @@ test("PAY-015: صفحة الدفع تنتهي بعد 15 دقيقة، ودفعة 
   assert.equal((await run(event(), late)).body.result, "paid");
 });
 
+test("البند 3: إشعار الاسترداد يُسجَّل في جلسة الدفع ولو حُذف الطلب", async () => {
+  const store = memoryStore({ checkouts: [checkout()] });
+  await run(event(), store);
+  store.s.orders.delete("chk_0123456789abcdef");
+  await run(event({ id: "evt_r", type: "payment_refunded", data: payment({ refunded: 1250 }) }), store);
+  const c = store.s.checkouts.get("chk_0123456789abcdef");
+  assert.equal(c.providerRefundedHalalas, 1250);
+  assert.ok(c.providerRefundedAt);
+});
+
+test("البند 4: رقم الجلسة يحمل توقيعه، والمزوّر أو المعدّل يُرفض", async () => {
+  const { signedCheckoutId, checkoutIdSigned } = await import("./payments.js");
+  const id = await signedCheckoutId("AbCdEfGhIjKlMnOpQrSt", SECRET);
+  assert.match(id, /^[\w-]{10,64}$/);
+  assert.equal(await checkoutIdSigned(id, SECRET), true);
+  for (const bad of ["AbCdEfGhIjKlMnOpQrSt", id.slice(0, -1) + (id.endsWith("A") ? "B" : "A"), "x" + id, "_abc", "", null, undefined]) {
+    assert.equal(await checkoutIdSigned(bad, SECRET), false, String(bad));
+  }
+  assert.equal(await checkoutIdSigned(id, "another-secret-0123456789"), false);
+  assert.equal(await checkoutIdSigned("anything", undefined), true, "بلا سر لا تحقق");
+});
+
+test("البند السابق 10: دفعة تصل والمطعم لا يستقبل: الطلب يُنشأ وتُنبَّه الإدارة", async () => {
+  for (const [settings, warned] of [[{ isOpen: false }, true], [{ isOpen: true, openTime: "", closeTime: "" }, false]]) {
+    const events = [];
+    const store = Object.assign(memoryStore({ checkouts: [checkout()] }), {
+      getSettings: async () => settings, addStaffEvent: async (e) => events.push(e),
+    });
+    assert.equal((await run(event(), store)).body.result, "paid");
+    assert.equal(store.s.orders.size, 1);
+    assert.equal(events.length, warned ? 1 : 0, JSON.stringify(settings));
+    if (warned) assert.match(events[0].text, /والمطعم لا يستقبل الطلبات[^]*57\.50 ر\.س/);
+  }
+});
+
 test("PAY-017: مبلغ مسترجع في الإشعار أكبر من الدفعة لا يُسجَّل أكثر منها", async () => {
   for (const [type, over] of [["payment_refunded", { refunded: 999900 }], ["payment_voided", { amount: 999900 }]]) {
     const store = memoryStore({ checkouts: [checkout()] });
