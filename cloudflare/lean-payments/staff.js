@@ -57,6 +57,16 @@ export function canDeleteUser({ caller, target, isAnonymous, isSelf }) {
 }
 
 // إعادة استخدام حساب دخول بقي بلا ملف لموظف حُذف قبل حذف الحسابات مع الملفات
+// صلاحيات المدير الجديد (مراجعة 2026-12-18، البند 6): لوحة التحكم والطلبات فقط، وما لا يملكه
+// المُنشئ لا يمنحه. الخريطة كاملة المفاتيح فلا تُقرأ فارغةً بمعنى «كل الصلاحيات»
+export const ADMIN_PERMISSION_KEYS = ["dashboard", "orders", "menu", "users", "reports", "settings",
+  "delivery", "workHours", "appearance", "content", "support", "kitchen", "clearHistory"];
+export function newStaffPermissions(caller, role) {
+  if (role !== "admin") return {};
+  return Object.fromEntries(ADMIN_PERMISSION_KEYS.map((k) =>
+    [k, (k === "dashboard" || k === "orders") && hasAdminPermission(caller, k)]));
+}
+
 export function canReclaimStaffAccount({ caller, isAnonymous, role, phone }) {
   if (!hasUsersPermission(caller, isAnonymous) || !STAFF_ROLES.includes(role)) return false;
   return !isSuperPhone(phone) || isSuperPhone(caller.phone ?? "");

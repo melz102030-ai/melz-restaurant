@@ -26,8 +26,15 @@ class SettingsService {
     return RestaurantSettings.fromMap(snap.data()!);
   }
 
+  // حالة المطعم (مفتوح، مشغول، صيانة) يكتبها الخادم وحده، فلا تُرسل هنا حتى لا تعيد
+  // نسخة قديمة منها قيمة غيّرها غيرك
   static Future<void> updateSettings(RestaurantSettings settings) async {
-    await _db.doc(_docPath).set(settings.toMap(), SetOptions(merge: true));
+    final data = settings.toMap()
+      ..remove('isOpen')
+      ..remove('maintenanceMode')
+      ..remove('busyUntil')
+      ..remove('kitchenOffline');
+    await _db.doc(_docPath).set(data, SetOptions(merge: true));
   }
 
   // ─── وضع «صيانة وتحديث» ─────────────────────────────────────────────────────

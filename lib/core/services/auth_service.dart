@@ -1,10 +1,12 @@
 import 'dart:convert';
+import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../constants/app_config.dart';
+import '../constants/app_permissions.dart';
 import '../../shared/utils/hosts.dart';
 import '../models/user_model.dart';
 
@@ -279,8 +281,23 @@ class AuthService {
   // البريد الوهمي المستخدم لعملاء الجوال/كلمة المرور) عبر تطبيق Firebase مؤقت
   // منفصل، حتى لا تُستبدل جلسة الأدمن الحالي بجلسة الموظف الجديد فور إنشائه.
   // يسجّل الموظف دخوله لاحقاً عبر /staff-login بنفس رقمه وكلمة المرور هذه.
+  // كلمة مرور أولى لا يعرفها أحد: الموظف يدخل أول مرة برمز التحقق ويضع كلمته بنفسه
+  static String randomPassword() {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+    final r = Random.secure();
+    return List.generate(24, (_) => chars[r.nextInt(chars.length)]).join();
+  }
+
+  // صلاحيات المدير الجديد (مراجعة 2026-12-18، البند 6): لوحة التحكم والطلبات إن كانت عند
+  // مُنشئه، وكل المفاتيح مكتوبة فلا تُقرأ الخريطة فارغةً بمعنى «كل الصلاحيات»
+  static Map<String, bool> newAdminPermissions(UserModel? actor) => {
+        for (final e in Perm.defaultAdmin.entries)
+          e.key: e.value && (actor?.hasPermission(e.key) ?? false),
+      };
+
   static Future<UserModel> createStaffUser(
-      String phone, String name, UserRole role, String password) async {
+      String phone, String name, UserRole role, String password,
+      {Map<String, bool> permissions = const {}}) async {
     final tempApp = await Firebase.initializeApp(
       name: 'staffCreate_${DateTime.now().microsecondsSinceEpoch}',
       options: Firebase.app().options,
@@ -299,6 +316,7 @@ class AuthService {
         phone: phone,
         name: name,
         role: role,
+        permissions: permissions,
         createdAt: DateTime.now(),
       );
       await _db.collection(_colUsers).doc(firebaseUser.uid).set(user.toMap());

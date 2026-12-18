@@ -1927,13 +1927,13 @@ function forgotPassword(typed) {
   var field = textField('رقم الجوال', 'tel', 'username');
   field.input.value = typed.trim();
   field.keep = true;
-  var isLive = openSecretModal('نسيت كلمة المرور', [field], 'إرسال الرمز', function () {
+  var isLive = openSecretModal('تعيين كلمة المرور', [field], 'إرسال الرمز', function () {
     var login = field.input.value.replace(/[٠-٩]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); }).replace(/[\s-]/g, '');
     if (!/^\+?\d{9,15}$/.test(login)) return Promise.reject(new Error('أدخل رقم الجوال'));
     var phone = accountPhone({ email: login });
     return sendPinOtp(phone).then(function (result) {
       if (!isLive(null)) return;
-      askOtp('نسيت كلمة المرور', null, phone, result, function (otp) {
+      askOtp('تعيين كلمة المرور', null, phone, result, function (otp) {
         return postOtp('/staff/verify-reset-otp', { phone: phone, otp: otp }).then(function (r) {
           if (r.status === 401) throw new Error('رمز التحقق غير صحيح');
           if (r.status !== 200 || !r.data.resetToken) throw new Error(r.data.message || 'تعذّر التحقق من الرمز، حاول مجدداً');

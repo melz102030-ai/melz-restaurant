@@ -92,6 +92,32 @@ service cloud.firestore {
         .hasAny(['role', 'extraRoles', 'systemRole', 'permissions']);
     }
 
+    // اسم حقيقي لا رقم، كما في UserModel.isRealName وstaffName في الخادم
+    function realName(n) {
+      return n is string && n.size() >= 2 && !n.matches('^[0-9+ ()٠-٩-]*$');
+    }
+
+    // الموظف لا يغيّر اسمه بنفسه، فيُنسب عمله لغيره (مراجعة 2026-12-18، البند 5). يكتبه أول
+    // مرة إن لم يكن له اسم، والعميل يعدّل اسمه كما كان
+    function ownNameChangeOk() {
+      return resource.data.get('role', 'customer') == 'customer' ||
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['name']) ||
+        !realName(resource.data.get('name', ''));
+    }
+
+    // صلاحيات المدير الممنوحة (البند 6): غير مدير النظام لا ينشئ مديراً بكل الصلاحيات (الخريطة
+    // الفارغة تعني الكل)، ولا يمنح صلاحية ليست عنده
+    function mayGrant(p, mine, k) { return p.get(k, false) != true || mine.get(k, false) == true; }
+    function adminGrantOk(d) {
+      let p = d.get('permissions', {});
+      let mine = me().get('permissions', {});
+      return d.get('role', '') != 'admin' || isSystemAdmin() || (p.size() > 0 && (mine.size() == 0 || (
+        mayGrant(p, mine, 'dashboard') && mayGrant(p, mine, 'orders') && mayGrant(p, mine, 'menu') &&
+        mayGrant(p, mine, 'users') && mayGrant(p, mine, 'reports') && mayGrant(p, mine, 'settings') &&
+        mayGrant(p, mine, 'delivery') && mayGrant(p, mine, 'workHours') && mayGrant(p, mine, 'appearance') &&
+        mayGrant(p, mine, 'content') && mayGrant(p, mine, 'support') && mayGrant(p, mine, 'kitchen'))));
+    }
+
     // ملف عميل جديد بلا أي صلاحية إضافية
     function isPlainCustomerProfile() {
       let d = request.resource.data;
@@ -132,7 +158,8 @@ service cloud.firestore {
         (hasPerm('users') && (isSuperAdmin() || (
           !clearHistoryGrant(request.resource.data) &&
           request.resource.data.get('systemRole', 'none') == 'none' &&
-          !isSuperPhone(request.resource.data.get('phone', ''))))) ||
+          !isSuperPhone(request.resource.data.get('phone', '')) &&
+          adminGrantOk(request.resource.data)))) ||
         (request.auth.uid == userId && isPlainCustomerProfile() && profileTextOk())
       );
 
@@ -144,12 +171,15 @@ service cloud.firestore {
       allow update: if isSignedIn() &&
         (request.resource.data.get('phone', '') == resource.data.get('phone', '') ||
           !isSuperPhone(request.resource.data.get('phone', ''))) && (
+        // تعديل المستخدم ملفه أولاً لأنه الأكثر والأخف تقييماً
+        (request.auth.uid == userId && privilegedFieldsUnchanged() && profileTextOk() && ownNameChangeOk() &&
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['phone'])) ||
         (hasPerm('users') && canManageUser(userId, resource.data) && clearHistoryGrantUnchanged() &&
           (isSuperAdmin() ||
             request.resource.data.get('systemRole', 'none') == resource.data.get('systemRole', 'none')) &&
-          (request.auth.uid != userId || isSystemAdmin() || privilegedFieldsUnchanged())) ||
-        (request.auth.uid == userId && privilegedFieldsUnchanged() && profileTextOk() &&
-          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['phone']))
+          (request.auth.uid != userId || isSystemAdmin() || privilegedFieldsUnchanged()) &&
+          (isSuperAdmin() || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'permissions']) ||
+            adminGrantOk(request.resource.data)))
       );
 
       allow delete: if hasPerm('users') && canManageUser(userId, resource.data);
@@ -201,7 +231,10 @@ service cloud.firestore {
             .hasOnly(['paymentReceiptUrl', 'updatedAt']))
       );
 
-      allow delete: if hasPerm('orders') || canClearHistory();
+      // الطلب المدفوع إلكترونياً لا يُحذف إلا بمسح السجل، فلا يُخفى أثر دفعه أو استرداده
+      // (مراجعة 2026-12-18، البند 3)
+      allow delete: if canClearHistory() ||
+        (hasPerm('orders') && !(resource.data.get('paymentMethod', '') in ['mada', 'applePay']));
 
       // الطلب يتقدم خطوة خطوة ولا يرجع، والمسلَّم والملغى نهائيان حتى للمدير
       function _statusChangeAllowed() {
@@ -295,8 +328,23 @@ service cloud.firestore {
     // وزر فتح المطعم وإغلاقه في لوحة التحكم
     match /settings/{docId} {
       allow read: if true;
-      allow write: if hasPerm('settings') || hasPerm('appearance') || hasPerm('workHours') ||
-        hasPerm('delivery') || hasPerm('content') || hasPerm('dashboard');
+      allow create: if hasPerm('settings');
+      allow update: if isAdmin() && _settingsChangeOk(me().get('permissions', {}), isSystemAdmin());
+
+      // مراجعة 2026-12-18، البند 2: حالة المطعم والصيانة عبر الخادم وحده فيصل تنبيهها، وحقول
+      // الدفع والحساب البنكي لصاحب صلاحية الإعدادات وحده
+      // p صلاحيات المدير: الفارغة تعني الكل كما في hasPerm، ومدير النظام له الكل
+      function _settingsChangeOk(p, sys) {
+        let changed = request.resource.data.diff(resource.data).affectedKeys();
+        let all = sys || p.size() == 0;
+        return !changed.hasAny(['maintenanceMode', 'isOpen', 'busyUntil', 'kitchenOffline']) &&
+          (all || p.get('settings', false) == true || (
+            (p.get('appearance', false) == true || p.get('workHours', false) == true ||
+              p.get('delivery', false) == true || p.get('content', false) == true ||
+              p.get('dashboard', false) == true) &&
+            !changed.hasAny(['bankIban', 'bankAccountHolderName', 'bankName',
+              'bankTransferEnabled', 'cashPaymentPolicy', 'onlinePaymentEnabled'])));
+      }
     }
 
     // أرقام التجربة في وضع الصيانة: يضيفها من يدير ساعات العمل، وصاحب الرقم يقرأ مستنده

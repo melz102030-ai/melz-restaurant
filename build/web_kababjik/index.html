@@ -6,6 +6,20 @@
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script>
+    // متصفح أندرويد قد لا يبلّغ Flutter بإغلاق لوحة المفاتيح، فيبقى التطبيق بارتفاعها ويظهر
+    // تحته فراغ. بعد كل تغيّر في الشاشة المرئية يُعاد إرسال حدث تغيّر الحجم ليعيد القياس
+    (function () {
+      var timer = null;
+      function nudge() {
+        clearTimeout(timer);
+        timer = setTimeout(function () { window.dispatchEvent(new Event('resize')); }, 250);
+      }
+      if (window.visualViewport) window.visualViewport.addEventListener('resize', nudge);
+      window.addEventListener('focusout', nudge);
+      window.addEventListener('orientationchange', nudge);
+    })();
+  </script>
   <meta name="description" content="كبابجي - اطلب أشهى المأكولات">
   <meta name="theme-color" content="#6A0DAD">
 
