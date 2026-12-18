@@ -1604,7 +1604,7 @@ function closingReport(orders) {
   return r;
 }
 
-function closingReportText(r, dayStart) {
+function closingReportText(r, dayStart, manual) {
   var sep = '--------------------';
   var lines = ['تقرير إغلاق اليوم', state.settings.restaurantName,
     new Intl.DateTimeFormat('ar', { weekday: 'long', day: 'numeric', month: 'long' }).format(dayStart), sep];
@@ -1631,7 +1631,9 @@ function closingReportText(r, dayStart) {
     }
   }
   lines.push(sep);
-  lines.push('طُبع ' + new Intl.DateTimeFormat('ar', { hour: 'numeric', minute: '2-digit' }).format(new Date()));
+  // وقت الطباعة وطريقتها: بعد انتهاء آخر شفت، أو من زر «طباعة تقرير الإغلاق»
+  lines.push((manual ? 'طُبع يدوياً ' : 'طُبع تلقائياً ') +
+    new Intl.DateTimeFormat('ar', { hour: 'numeric', minute: '2-digit' }).format(new Date()));
   return lines.join('\n');
 }
 
@@ -1643,7 +1645,7 @@ function printClosingReport(dayStart, manual) {
     .where('createdAt', '<', firebase.firestore.Timestamp.fromMillis(end.getTime()))
     .get()
     .then(function (snap) {
-      var text = closingReportText(closingReport(snap.docs.map(function (d) { return orderFromDoc(d); })), dayStart);
+      var text = closingReportText(closingReport(snap.docs.map(function (d) { return orderFromDoc(d); })), dayStart, manual);
       return sendToPrintBridge(text).then(function (reply) {
         if (reply.indexOf('تمت الطباعة') !== 0 && reply.indexOf('طُبعت هذه') !== 0) throw new Error(reply);
         if (manual) toast('طُبع تقرير الإغلاق');
