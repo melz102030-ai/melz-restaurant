@@ -512,6 +512,8 @@ class _UserTile extends StatelessWidget {
         builder: (ctx, setDialogState) {
           final matches = confirmCtrl.text.trim() == user.name;
           return AlertDialog(
+      // يتمرر مع لوحة المفاتيح على الجوال، فلا تغطي الأزرار الحقول
+      scrollable: true,
             title: const Text('منح صلاحية إدارة كاملة'),
             content: Column(
               mainAxisSize: MainAxisSize.min,
@@ -789,6 +791,8 @@ class _PromoteCustomerDialogState extends State<_PromoteCustomerDialog> {
   Widget build(BuildContext context) {
     final roleLabel = _roleLabels[widget.targetRole] ?? widget.targetRole.name;
     return AlertDialog(
+      // يتمرر مع لوحة المفاتيح على الجوال، فلا تغطي الأزرار الحقول
+      scrollable: true,
       title: Row(children: [
         Icon(Icons.manage_accounts, color: AppColors.purple, size: 20),
         const SizedBox(width: 8),
@@ -926,6 +930,8 @@ class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      // يتمرر مع لوحة المفاتيح على الجوال، فلا تغطي الأزرار الحقول
+      scrollable: true,
       title: Row(children: [
         Icon(Icons.lock_outline, color: AppColors.purple, size: 20),
         const SizedBox(width: 8),
@@ -1062,6 +1068,8 @@ class _AddStaffDialogState extends State<_AddStaffDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      // يتمرر مع لوحة المفاتيح على الجوال، فلا تغطي الأزرار الحقول
+      scrollable: true,
       title: const Text('إضافة موظف'),
       content: Column(
         mainAxisSize: MainAxisSize.min,

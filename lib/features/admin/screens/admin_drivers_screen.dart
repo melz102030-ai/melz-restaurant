@@ -208,6 +208,8 @@ class _AddDriverDialogState extends State<_AddDriverDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      // يتمرر مع لوحة المفاتيح على الجوال، فلا تغطي الأزرار الحقول
+      scrollable: true,
       title: const Text('إضافة مندوب'),
       content: Column(
         mainAxisSize: MainAxisSize.min,

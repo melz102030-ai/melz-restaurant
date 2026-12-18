@@ -239,6 +239,10 @@ final _routerProvider = Provider<GoRouter>((ref) {
             builder: (_, __) => _adminPage(() => admin.AdminDashboard()),
           ),
           GoRoute(
+            path: '/admin/more',
+            builder: (_, __) => _adminPage(() => admin.AdminMoreScreen()),
+          ),
+          GoRoute(
             path: '/admin/menu',
             builder: (_, __) => _adminPage(() => admin.MenuManagementScreen()),
           ),
@@ -367,6 +371,8 @@ const Map<String, String> _adminRoutePermissions = {
 };
 
 String? _permissionForAdminRoute(String location) {
+  // صفحة «المزيد» تعرض لكل مستخدم ما تسمح به صلاحياته فقط
+  if (location == '/admin/more') return null;
   for (final route in _adminRoutePermissions.entries) {
     if (location == route.key || location.startsWith('${route.key}/')) return route.value;
   }
