@@ -86,8 +86,17 @@ function fmtHHMM(hhmm) {
 }
 function hasDetailedHours(s) { return s.workingHours && Object.keys(s.workingHours).length > 0; }
 function dayShifts(s, date) { return (s.workingHours && s.workingHours[DAY_KEYS[date.getDay()]]) || []; }
+// «مشغول» من المطبخ حتى وقت محدد، ثم يعود وحده (D-033)
+function busyUntil(s) {
+  var t = s.busyUntil && s.busyUntil.toDate ? s.busyUntil.toDate() : null;
+  return t && t > new Date() ? t : null;
+}
+function clockLabel(d) {
+  var h = d.getHours();
+  return (h % 12 || 12) + ':' + String(d.getMinutes()).padStart(2, '0') + ' ' + (h < 12 ? 'ص' : 'م');
+}
 function effectivelyOpen(s) {
-  if (s.isOpen === false || s.allowOrders === false) return false;
+  if (s.isOpen === false || s.allowOrders === false || busyUntil(s)) return false;
   var now = new Date();
   // يشمل فترة بدأت أمس وتمتد لبعد منتصف الليل حتى لو كان اليوم عطلة
   if (hasDetailedHours(s)) return !!currentOpenShift(s);
@@ -159,9 +168,62 @@ function renderOpenStatus() {
     return;
   }
   var open = effectivelyOpen(s);
-  elStatus.textContent = (open ? 'مفتوح الآن' : 'مغلق الآن') + ' · ' + scheduleLabel(s);
+  var busy = busyUntil(s);
+  elStatus.textContent = busy ? 'مشغول حتى ' + clockLabel(busy) : (open ? 'مفتوح الآن' : 'مغلق الآن') + ' · ' + scheduleLabel(s);
   elStatus.className = 'open-status ' + (open ? 'open' : 'closed');
 }
+// المدة تنتهي بلا تغيير في الإعدادات، فتُحدَّث العبارة وحدها
+setInterval(renderOpenStatus, 30000);
+
+// ─── حالة المطعم من المطبخ: مفتوح، أو مشغول مدة، أو مغلق (D-033) ─────────────
+// عبر الخادم، فيُسجَّل التغيير باسم الحساب ويصل تنبيهه في البوت
+function staffPost(path, body) {
+  return auth.currentUser.getIdToken().then(function (token) {
+    return fetch(WORKER_URL + path, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }).then(function (res) {
+    return res.json().catch(function () { return {}; }).then(function (data) {
+      if (!res.ok) throw new Error(data.message || 'تعذّر الحفظ، حاول مجدداً');
+      return data;
+    });
+  }, function () { throw new Error('تعذّر الاتصال، تحقق من الإنترنت وحاول مجدداً'); });
+}
+
+var BUSY_MINUTES = [15, 30, 45, 60];
+function openStatusModal() {
+  var s = state.settings;
+  var current = s.isOpen === false ? 'closed' : busyUntil(s) ? 'busy' : 'open';
+  function send(body, label) {
+    closeModal();
+    staffPost('/staff/restaurant-status', body)
+      .then(function () { toast(label); })
+      .catch(function (e) { toast(e.message); });
+  }
+  function choice(label, value, onclick) {
+    return el('button', {
+      class: 'status-choice' + (current === value ? ' current' : ''), type: 'button', onclick: onclick,
+    }, [label]);
+  }
+  var durations = el('div', { class: 'busy-durations hidden' }, BUSY_MINUTES.map(function (m) {
+    return el('button', { type: 'button', onclick: function () { send({ state: 'busy', minutes: m }, 'المطعم مشغول ' + m + ' دقيقة'); } }, [m + ' د']);
+  }));
+  var body = el('div', { class: 'modal-body status-choices' }, [
+    choice('مفتوح', 'open', function () { send({ state: 'open' }, 'المطعم مفتوح'); }),
+    choice('مشغول', 'busy', function () { durations.classList.toggle('hidden'); }),
+    durations,
+    choice('مغلق', 'closed', function () { send({ state: 'closed' }, 'المطعم مغلق'); }),
+  ]);
+  openModal('حالة المطعم', body, [el('div', { class: 'modal-actions' }, [
+    el('button', { class: 'btn-ghost', onclick: closeModal }, ['تراجع']),
+  ])]);
+}
+$('#openStatus').addEventListener('click', function () {
+  if (state.settings.maintenanceMode === true) { toast('وضع الصيانة يُدار من الإدارة'); return; }
+  openStatusModal();
+});
 // أيقونة خطّية أحادية اللون (currentColor) بدل الإيموجي الملوّن — الإيموجي
 // يحمل ألوانه الثابتة الخاصة (مثلاً 📞 وردي/أخضر) فيكسر أي نظام ألوان مهما
 // كانت الخلفية، وهذا كان سبب رئيسي في مظهر "العفاشة" اللي اشتكى منه المستخدم
@@ -310,8 +372,17 @@ setInterval(checkForNewVersion, VERSION_CHECK_MS);
 var DELIVERED_WINDOW_MS = 4 * 60 * 60 * 1000;
 var RECENT_REFRESH_MS = 60 * 60 * 1000;
 
+// نبض للخادم كل دقيقة: إن انقطع اتصال المطعم 3 دقائق يظهر للعملاء «مشغول» ويُنبَّه البوت (D-033)
+var heartbeatTimer = null;
+function beat() {
+  if (!auth.currentUser) return;
+  staffPost('/kitchen/heartbeat', {}).catch(function () {});
+}
+
 function setupListeners() {
   if (state.unsubSettings) return; // مُفعَّل مسبقاً
+  beat();
+  heartbeatTimer = setInterval(beat, 60 * 1000);
   state.unsubSettings = db.doc('settings/restaurant').onSnapshot(function (snap) {
     if (snap.exists) state.settings = Object.assign({ restaurantName: 'Meals', estimatedPrepTime: 30 }, snap.data());
     renderOpenStatus();
@@ -387,6 +458,7 @@ function applyOrders(activeChanged) {
 }
 
 function teardownListeners() {
+  if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
   if (state.unsubOrders) { state.unsubOrders(); state.unsubOrders = null; }
   if (state.unsubRecent) { state.unsubRecent(); state.unsubRecent = null; }
   if (state.recentRefreshTimer) { clearInterval(state.recentRefreshTimer); state.recentRefreshTimer = null; }
@@ -804,11 +876,7 @@ function askStopInMenu(ids, names) {
     'نعم',
     function () {
       requirePin(function () {
-        var batch = db.batch();
-        ids.forEach(function (id) {
-          batch.update(db.collection('menu_items').doc(id), { isAvailable: false });
-        });
-        batch.commit()
+        staffPost('/menu/availability', { items: ids.map(function (id) { return { id: id, isAvailable: false }; }) })
           .then(function () { toast('أُوقف التوفر في المنيو'); })
           .catch(function (e) { toast('لم يتوقف التوفر: ' + e.message); });
       });
@@ -1822,7 +1890,7 @@ function buildAvailItem(item) {
   toggle.addEventListener('change', function () {
     var val = toggle.checked;
     toggle.disabled = true;
-    db.collection('menu_items').doc(item.id).update({ isAvailable: val })
+    staffPost('/menu/availability', { items: [{ id: item.id, isAvailable: val }] })
       .then(function () {
         item.isAvailable = val;
         renderAvailability();

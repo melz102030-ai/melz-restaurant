@@ -55,6 +55,8 @@ function setup({ orders = [], tickets = [], checkouts = [], recon = [], config =
       getReconciliations: async (ids) => recon.filter((r) => ids.includes(r.id)),
       listPendingOrders: async () => s.orders.filter((o) => o.paymentOpen),
       listWaitingCustomer: async (d) => s.orders.filter((o) => o.unavailableAt && new Date(o.unavailableAt) >= d),
+      listStaffEvents: async () => (s.staffEvents ?? []).filter((e) => !e.announced),
+      markStaffEvent: async (id) => { (s.staffEvents ?? []).find((e) => e.id === id).announced = true; },
       listCheckoutsToAlert: async () => s.checkouts.filter((c) => c.needsAlert),
       updateCheckout: async (id, f) => Object.assign(s.checkouts.find((c) => c.id === id), f),
       getCheckout: async (id) => s.checkouts.find((c) => c.id === id) ?? null,
@@ -441,6 +443,34 @@ test("D-032: كل استرجاع من الإدارة برسالة باسم من 
   await runAlerts(m.ctx);
   assert.ok(m.texts().some((x) => /إرجاع بتحويل من المطعم\nالطلب #1453 · 30\.00 ر\.س\nأكّده: سعد$/.test(x)), m.texts().join("\n---\n"));
   assert.ok(!m.texts().some((x) => /لوحة ميسر/.test(x)));
+});
+
+test("D-033: تغييرات الموظفين باسم من فعلها، وإيقاف الأصناف المتتالي رسالة واحدة", async () => {
+  const t = setup();
+  t.s.staffEvents = [
+    { id: "e1", type: "status", text: "المطعم مشغول 30 دقيقة، يعود 9:40 م", by: "k1", byName: "خالد", at: ago(2) },
+    { id: "e2", type: "items", names: ["برجر"], by: "k1", byName: "خالد", at: ago(1) },
+    { id: "e3", type: "items", names: ["بطاطس", "برجر"], by: "k1", byName: "خالد", at: ago(1) },
+    { id: "e4", type: "items", names: ["كولا"], by: "a1", byName: "سعد", at: ago(1) },
+    { id: "sys", type: "system", text: "انقطع اتصال المطبخ منذ 3 دقائق", at: ago(1) },
+    { id: "old", type: "status", text: "المطعم مغلق", by: "k1", byName: "خالد", at: ago(7 * 60) },
+  ];
+  await runAlerts(t.ctx);
+  await runAlerts(t.ctx);
+  const texts = t.texts().map((x) => x.replace(/^\[تجريبي\] /, ""));
+  assert.deepEqual(texts, [
+    "المطعم مشغول 30 دقيقة، يعود 9:40 م\nبواسطة: خالد",
+    "أُوقف من المنيو: برجر، بطاطس\nبواسطة: خالد",
+    "أُوقف من المنيو: كولا\nبواسطة: سعد",
+    "انقطع اتصال المطبخ منذ 3 دقائق",
+  ]);
+  assert.ok(t.s.staffEvents.every((e) => e.announced));
+
+  const off = setup({ config: { alerts: { staff: false } } });
+  off.s.staffEvents = [{ id: "x", type: "status", text: "المطعم مغلق", by: "k", byName: "خالد", at: ago(1) }];
+  await runAlerts(off.ctx);
+  assert.equal(off.s.sent.length, 0);
+  assert.equal(off.s.staffEvents[0].announced, true);
 });
 
 test("لا اسم عميل ولا جواله ولا نص رسالته في أي تنبيه أو جواب", async () => {

@@ -471,7 +471,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                 Text(
                   settings.maintenanceMode
                       ? (isOpen ? 'وضع الصيانة · طلبك مفتوح' : 'تحت الصيانة والتحديث')
-                      : isOpen ? 'مفتوح الآن' : 'مغلق حالياً',
+                      : isOpen ? 'مفتوح الآن' : settings.isBusy ? 'مشغول حالياً' : 'مغلق حالياً',
                   style: TextStyle(
                     color: isOpen
                         ? AppColors.success

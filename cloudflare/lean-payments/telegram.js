@@ -26,7 +26,7 @@ export const WAITING_AFTER_MS = 5 * MINUTE;
 const WAITING_WINDOW_MS = 6 * HOUR;
 const isWaiting = (o) => (o.unavailableItemIds ?? []).length > 0 && ["pending", "confirmed", "preparing", "ready"].includes(o.status);
 
-export const ALERTS = ["waiting", "unconfirmed", "mismatch", "refund", "support", "balance", "reconciliation", "reads"];
+export const ALERTS = ["staff", "waiting", "unconfirmed", "mismatch", "refund", "support", "balance", "reconciliation", "reads"];
 
 const reply = (status, body) => ({ status, body });
 const money = (v) => `${Number(v ?? 0).toFixed(2)} ر.س`;
@@ -345,6 +345,30 @@ export async function runAlerts(ctx) {
     if (!complete) continue;
     const fresh = await store.getCheckout(c.id);
     if (fresh && unalerted(fresh, done).length > 0) await store.updateCheckout(c.id, { needsAlert: true });
+  }
+
+  // تغييرات الموظفين باسم من فعلها (D-033). إيقاف الأصناف المتتالي من الشخص نفسه رسالة واحدة.
+  // القديم أو ما أُطفئ نوعه يُعلَّم بلا رسالة، فلا يتراكم
+  const events = (await store.listStaffEvents()).sort((a, b) => new Date(a.at) - new Date(b.at));
+  const messages = [];
+  for (const e of events) {
+    if (!on("staff") || now.getTime() - new Date(e.at).getTime() > 6 * HOUR) {
+      await store.markStaffEvent(e.id);
+      continue;
+    }
+    const same = e.type === "items" && messages.find((m) => m.type === "items" && m.by === e.by);
+    if (same) {
+      same.names.push(...e.names);
+      same.ids.push(e.id);
+    } else {
+      messages.push({ type: e.type, by: e.by, byName: e.byName, text: e.text, names: [...(e.names ?? [])], ids: [e.id] });
+    }
+  }
+  for (const m of messages) {
+    const what = m.type === "items" ? `أُوقف من المنيو: ${[...new Set(m.names)].join("، ")}` : m.text;
+    const by = m.type === "system" ? "" : `\nبواسطة: ${m.byName || "غير معروف"}`;
+    if (!(await deliver(what + by))) break;
+    for (const id of m.ids) await store.markStaffEvent(id);
   }
 
   // نقص الأصناف ثم الإلغاء يترك للطلب تذكيرين: يُرسل واحد
