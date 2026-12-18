@@ -64,3 +64,21 @@ test("موظف المطبخ الحقيقي ينجح، والاسم في التن
   assert.equal(res.status, 200);
   assert.ok(writes.some(([m, u]) => m === "PATCH" && u.includes("/settings/restaurant")));
 });
+
+test("البند 4: سؤال حالة جلسة برقم غير موقَّع يُرفض بلا أي قراءة من قاعدة البيانات", async () => {
+  let reads = 0;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (...a) => { reads++; return realFetch(...a); };
+  try {
+    const e = { ...env, ONLINE_PAYMENTS: "test", FIREBASE_PROJECT_ID: "melz-staging", MOYASAR_WEBHOOK_SECRET: "state-secret-0123456789" };
+    for (const checkoutId of ["AbCdEfGhIjKlMnOpQrSt", "AbCdEfGhIjKlMnOpQrSt_xxxxxxxxxxxx"]) {
+      const res = await worker.fetch(new Request("https://worker.test/checkouts/state", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ checkoutId }),
+      }), e);
+      assert.equal(res.status, 404);
+    }
+    assert.equal(reads, 0);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

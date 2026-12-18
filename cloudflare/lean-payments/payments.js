@@ -9,6 +9,7 @@
 // والاختبارات بذاكرة)، فيُختبر كل مسار رفض آلياً.
 
 import { hasAdminPermission, staffName } from "./staff.js";
+import { isRestaurantOpen } from "./pricing.js";
 
 // طرق الدفع الإلكتروني المعتمدة (D-016) ونوع مصدرها في ميسر. الشبكة مدى فقط.
 export const ONLINE_METHODS = Object.freeze({ mada: "creditcard", applePay: "applepay" });
@@ -133,6 +134,25 @@ export async function replaceAttempts(attempts, checkoutId, { store, now = new D
   for (const c of attempts) await store.updateCheckout(c.id, { replacedBy: checkoutId, updatedAt: now });
 }
 
+// ─── رقم جلسة موقَّع (مراجعة 2026-12-18، البند 4) ─────────────────────────────
+// سؤال حالة الجلسة بلا دخول: الرقم يحمل توقيعه، فيُرفض المزوّر قبل أي قراءة من قاعدة البيانات
+const enc = new TextEncoder();
+async function idMac(base, secret) {
+  const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode("checkout:" + base)));
+  return btoa(String.fromCharCode(...sig.slice(0, 9))).replace(/\+/g, "A").replace(/\//g, "B").replace(/=+$/, "");
+}
+export async function signedCheckoutId(base, secret) {
+  return secret ? `${base}_${await idMac(base, secret)}` : base;
+}
+// بلا سر لا تحقق (نسخ الاختبار). والجلسات القديمة بلا توقيع تُرفض في السؤال وحده، فتعرض الصفحة النموذج
+export async function checkoutIdSigned(id, secret) {
+  if (!secret) return true;
+  const i = String(id ?? "").lastIndexOf("_");
+  if (i < 1) return false;
+  return safeEqual(id.slice(i + 1), await idMac(id.slice(0, i), secret));
+}
+
 // صفحة دفع تُركت مفتوحة لا تُدفع بعد هذه المدة: قد يكون المطعم أغلق أو تغيّر السعر (PAY-015).
 // المنع في الصفحة قبل الدفع. ومن دُفع فعلاً يُنشأ طلبه في أي وقت
 export const CHECKOUT_TTL_MS = 15 * 60 * 1000;
@@ -214,6 +234,12 @@ async function applyEvent(event, { env, store, now }) {
   }
 
   if (type === "payment_refunded") {
+    // في جلسة الدفع أولاً: تبقى ولو حُذف الطلب، فيصل تنبيه الاسترداد من اللوحة (البند 3)
+    await store.updateCheckout(checkout.id, {
+      providerRefundedHalalas: Number.isInteger(payment.refunded) && payment.refunded > 0
+        ? Math.min(payment.refunded, checkout.amountHalalas) : checkout.amountHalalas,
+      providerRefundedAt: now,
+    });
     const order = await store.getOrder(checkout.id);
     if (!order || !paymentId || order.paymentId !== paymentId) return "refund-unmatched";
     // ميسر ترسل المبلغ المسترجع حتى الآن (بالهللة) في refunded. الاسترجاع الجزئي (ثمن
@@ -231,6 +257,7 @@ async function applyEvent(event, { env, store, now }) {
 
   // عكس الدفعة قبل التسوية (D-022): رجعت كلها
   if (type === "payment_voided") {
+    await store.updateCheckout(checkout.id, { providerRefundedHalalas: checkout.amountHalalas, providerRefundedAt: now });
     const order = await store.getOrder(checkout.id);
     if (!order || !paymentId || order.paymentId !== paymentId || !Number.isInteger(payment.amount)) return "void-unmatched";
     await store.patchOrder(checkout.id, { paymentStatus: "refunded", refundedAmount: Math.min(payment.amount, checkout.amountHalalas) / 100, refundedAt: now, updatedAt: now });
@@ -238,6 +265,23 @@ async function applyEvent(event, { env, store, now }) {
   }
 
   return "ignored-type";
+}
+
+// دفعة وصلت والمطعم لا يستقبل (صفحة دفع قديمة دُفعت بعد الإغلاق، مراجعة 2026-12-18، البند
+// السابق 10): الطلب يُنشأ لأن المال وصل، وتُنبَّه الإدارة لتحضيره أو إرجاعه
+async function warnIfClosed(checkout, { store, now }) {
+  if (!store.getSettings || !store.addStaffEvent) return;
+  try {
+    const settings = await store.getSettings();
+    if (isRestaurantOpen(settings, now.getTime())) return;
+    const order = await store.getOrder(checkout.id);
+    await store.addStaffEvent({
+      type: "system", at: now, announced: false,
+      text: `دفعة وصلت والمطعم لا يستقبل الطلبات\nالطلب #${order?.orderNumber ?? checkout.id.slice(-6)} · ${(checkout.amountHalalas / 100).toFixed(2)} ر.س\nجهّزوه أو أرجعوا المبلغ`,
+    });
+  } catch (e) {
+    console.error("closed-payment-warning-failed", String(e).slice(0, 200));
+  }
 }
 
 async function applyPaid(payment, paymentId, checkout, { store, now, by = "webhook" }) {
@@ -268,6 +312,7 @@ async function applyPaid(payment, paymentId, checkout, { store, now, by = "webho
   let order = await store.getOrder(checkout.id);
   if (!order) {
     const created = await store.createOrder(checkout, paid, now);
+    if (created) await warnIfClosed(checkout, { store, now });
     // سبقته العودة في اللحظة نفسها: الطلب موجود بانتظار التأكيد فيُحدَّث أدناه
     order = created ? null : await store.getOrder(checkout.id);
   }
