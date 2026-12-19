@@ -842,14 +842,25 @@ function waitingActions(order, doUpdate) {
 }
 
 // كتابة بشرط أن الطلب لم يتغير منذ عرضه، فلا يكتب جهازان في اللحظة نفسها
+// الإلغاء يُسجَّل باسم من ألغاه كما في ملفه، والقواعد ترفضه بدونه (المراجعة المستقلة 2026-12-19، البند 1)
 function updateOrderIf(order, allowed, update) {
   var ref = db.collection('orders').doc(order.id);
+  var uid = auth.currentUser.uid;
+  var cancelling = update.status === 'cancelled';
   return db.runTransaction(function (tx) {
-    return tx.get(ref).then(function (snap) {
+    return Promise.all([tx.get(ref), cancelling ? tx.get(db.collection('users').doc(uid)) : null]).then(function (r) {
+      var snap = r[0];
       if (!snap.exists || snap.data().status !== order.status || !allowed(snap.data())) {
         throw new Error(ORDER_CHANGED_ELSEWHERE);
       }
-      tx.update(ref, update);
+      var fields = Object.assign({}, update);
+      if (cancelling) {
+        var name = r[1].exists ? r[1].data().name : undefined;
+        fields.cancelledBy = uid;
+        fields.cancelledByName = name === undefined ? '' : name;
+        fields.cancelledAt = firebase.firestore.FieldValue.serverTimestamp();
+      }
+      tx.update(ref, fields);
     });
   });
 }
