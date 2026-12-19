@@ -591,21 +591,6 @@ async function support({ store }) {
   return `طلبات الدعم المفتوحة: ${open.length}\nبانتظار ردكم: ${waiting}`;
 }
 
-async function reconciliation({ store }) {
-  const r = await store.getLastReconciliation();
-  if (!r) return "لا مطابقات بعد";
-  const state = {
-    ok: "مطابق", partial: "فحص ناقص", failed: "لم تكتمل، تعذّر الوصول لميسر",
-    diff: `الفروقات: ${r.diffsCount}${r.reviewedAt ? " (تمت المراجعة)" : ""}`,
-  }[r.status];
-  return [
-    `مطابقة ${r.id}: ${state}`,
-    r.status !== "failed" && `طلباتنا: ${r.ordersCount} · ${money(r.ordersPaid)}`,
-    r.status !== "failed" && `ميسر: ${r.paymentsCount} · ${money(r.paymentsPaid)}`,
-    r.status === "diff" && diffLines(r),
-  ].filter(Boolean).join("\n");
-}
-
 async function restaurant({ env, store, now }) {
   const s = await store.getSettings();
   const online = secretKeyOk(env) && s.onlinePaymentEnabled === true;
@@ -657,7 +642,6 @@ const TOPICS = [
   { id: "top", label: "الأكثر طلباً", words: /اكثر|افضل|الاصناف/, run: topItems },
   { id: "pending", label: "دفعات لم تتأكد", words: /تتاكد|معلق|تاكيد/, run: pendingPayments },
   { id: "refunds", label: "مبالغ للاسترجاع", words: /استرجاع|استرداد|ترجيع/, run: refunds },
-  { id: "recon", label: "المطابقة", words: /مطابق|فروق/, run: reconciliation },
   { id: "balance", label: "رصيد الرسائل", words: /رصيد|نقاط|رسايل|رسائل/, run: balanceText },
   { id: "reads", label: "قراءات القاعدة", words: /قراءات|قاعده البيانات/, run: readsText },
   { id: "support", label: "الدعم", words: /دعم|تذاكر|شكاو/, run: support },
