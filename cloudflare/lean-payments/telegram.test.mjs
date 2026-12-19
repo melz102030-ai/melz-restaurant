@@ -55,6 +55,7 @@ function setup({ orders = [], tickets = [], checkouts = [], recon = [], config =
       getReconciliations: async (ids) => recon.filter((r) => ids.includes(r.id)),
       listPendingOrders: async () => s.orders.filter((o) => o.paymentOpen),
       listWaitingCustomer: async (d) => s.orders.filter((o) => o.unavailableAt && new Date(o.unavailableAt) >= d),
+      listPreparingOrders: async () => s.orders.filter((o) => ["pending", "confirmed", "preparing"].includes(o.status)),
       listStaffEvents: async () => (s.staffEvents ?? []).filter((e) => !e.announced),
       markStaffEvent: async (id) => { (s.staffEvents ?? []).find((e) => e.id === id).announced = true; },
       listProviderRefundsSince: async (d) => s.checkouts.filter((c) => c.providerRefundedAt && new Date(c.providerRefundedAt) >= d),
@@ -431,6 +432,39 @@ test("ORD-013: عميل لم يرد على نقص أصناف: تنبيه واح�
     await runAlerts(quiet.ctx);
     assert.equal(quiet.s.sent.length, 0, JSON.stringify(over));
   }
+});
+
+test("D-037: طلب تجاوز وقته ولم يجهز: رسالة واحدة ثم تذكير بعد 10 دقائق، ولا شيء بعد التجهيز", async () => {
+  const late = (minutesLate, over = {}) => order({ status: "preparing", estimatedMinutes: 15, estimatedSetAt: ago(15 + minutesLate), ...over });
+  const t = setup({ orders: [late(1)] });
+  await runAlerts(t.ctx);
+  await runAlerts(t.ctx);
+  assert.equal(t.s.sent.length, 1);
+  assert.equal(t.texts()[0], "[تجريبي] طلب #1453 تجاوز وقته ولم يجهز\nمتأخر 1 د · استلام من الفرع · 35.00 ر.س");
+  t.s.orders[0].estimatedSetAt = ago(15 + 11);
+  await runAlerts(t.ctx);
+  await runAlerts(t.ctx);
+  assert.equal(t.s.sent.length, 2);
+  assert.equal(t.texts()[1], "[تجريبي] طلب #1453 ما زال لم يجهز · متأخر 11 د");
+
+  // تمديد الوقت من المطبخ يعطي حالة جديدة
+  t.s.orders[0].estimatedSetAt = ago(15 + 2);
+  t.s.orders[0].estimatedMinutes = 14;
+  await runAlerts(t.ctx);
+  assert.equal(t.s.sent.length, 3);
+
+  for (const over of [
+    { status: "ready" }, { status: "outForDelivery" }, { status: "cancelled" },
+    { estimatedMinutes: null }, { estimatedSetAt: null }, { estimatedSetAt: ago(10) },
+    { estimatedSetAt: ago(15 + 30) },
+  ]) {
+    const quiet = setup({ orders: [late(1, over)] });
+    await runAlerts(quiet.ctx);
+    assert.equal(quiet.texts().filter((x) => /يجهز/.test(x)).length, 0, JSON.stringify(over));
+  }
+  const off = setup({ orders: [late(1)], config: { alerts: { late: false } } });
+  await runAlerts(off.ctx);
+  assert.equal(off.s.sent.length, 0);
 });
 
 test("D-032: كل استرجاع من الإدارة برسالة باسم من نفّذه، وتنبيه المبلغ يُغلق بلا رد ثانٍ", async () => {

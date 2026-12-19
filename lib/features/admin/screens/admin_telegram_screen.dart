@@ -16,6 +16,7 @@ class AdminTelegramScreen extends StatefulWidget {
 const _alertLabels = {
   'staff': 'حالة المطعم وإيقاف الأصناف',
   'waiting': 'عميل لم يرد على أصناف غير متوفرة',
+  'late': 'طلب تجاوز وقته ولم يجهز',
   'unconfirmed': 'دفعة لم تتأكد بعد 5 دقائق',
   'mismatch': 'دفعة لا تطابق الطلب',
   'refund': 'مبلغ يُسترجع للعميل',

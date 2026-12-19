@@ -607,6 +607,7 @@ function firestoreStore(env, tokenSource) {
     listOpenCheckoutsOf: (uid) => queryDocs("checkouts", all(filter("customerId", "EQUAL", uid), isTrue("open")), 20),
     // أصناف غير متوفرة لم يُرد عليها: الوقت يُمسح عند الرد
     listWaitingCustomer: (since) => queryDocs("orders", filter("unavailableAt", "GREATER_THAN_OR_EQUAL", since), 50),
+    listPreparingOrders: () => queryDocs("orders", filter("status", "IN", ["pending", "confirmed", "preparing"]), 100),
     listRecentCheckouts: (since) => queryDocs("checkouts", filter("createdAt", "GREATER_THAN_OR_EQUAL", since), 300),
     // بوت تيليجرام: إعداده وحالاته للخادم وحده (القواعد ترفض الافتراضي). وما زاد عن حقل
     // واحد هنا مساواة فقط، فلا يحتاج فهرساً مركباً
