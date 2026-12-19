@@ -1039,8 +1039,6 @@ class _MenuItemDialogState extends ConsumerState<_MenuItemDialog>
                   children: [
                     Text('عدم احتساب سعر الصنف:',
                         style: TextStyle(color: AppColors.textSecondary)),
-                    Text('السعر يُعرض فقط، والمبلغ يُحسب من الخيارات المختارة (مثل الصوصات)',
-                        style: TextStyle(color: AppColors.textHint, fontSize: 11)),
                   ],
                 ),
               ),
@@ -1318,9 +1316,6 @@ class _MenuItemDialogState extends ConsumerState<_MenuItemDialog>
           Text('غالباً ما يُطلب معه',
               style: TextStyle(
                   color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 15)),
-          const SizedBox(height: 4),
-          Text('أصناف تُقترح للعميل عند عرض هذا الصنف',
-              style: TextStyle(color: AppColors.textHint, fontSize: 12.5)),
           const SizedBox(height: 10),
           itemsAsync.when(
             data: (items) {
@@ -1632,8 +1627,6 @@ class _OptionGroupDialogState extends State<_OptionGroupDialog> {
                             children: [
                               Text('السماح بزيادة العدد:',
                                   style: TextStyle(color: AppColors.textSecondary)),
-                              Text('يختار العميل أكثر من حبة من نفس الخيار (مثل: جبن ×2)',
-                                  style: TextStyle(color: AppColors.textHint, fontSize: 11)),
                             ],
                           ),
                         ),
@@ -1652,8 +1645,6 @@ class _OptionGroupDialogState extends State<_OptionGroupDialog> {
                             children: [
                               Text('يتحكم المطبخ بتوفرها:',
                                   style: TextStyle(color: AppColors.textSecondary)),
-                              Text('تظهر في شاشة توفر الأصناف بالمطبخ ليوقف خياراتها عند نفادها',
-                                  style: TextStyle(color: AppColors.textHint, fontSize: 11)),
                             ],
                           ),
                         ),
@@ -2208,9 +2199,6 @@ class _ImageBgSectionState extends ConsumerState<_ImageBgSection> {
                       border: Border.all(color: AppColors.textHint.withValues(alpha: 0.3)),
                     ),
                   ),
-                  const SizedBox(width: 6),
-                  Text('لون الخلفية يُضبط من شاشة المظهر (موحَّد لجميع الأصناف)',
-                      style: TextStyle(color: AppColors.textHint, fontSize: 10)),
                 ],
               ),
             ),
@@ -2627,11 +2615,6 @@ class _ComboEditDialogState extends ConsumerState<_ComboEditDialog> {
                   const Text('محتوى الوجبة', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                 ],
               ),
-              Padding(
-                padding: const EdgeInsets.only(top: 2, bottom: 6),
-                child: Text('تظهر للعميل بعد الضغط على الوجبة فقط',
-                    style: TextStyle(color: AppColors.textHint, fontSize: 11)),
-              ),
               if (_includedNames.isNotEmpty)
                 Wrap(
                   spacing: 6,
@@ -2681,7 +2664,6 @@ class _ComboEditDialogState extends ConsumerState<_ComboEditDialog> {
               InputDecorator(
                 decoration: InputDecoration(
                   labelText: 'يظهر على صنف',
-                  helperText: 'الصنف الذي ستظهر عليه هذه التركيبة للعميل',
                   prefixIcon: Icon(Icons.link, color: AppColors.purple, size: 20),
                   isDense: true,
                 ),
@@ -2789,13 +2771,6 @@ class _ComboEditDialogState extends ConsumerState<_ComboEditDialog> {
                   const Text('خيارات التركيبة',
                       style: TextStyle(fontWeight: FontWeight.bold)),
                 ],
-              ),
-              Padding(
-                padding: const EdgeInsets.only(top: 3, bottom: 8),
-                child: Text(
-                  'العميل يختار واحداً منها إجبارياً عند الطلب',
-                  style: TextStyle(color: AppColors.textHint, fontSize: 11),
-                ),
               ),
               ..._optionItemIds.map((id) {
                 final item = allItems.where((i) => i.id == id).firstOrNull;

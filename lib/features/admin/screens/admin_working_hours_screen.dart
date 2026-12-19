@@ -35,7 +35,6 @@ class _AdminWorkingHoursScreenState extends ConsumerState<AdminWorkingHoursScree
   // يُضبط فقط عند تفاعل الأدمن فعلياً مع مفتاح هذه الشاشة — يمنع الحفظ من
   // الكتابة فوق تبديل "فتح/إغلاق" حدث من لوحة التحكم أثناء فتح هذه الشاشة
   bool _isOpenTouched = false;
-  bool _allowOrders = true;
   bool _isLoaded = false;
   bool _isSaving = false;
 
@@ -50,7 +49,6 @@ class _AdminWorkingHoursScreenState extends ConsumerState<AdminWorkingHoursScree
     if (!mounted) return;
     setState(() {
       _isOpen = settings.isOpen;
-      _allowOrders = settings.allowOrders;
       if (settings.hasDetailedHours) {
         for (final d in kWeekDays) {
           _hours[d.$1] = List<WorkShift>.from(settings.workingHours[d.$1] ?? const []);
@@ -129,7 +127,8 @@ class _AdminWorkingHoursScreenState extends ConsumerState<AdminWorkingHoursScree
       }
       await SettingsService.updateSettings(
         current.copyWith(
-          allowOrders: _allowOrders,
+          // مفتاح «قبول الطلبات» أزيل، فيبقى مفعّلاً دائماً ولا يعلق المطعم مغلقاً
+          allowOrders: true,
           workingHours: Map<String, List<WorkShift>>.from(_hours),
         ),
       );
@@ -172,12 +171,6 @@ class _AdminWorkingHoursScreenState extends ConsumerState<AdminWorkingHoursScree
                   style: TextStyle(
                       color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 14),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  'مفتاحان معاً يتحكمان بظهور "مفتوح الآن" للعميل، ويجب أن يكون كلاهما'
-                  ' مفعّلاً ليقبل التطبيق طلبات جديدة',
-                  style: TextStyle(color: AppColors.textHint, fontSize: 12),
-                ),
                 const SizedBox(height: 12),
                 Row(
                   textDirection: TextDirection.rtl,
@@ -201,28 +194,6 @@ class _AdminWorkingHoursScreenState extends ConsumerState<AdminWorkingHoursScree
                         _isOpen = v;
                         _isOpenTouched = true;
                       }),
-                    ),
-                  ],
-                ),
-                Divider(color: AppColors.surfaceLight, height: 20),
-                Row(
-                  textDirection: TextDirection.rtl,
-                  children: [
-                    Icon(Icons.shopping_cart, color: AppColors.textSecondary, size: 20),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('قبول الطلبات', style: TextStyle(color: AppColors.textPrimary)),
-                          Text('إيقاف مؤقت لاستقبال طلبات جديدة (مثال: ضغط عالٍ على المطبخ)',
-                              style: TextStyle(color: AppColors.textHint, fontSize: 12)),
-                        ],
-                      ),
-                    ),
-                    Switch(
-                      value: _allowOrders,
-                      onChanged: (v) => setState(() => _allowOrders = v),
                     ),
                   ],
                 ),

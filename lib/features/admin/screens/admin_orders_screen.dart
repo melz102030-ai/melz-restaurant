@@ -13,7 +13,6 @@ import '../../../core/services/order_service.dart';
 import '../../../core/services/receipt_print_service.dart';
 import '../../../shared/utils/async_utils.dart';
 import '../../../shared/widgets/loading_widget.dart';
-import '../../../shared/widgets/gradient_container.dart';
 import '../providers/admin_provider.dart';
 
 class AdminOrdersScreen extends ConsumerStatefulWidget {
@@ -25,27 +24,44 @@ class AdminOrdersScreen extends ConsumerStatefulWidget {
   ConsumerState<AdminOrdersScreen> createState() => _AdminOrdersScreenState();
 }
 
+// تصفيات قليلة تتسع للشاشة كاملة بلا تمرير
+enum _OrdersFilter { all, active, delivered, cancelled }
+
+extension on _OrdersFilter {
+  String get label => switch (this) {
+        _OrdersFilter.all => 'الكل',
+        _OrdersFilter.active => 'نشطة',
+        _OrdersFilter.delivered => 'مكتملة',
+        _OrdersFilter.cancelled => 'ملغاة',
+      };
+
+  bool matches(OrderModel o) => switch (this) {
+        _OrdersFilter.all => true,
+        _OrdersFilter.active =>
+          o.status != OrderStatus.delivered && o.status != OrderStatus.cancelled,
+        _OrdersFilter.delivered => o.status == OrderStatus.delivered,
+        _OrdersFilter.cancelled => o.status == OrderStatus.cancelled,
+      };
+}
+
+// الطلب الذي بقي للعميل منه مبلغ يُرجع: دفع إلكتروني، أو تحويل بنكي مؤكد لطلب ملغى
+bool _needsRefund(OrderModel o) =>
+    o.refundDue > 0 ||
+    (o.paymentMethod == PaymentMethod.manualBankTransfer &&
+        o.paymentStatus == PaymentStatus.paid &&
+        o.status == OrderStatus.cancelled);
+
 class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
-
-  static const _tabs = [
-    (label: 'الكل', status: null),
-    (label: 'انتظار', status: OrderStatus.pending),
-    (label: 'تحضير', status: OrderStatus.preparing),
-    (label: 'جاهز', status: OrderStatus.ready),
-    (label: 'توصيل', status: OrderStatus.outForDelivery),
-    (label: 'تسليم', status: OrderStatus.delivered),
-    (label: 'ملغى', status: OrderStatus.cancelled),
-  ];
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(
-      length: _tabs.length + 1,
+      length: _OrdersFilter.values.length + 1,
       vsync: this,
-      initialIndex: widget.openRefunds ? _tabs.length : 0,
+      initialIndex: widget.openRefunds ? _OrdersFilter.values.length : 0,
     );
   }
 
@@ -64,16 +80,18 @@ class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen>
         automaticallyImplyLeading: false,
         bottom: TabBar(
           controller: _tabController,
-          isScrollable: true,
+          labelPadding: EdgeInsets.zero,
+          labelStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+          unselectedLabelStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500),
           tabs: [
-            ..._tabs.map((t) => Tab(text: t.label)),
+            ..._OrdersFilter.values.map((f) => Tab(text: f.label)),
             Tab(
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   const Text('استرجاع'),
                   if (refundsCount > 0) ...[
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 4),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                       decoration: BoxDecoration(
@@ -94,7 +112,7 @@ class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen>
       body: TabBarView(
         controller: _tabController,
         children: [
-          ..._tabs.map((t) => _OrdersList(status: t.status)),
+          ..._OrdersFilter.values.map((f) => _OrdersList(filter: f)),
           const _PendingRefundsList(),
         ],
       ),
@@ -113,7 +131,7 @@ class _PendingRefundsList extends ConsumerWidget {
           data: (orders) => orders.isEmpty
               ? const EmptyState(message: 'لا استرجاعات معلّقة', icon: Icons.check_circle_outline)
               : ListView.builder(
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
                   itemCount: orders.length,
                   itemBuilder: (_, i) => _AdminOrderCard(order: orders[i], index: i),
                 ),
@@ -124,12 +142,12 @@ class _PendingRefundsList extends ConsumerWidget {
 }
 
 class _OrdersList extends ConsumerWidget {
-  final OrderStatus? status;
-  const _OrdersList({required this.status});
+  final _OrdersFilter filter;
+  const _OrdersList({required this.filter});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final ordersAsync = ref.watch(allOrdersProvider(status));
+    final ordersAsync = ref.watch(allOrdersProvider(null));
     final limit = ref.watch(recentOrdersLimitProvider);
     final mayHaveOlder = (ref.watch(recentOrdersProvider).valueOrNull?.length ?? 0) >= limit;
 
@@ -137,7 +155,8 @@ class _OrdersList extends ConsumerWidget {
         ref.read(recentOrdersLimitProvider.notifier).state = limit + adminOrdersPageSize;
 
     return ordersAsync.when(
-      data: (orders) {
+      data: (all) {
+        final orders = all.where(filter.matches).toList();
         if (orders.isEmpty) {
           return Column(
             children: [
@@ -152,7 +171,7 @@ class _OrdersList extends ConsumerWidget {
           );
         }
         return ListView.builder(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
           itemCount: orders.length + (mayHaveOlder ? 1 : 0),
           itemBuilder: (_, i) => i < orders.length
               ? _AdminOrderCard(order: orders[i], index: i)
@@ -173,7 +192,7 @@ class _LoadOlderButton extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.all(12),
         child: Center(
-          child: OutlinedButton.icon(
+          child: TextButton.icon(
             onPressed: onPressed,
             icon: const Icon(Icons.history, size: 18),
             label: const Text('عرض طلبات أقدم'),
@@ -182,6 +201,8 @@ class _LoadOlderButton extends StatelessWidget {
       );
 }
 
+// سطر مختصر لكل طلب: الرقم والوقت والمبلغ والحالة. التفاصيل والأزرار عند الضغط.
+// الطلب الذي يحتاج استرجاعاً يُميَّز بالأحمر حتى يُنفَّذ
 class _AdminOrderCard extends StatefulWidget {
   final OrderModel order;
   final int index;
@@ -194,125 +215,137 @@ class _AdminOrderCard extends StatefulWidget {
 class _AdminOrderCardState extends State<_AdminOrderCard> {
   bool _expanded = false;
 
+  String _timeLabel(DateTime t) {
+    final now = DateTime.now();
+    final sameDay = t.year == now.year && t.month == now.month && t.day == now.day;
+    return sameDay
+        ? DateFormat('hh:mm a').format(t)
+        : DateFormat('dd/MM · hh:mm a').format(t);
+  }
+
   @override
   Widget build(BuildContext context) {
     final order = widget.order;
-    final color = order.status.color;
+    final refund = _needsRefund(order);
+    final color = refund ? AppColors.error : order.status.color;
     final isActive =
         order.status != OrderStatus.delivered && order.status != OrderStatus.cancelled;
+    final hasName = order.customerName.trim().isNotEmpty &&
+        order.customerName.trim() != order.customerPhone.trim();
+    final line = AppColors.textPrimary.withValues(alpha: 0.07);
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
+      margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
-        color: AppColors.cardBackground,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: color.withOpacity(0.3)),
+        color: refund ? AppColors.error.withValues(alpha: 0.05) : AppColors.cardBackground,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: refund ? AppColors.error.withValues(alpha: 0.45) : line),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           InkWell(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(12),
             onTap: () => setState(() => _expanded = !_expanded),
             child: Padding(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
               child: Row(
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(10),
+                    width: 4,
+                    height: 34,
                     decoration: BoxDecoration(
-                      color: color.withOpacity(0.1),
-                      borderRadius: BorderRadius.circular(10),
+                      color: color,
+                      borderRadius: BorderRadius.circular(2),
                     ),
-                    child: Icon(Icons.receipt_long, color: color, size: 22),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          '${order.customerName} · #${order.orderNumberLabel}',
+                          hasName
+                              ? '#${order.orderNumberLabel} · ${order.customerName}'
+                              : '#${order.orderNumberLabel}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             color: AppColors.textPrimary,
-                            fontWeight: FontWeight.bold,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 14,
                           ),
                         ),
-                        GestureDetector(
-                          onTap: () =>
-                              launchUrl(Uri(scheme: 'tel', path: order.customerPhone)),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.call, color: AppColors.success, size: 13),
-                              const SizedBox(width: 4),
-                              Text(
-                                order.customerPhone,
-                                style: TextStyle(color: AppColors.textHint, fontSize: 12),
-                              ),
-                            ],
-                          ),
-                        ),
+                        const SizedBox(height: 2),
                         Text(
-                          '${DateFormat('dd/MM/yyyy - hh:mm a').format(order.createdAt)} · ${order.orderType.label}',
-                          style: TextStyle(color: AppColors.textHint, fontSize: 11),
+                          '${_timeLabel(order.createdAt)} · ${order.orderType.label}',
+                          style: TextStyle(color: AppColors.textHint, fontSize: 11.5),
                         ),
                       ],
                     ),
                   ),
+                  const SizedBox(width: 8),
                   Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: color.withOpacity(0.1),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          order.status.label,
-                          style: TextStyle(
-                            color: color,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 4),
                       Text(
                         '${order.total.toStringAsFixed(2)} ${AppStrings.sar}',
                         style: TextStyle(
-                          color: AppColors.purple,
-                          fontWeight: FontWeight.bold,
+                          color: AppColors.textPrimary,
+                          fontWeight: FontWeight.w700,
                           fontSize: 13,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: refund ? AppColors.error : color.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          refund ? 'يحتاج استرجاع' : order.status.label,
+                          style: TextStyle(
+                            color: refund ? Colors.white : color,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
                     ],
                   ),
-                  Icon(_expanded ? Icons.expand_less : Icons.expand_more,
-                      color: AppColors.textHint),
                 ],
               ),
             ),
           ),
-          // أزرار تقدّم الحالة ظاهرة دائماً بلا حاجة لتوسيع البطاقة — أكثر
-          // عملية متكررة يومياً في هذه الشاشة، كانت مخفية خلف توسيع إجباري
-          if (isActive)
+          if (_expanded)
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-              child: _StatusActionButtons(order: order),
-            ),
-          if (_expanded) ...[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Divider(color: AppColors.surfaceLight),
+                  Divider(height: 1, color: line),
+                  const SizedBox(height: 8),
+                  InkWell(
+                    onTap: () => launchUrl(Uri(scheme: 'tel', path: order.customerPhone)),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        children: [
+                          Icon(Icons.call, color: AppColors.success, size: 15),
+                          const SizedBox(width: 6),
+                          Text(order.customerPhone,
+                              style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
+                          const Spacer(),
+                          Text(DateFormat('dd/MM/yyyy').format(order.createdAt),
+                              style: TextStyle(color: AppColors.textHint, fontSize: 11.5)),
+                        ],
+                      ),
+                    ),
+                  ),
                   ...order.items.map(
                     (item) => Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      padding: const EdgeInsets.symmetric(vertical: 3),
                       child: Row(
                         children: [
                           Text(
@@ -320,54 +353,58 @@ class _AdminOrderCardState extends State<_AdminOrderCard> {
                             style: TextStyle(
                               color: AppColors.purple,
                               fontWeight: FontWeight.bold,
+                              fontSize: 13,
                             ),
                           ),
-                          const SizedBox(width: 12),
+                          const SizedBox(width: 10),
                           Expanded(
                             child: Text(
                               item.name,
-                              style: TextStyle(color: AppColors.textSecondary),
+                              style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
                             ),
                           ),
                           Text(
                             '${item.total.toStringAsFixed(2)} ${AppStrings.sar}',
-                            style: TextStyle(color: AppColors.textHint, fontSize: 13),
+                            style: TextStyle(color: AppColors.textHint, fontSize: 12.5),
                           ),
                         ],
                       ),
                     ),
                   ),
                   if (order.notes != null && order.notes!.isNotEmpty) ...[
-                    Divider(color: AppColors.surfaceLight),
+                    const SizedBox(height: 4),
                     Row(
                       children: [
-                        Icon(Icons.note, color: AppColors.textHint, size: 16),
-                        const SizedBox(width: 8),
+                        Icon(Icons.note, color: AppColors.textHint, size: 15),
+                        const SizedBox(width: 6),
                         Expanded(
                           child: Text(
                             order.notes!,
-                            style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+                            style: TextStyle(color: AppColors.textSecondary, fontSize: 12.5),
                           ),
                         ),
                       ],
                     ),
                   ],
                   if (order.paymentMethod == PaymentMethod.manualBankTransfer) ...[
-                    Divider(color: AppColors.surfaceLight),
+                    Divider(height: 16, color: line),
                     _PaymentReceiptRow(order: order),
                   ],
                   if (order.paymentMethod == PaymentMethod.mada ||
                       order.paymentMethod == PaymentMethod.applePay) ...[
-                    Divider(color: AppColors.surfaceLight),
+                    Divider(height: 16, color: line),
                     _OnlinePaymentRow(order: order),
+                  ],
+                  if (isActive) ...[
+                    const SizedBox(height: 10),
+                    _StatusActionButtons(order: order),
                   ],
                 ],
               ),
             ),
-          ],
         ],
       ),
-    ).animate(delay: Duration(milliseconds: widget.index * 50)).fadeIn();
+    ).animate(delay: Duration(milliseconds: (widget.index * 30).clamp(0, 300))).fadeIn();
   }
 }
 
