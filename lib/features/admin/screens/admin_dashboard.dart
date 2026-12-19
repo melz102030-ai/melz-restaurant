@@ -40,19 +40,25 @@ class AdminDashboard extends ConsumerWidget {
           // Toggle open/closed
           Row(
             children: [
-              Text(
-                settings.maintenanceMode
-                    ? 'وضع الصيانة'
-                    : settings.kitchenOffline
-                        ? 'انقطع اتصال المطبخ'
-                        : settings.isBusy
-                        ? 'مشغول حتى ${settings.openTimeLabel}'
-                        : settings.isOpen ? AppStrings.isOpen : AppStrings.isClosed,
-                style: TextStyle(
-                  color: settings.isOpen && !settings.maintenanceMode && !settings.isBusy
-                      ? AppColors.success
-                      : AppColors.error,
-                  fontSize: 13,
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: (settings.isOpen && !settings.maintenanceMode && !settings.isBusy ? AppColors.success : AppColors.error).withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  settings.maintenanceMode
+                      ? 'وضع الصيانة'
+                      : settings.kitchenOffline
+                          ? 'المطبخ غير متصل'
+                          : settings.isBusy
+                              ? 'مشغول حتى ${settings.openTimeLabel}'
+                              : settings.isOpen ? AppStrings.isOpen : AppStrings.isClosed,
+                  style: TextStyle(
+                    color: settings.isOpen && !settings.maintenanceMode && !settings.isBusy ? AppColors.success : AppColors.error,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
               const SizedBox(width: 4),
@@ -242,7 +248,7 @@ class AdminDashboard extends ConsumerWidget {
   }
 }
 
-// أرقام اليوم في لوحة واحدة مسطحة تفصلها خطوط رفيعة، بدل أربع بطاقات متدرجة
+// أرقام اليوم في شريط واحد مختصر بخطوط فاصلة رفيعة
 class _TodayPanel extends StatelessWidget {
   final int totalOrders;
   final double revenue;
@@ -258,44 +264,35 @@ class _TodayPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final line = AppColors.textPrimary.withValues(alpha: 0.08);
+    final line = AppColors.textPrimary.withValues(alpha: 0.07);
     final number = NumberFormat('#,##0', 'en');
+    Widget divider() => VerticalDivider(width: 1, thickness: 1, indent: 10, endIndent: 10, color: line);
     return Container(
       decoration: BoxDecoration(
         color: AppColors.cardBackground,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(color: line),
       ),
-      child: Column(
-        children: [
-          IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(child: _Metric(label: AppStrings.totalOrders, value: number.format(totalOrders))),
-                VerticalDivider(width: 1, thickness: 1, color: line),
-                Expanded(
-                  child: _Metric(
-                    label: AppStrings.totalRevenue,
-                    value: number.format(revenue.round()),
-                    unit: AppStrings.sar,
-                  ),
-                ),
-              ],
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(flex: 3, child: _Metric(label: 'الطلبات', value: number.format(totalOrders))),
+            divider(),
+            Expanded(
+              flex: 4,
+              child: _Metric(
+                label: 'الإيرادات',
+                value: number.format(revenue.round()),
+                unit: AppStrings.sar,
+              ),
             ),
-          ),
-          Divider(height: 1, thickness: 1, color: line),
-          IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(child: _Metric(label: 'مكتملة', value: number.format(completed), dot: AppColors.success)),
-                VerticalDivider(width: 1, thickness: 1, color: line),
-                Expanded(child: _Metric(label: 'ملغاة', value: number.format(cancelled), dot: AppColors.error)),
-              ],
-            ),
-          ),
-        ],
+            divider(),
+            Expanded(flex: 3, child: _Metric(label: 'مكتملة', value: number.format(completed), dot: AppColors.success)),
+            divider(),
+            Expanded(flex: 3, child: _Metric(label: 'ملغاة', value: number.format(cancelled), dot: AppColors.error)),
+          ],
+        ),
       ),
     );
   }
@@ -312,42 +309,49 @@ class _Metric extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
         children: [
           Row(
-            children: [
-              if (dot != null) ...[
-                Container(
-                  width: 7,
-                  height: 7,
-                  decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
-                ),
-                const SizedBox(width: 6),
-              ],
-              Text(label, style: TextStyle(color: AppColors.textSecondary, fontSize: 12.5)),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.baseline,
             textBaseline: TextBaseline.alphabetic,
             children: [
-              Text(
-                value,
-                style: TextStyle(
-                  color: AppColors.textPrimary,
-                  fontSize: 26,
-                  fontWeight: FontWeight.w700,
-                  height: 1.1,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    value,
+                    style: TextStyle(
+                      color: AppColors.textPrimary,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      height: 1.1,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
                 ),
               ),
               if (unit != null) ...[
-                const SizedBox(width: 4),
-                Text(unit!, style: TextStyle(color: AppColors.textHint, fontSize: 12)),
+                const SizedBox(width: 3),
+                Text(unit!, style: TextStyle(color: AppColors.textHint, fontSize: 10.5)),
               ],
+            ],
+          ),
+          const SizedBox(height: 3),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (dot != null) ...[
+                Container(
+                  width: 6,
+                  height: 6,
+                  decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+                ),
+                const SizedBox(width: 4),
+              ],
+              Text(label, style: TextStyle(color: AppColors.textSecondary, fontSize: 11)),
             ],
           ),
         ],
