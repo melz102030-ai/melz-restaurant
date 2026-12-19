@@ -779,7 +779,8 @@ class _MenuItemDialogState extends ConsumerState<_MenuItemDialog>
         categoryName: _selectedCategoryName!,
         price: price,
         imageUrl: finalImageUrl,
-        isAvailable: _isAvailable,
+        // تعديل صنف موجود: توفره يتغير عبر الخادم بعد الحفظ، فيصل تنبيهه باسم من أوقفه
+        isAvailable: widget.item != null && !widget.isDuplicate ? widget.item!.isAvailable : _isAvailable,
         sortOrder: widget.item?.sortOrder ?? 0,
         discountPercent: discount,
         optionGroups: _optionGroups,
@@ -798,6 +799,9 @@ class _MenuItemDialogState extends ConsumerState<_MenuItemDialog>
       );
       if (widget.item != null && !widget.isDuplicate) {
         await MenuService.updateMenuItem(newItem, original: widget.item!);
+        if (_isAvailable != widget.item!.isAvailable) {
+          await MenuService.toggleItemAvailability(widget.item!.id, _isAvailable);
+        }
         // حذف الصورة القديمة من Cloudinary بعد نجاح استبدالها فعلياً (وليس عند
         // التكرار — النسخة المكرَّرة تشارك نفس الصورة حتى تُغيَّر لاحقاً)
         if (_imageBytes != null && widget.item!.imageUrl != null && widget.item!.imageUrl != finalImageUrl) {
