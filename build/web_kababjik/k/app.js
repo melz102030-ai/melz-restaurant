@@ -1052,7 +1052,9 @@ function buildOrderCard(order, index) {
   // الرأس: رقم الطلب والعد التنازلي والإجمالي فقط، والضغط عليه يفتح الطلب أو
   // يطويه. المطوي رأس فقط، فيأخذ مساحة صغيرة
   var cardOpen = isCardOpen(order);
-  var hasCountdown = order.estimatedMinutes != null && order.estimatedSetAt && !isTerminal && !isWaiting;
+  // العداد قبل الجاهزية فقط، كصفحة العميل والمندوب. الجاهز وفي الطريق بلا عداد
+  var prepDone = order.status === 'ready' || order.status === 'outForDelivery';
+  var hasCountdown = order.estimatedMinutes != null && order.estimatedSetAt && !isTerminal && !isWaiting && !prepDone;
   var elapsedPill = el('div', {
     class: 'pill elapsed-pill' + (isUrgent ? ' loud' : ''), 'data-created': order.createdAt.getTime(),
   }, [elapsedMin + ' د']);
@@ -1061,7 +1063,7 @@ function buildOrderCard(order, index) {
   }, [
     el('div', { class: 'order-id' }, ['#' + pad4(order.orderNumber)]),
     isNewOrder ? el('span', { class: 'new-badge' }, ['جديد']) : null,
-    hasCountdown ? countdownPill(order) : elapsedPill,
+    hasCountdown ? countdownPill(order) : prepDone ? null : elapsedPill,
     // الدفع الإلكتروني ظاهر حتى والطلب مطوي. لا يُسلَّم قبل تأكيد ميسر (والقواعد ترفضه أيضاً)
     // استُرد المبلغ (من لوحة ميسر مثلاً): لا يُسلَّم، فيُوقف تحضيره
     isOnlinePayment(order) && order.paymentStatus === 'refunded' ? el('span', { class: 'pay-badge refunded' }, ['استُرد المبلغ']) :

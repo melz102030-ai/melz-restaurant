@@ -26,7 +26,13 @@ export const WAITING_AFTER_MS = 5 * MINUTE;
 const WAITING_WINDOW_MS = 6 * HOUR;
 const isWaiting = (o) => (o.unavailableItemIds ?? []).length > 0 && ["pending", "confirmed", "preparing", "ready"].includes(o.status);
 
-export const ALERTS = ["staff", "waiting", "unconfirmed", "mismatch", "refund", "support", "balance", "reconciliation", "reads"];
+// طلب تجاوز وقته المتوقع ولم يجهز (بطلب المالك 2026-12-19): رسالة عند انتهاء الوقت، وتذكير
+// بعد 10 دقائق. خارج النافذة لا يُرسل، فلا تتكدس رسائل طلبات قديمة بعد تشغيل النوع
+export const LATE_REMINDER_MS = 10 * MINUTE;
+const LATE_WINDOW_MS = 10 * MINUTE;
+const PREP_STATUSES = ["pending", "confirmed", "preparing"];
+
+export const ALERTS = ["staff", "waiting", "unconfirmed", "mismatch", "refund", "support", "balance", "reconciliation", "reads", "late"];
 
 const reply = (status, body) => ({ status, body });
 const money = (v) => `${Number(v ?? 0).toFixed(2)} ر.س`;
@@ -136,6 +142,27 @@ async function collect(ctx, on) {
         "moyasar-unavailable": "تعذّر الوصول لميسر",
       }[o.paymentCheck] ?? "راجع الدفعة في لوحة ميسر";
       found.push({ key: `unconfirmed_${o.id}`, kind: "unconfirmed", ref: o.id, text: `دفعة لم تتأكد\nالطلب ${number(o)} · ${money(o.total)} · ${METHODS[o.paymentMethod]}\n${why}` });
+    }
+  }
+  if (on("late")) {
+    for (const o of await store.listPreparingOrders()) {
+      const minutes = Number(o.estimatedMinutes);
+      const end = new Date(o.estimatedSetAt ?? NaN).getTime() + minutes * MINUTE;
+      if (!PREP_STATUSES.includes(o.status) || !(minutes > 0) || !Number.isFinite(end)) continue;
+      const lateMs = now.getTime() - end;
+      const late = `متأخر ${Math.max(1, Math.round(lateMs / MINUTE))} د`;
+      if (lateMs >= 0 && lateMs < LATE_WINDOW_MS) {
+        const type = o.orderType === "delivery" ? "توصيل" : "استلام من الفرع";
+        found.push({
+          key: `late_${o.id}_${end}`, kind: "late", ref: o.id,
+          text: `طلب ${number(o)} تجاوز وقته ولم يجهز\n${late} · ${type} · ${money(o.total)}`,
+        });
+      } else if (lateMs >= LATE_REMINDER_MS && lateMs < LATE_REMINDER_MS + LATE_WINDOW_MS) {
+        found.push({
+          key: `late2_${o.id}_${end}`, kind: "late", ref: o.id,
+          text: `طلب ${number(o)} ما زال لم يجهز · ${late}`,
+        });
+      }
     }
   }
   if (on("waiting")) {
