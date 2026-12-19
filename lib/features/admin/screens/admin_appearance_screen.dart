@@ -433,12 +433,7 @@ class _AdminAppearanceScreenState extends ConsumerState<AdminAppearanceScreen> {
           ),
 
           const SizedBox(height: 24),
-          _SectionTitle('أيقونات لعبة "احمِ القلب" (اللعب أثناء الانتظار)'),
-          const SizedBox(height: 4),
-          Text(
-            'يُفضَّل صور PNG شفافة الخلفية، فالصورة نفسها تصبح شكل العنصر كاملاً في اللعبة بلا خلفية دائرية إضافية',
-            style: TextStyle(color: AppColors.textHint, fontSize: 11),
-          ),
+          _SectionTitle('أيقونات لعبة "احمِ القلب"'),
           const SizedBox(height: 10),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,

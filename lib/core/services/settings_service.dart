@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
 import '../constants/app_config.dart';
+import '../models/hour_set_model.dart';
 import '../models/settings_model.dart';
 
 class SettingsService {
@@ -36,6 +37,20 @@ class SettingsService {
       ..remove('kitchenOffline');
     await _db.doc(_docPath).set(data, SetOptions(merge: true));
   }
+
+  // ─── جداول ساعات العمل ──────────────────────────────────────────────────────
+  static Stream<HourSets> streamHourSets() => _db.doc(_docPath).snapshots().map(
+      (snap) => HourSets.fromSettingsMap(snap.data() ?? const <String, dynamic>{}));
+
+  // الجدول المفعَّل يُكتب في workingHours التي يقرأها الخادم والمطبخ. allowOrders يعود
+  // مفعَّلاً دائماً لأن مفتاحه أُزيل من الإدارة
+  static Future<void> saveHourSets(HourSets h) => _db.doc(_docPath).update({
+        'hourSets': h.sets.map((s) => s.toMap()).toList(),
+        'mainHourSetId': h.mainId,
+        'activeHourSetId': h.activeId,
+        'workingHours': HourSet.hoursToMap(h.active.hours),
+        'allowOrders': true,
+      });
 
   // ─── وضع «صيانة وتحديث» ─────────────────────────────────────────────────────
   static const String _testers = 'maintenance_testers';

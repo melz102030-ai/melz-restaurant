@@ -641,11 +641,6 @@ class _PermissionsDialogState extends ConsumerState<_PermissionsDialog> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              'فعّل الأقسام التي يستطيع هذا الموظف الوصول إليها:',
-              style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
-            ),
-            const SizedBox(height: 6),
             // القائمة قابلة للتمرير باستقلالية
             Expanded(
               child: ListView(

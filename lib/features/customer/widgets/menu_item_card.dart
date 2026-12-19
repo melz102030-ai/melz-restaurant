@@ -1242,27 +1242,24 @@ class _ItemOptionsViewState extends ConsumerState<ItemOptionsView> {
                     ),
                   ),
                 ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: isInvalid
-                        ? AppColors.error.withValues(alpha: 0.15)
-                        : group.required
-                            ? AppColors.manjawi.withValues(alpha: 0.15)
-                            : AppColors.surfaceLight,
-                    borderRadius: BorderRadius.circular(5),
-                  ),
-                  child: Text(
-                    isInvalid ? 'مطلوب اختياره' : (group.required ? 'إجباري' : 'اختياري'),
-                    style: TextStyle(
-                      color: isInvalid
-                          ? AppColors.error
-                          : (group.required ? AppColors.manjawi : AppColors.textHint),
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
+                // لا وسم «إجباري/اختياري» للعميل؛ يظهر «مطلوب اختياره» فقط حين
+                // يحاول الإضافة قبل اختيار مجموعة إجبارية
+                if (isInvalid)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: AppColors.error.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(5),
+                    ),
+                    child: const Text(
+                      'مطلوب اختياره',
+                      style: TextStyle(
+                        color: AppColors.error,
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
-                ),
               ],
             ),
             const SizedBox(height: 8),

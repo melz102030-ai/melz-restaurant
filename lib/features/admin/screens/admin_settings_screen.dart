@@ -6,7 +6,6 @@ import '../../../core/config/tenant.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/models/settings_model.dart';
 import '../../../core/providers/auth_provider.dart';
-import '../../../core/providers/settings_provider.dart';
 import '../../../core/services/settings_service.dart';
 import '../../../shared/widgets/admin_action_widgets.dart';
 import '../../../shared/widgets/app_button.dart';
@@ -191,7 +190,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
             const SizedBox(height: 12),
             _Field(
               controller: _phoneCtrl,
-              label: 'رقم هاتف المطعم (للاتصال المباشر من شاشة تتبع الطلب)',
+              label: 'رقم هاتف المطعم',
               icon: Icons.call,
               hint: '05XXXXXXXX',
               keyboardType: TextInputType.phone,
@@ -199,7 +198,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
             const SizedBox(height: 12),
             _Field(
               controller: _reviewUrlCtrl,
-              label: 'رابط تقييم المطعم على خرائط جوجل (اختياري)',
+              label: 'رابط تقييم جوجل',
               icon: Icons.star_outline,
               hint: 'https://g.page/r/.../review',
             ),
@@ -207,30 +206,6 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
             const SizedBox(height: 24),
 
             _SectionTitle(title: 'الطلبات', icon: Icons.shopping_cart_outlined),
-            // مفتاحا "المطعم مفتوح" و"قبول الطلبات" انتقلا لشاشة "ساعات العمل"
-            // ليكونا معاً في مكان واحد بوضوح — كانا سابقاً موزَّعين بين هذه
-            // الشاشة وشاشة أخرى، فقد يُغلق أحدهما ظاناً أنه أغلق المطعم
-            // بالكامل بينما الآخر يبقى مفعّلاً
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppColors.purple.withOpacity(0.06),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.info_outline, color: AppColors.purple, size: 18),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'التحكم بفتح/إغلاق المطعم وقبول الطلبات موجود في شاشة "ساعات العمل"',
-                      style: TextStyle(color: AppColors.purple, fontSize: 12.5),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
             _Field(
               controller: _minOrderCtrl,
               label: 'الحد الأدنى للطلب',
@@ -250,12 +225,6 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
             const SizedBox(height: 24),
 
             _SectionTitle(title: 'طريقة الدفع', icon: Icons.payments_outlined),
-            Text(
-              'المتاح للعميل حالياً: النقد والتحويل البنكي اليدوي. تحكّم متى وأين'
-              ' يُسمح بالنقد أدناه، واملأ بيانات الحساب البنكي تحت ليظهر للعميل.',
-              style: TextStyle(color: AppColors.textHint, fontSize: 12.5),
-            ),
-            const SizedBox(height: 12),
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -291,19 +260,9 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
             Row(
               children: [
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'التحويل البنكي اليدوي',
-                        style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.w600, fontSize: 13.5),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'إيقافه يُخفي خيار التحويل البنكي من شاشة الدفع نهائياً',
-                        style: TextStyle(color: AppColors.textHint, fontSize: 11.5),
-                      ),
-                    ],
+                  child: Text(
+                    'التحويل البنكي اليدوي',
+                    style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.w600, fontSize: 13.5),
                   ),
                 ),
                 Switch(
@@ -353,13 +312,6 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
             const SizedBox(height: 24),
 
             _SectionTitle(title: 'نظام المناديب', icon: Icons.delivery_dining_outlined),
-            Text(
-              'النظام الكامل: تعيين/قبول/تتبع المندوب من داخل التطبيق كما هو الآن.'
-              ' نظام واتساب: شاشة المطبخ تستبدل تعيين المندوب بزر "نسخ بيانات'
-              ' الطلب" ليُرسله الموظف يدوياً عبر واتساب لمندوب خارج التطبيق.',
-              style: TextStyle(color: AppColors.textHint, fontSize: 12.5),
-            ),
-            const SizedBox(height: 12),
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -382,12 +334,6 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
             const SizedBox(height: 24),
 
             _SectionTitle(title: 'الدعم الفني', icon: Icons.support_agent_outlined),
-            Text(
-              'داخل التطبيق: تذاكر دعم يراجعها الأدمن من لوحة التحكم (الدعم الفني).'
-              ' واتساب: يفتح العميل محادثة واتساب مباشرة لرقم تحدّده أدناه.',
-              style: TextStyle(color: AppColors.textHint, fontSize: 12.5),
-            ),
-            const SizedBox(height: 12),
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -412,7 +358,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
                 controller: _supportWhatsappCtrl,
                 label: 'رقم واتساب الدعم',
                 icon: Icons.phone_outlined,
-                hint: '9665XXXXXXXX (فارغ = يُستخدم رقم واتساب المطعم العام)',
+                hint: '9665XXXXXXXX',
                 keyboardType: TextInputType.phone,
               ),
             ],

@@ -41,7 +41,6 @@ class _AdminReportsScreenState extends ConsumerState<AdminReportsScreen> {
     }
   }
 
-  String get _rangeLabel => _labelFor(_range);
 
   String _labelFor(_ReportRange r) {
     switch (r) {
@@ -88,135 +87,21 @@ class _AdminReportsScreenState extends ConsumerState<AdminReportsScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const _ClosingReportCard(),
-              const SizedBox(height: 20),
-              // اختيار المدى الزمني للبطاقات الملخّصة أدناه — الرسوم البيانية
-              // تبقى دوماً بآخر 7 أيام (منفصلة عن هذا الاختيار)
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final r in _ReportRange.values)
-                    ChoiceChip(
-                      label: Text(_labelFor(r)),
-                      selected: _range == r,
-                      onSelected: (_) => setState(() => _range = r),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'الملخص أدناه لفترة: $_rangeLabel',
-                style: TextStyle(color: AppColors.textHint, fontSize: 12),
-              ),
               const SizedBox(height: 16),
-              // Summary cards
+              _RangeSelector(
+                labels: [for (final r in _ReportRange.values) _labelFor(r)],
+                selected: _range.index,
+                onSelect: (i) => setState(() => _range = _ReportRange.values[i]),
+              ),
+              const SizedBox(height: 10),
               statsAsync.when(
-                data: (stats) => Column(
-                  children: [
-                    GridView.count(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      crossAxisCount: 2,
-                      crossAxisSpacing: 12,
-                      mainAxisSpacing: 12,
-                      childAspectRatio: 1.6,
-                      children: [
-                        _SummaryCard(
-                          title: 'إجمالي الطلبات',
-                          value: '${stats['totalOrders']}',
-                          icon: Icons.receipt_long,
-                          color: AppColors.purple,
-                        ),
-                        _SummaryCard(
-                          title: 'الإيرادات شامل التوصيل',
-                          value: '${(stats['totalRevenue'] as double).toStringAsFixed(2)}',
-                          subtitle: AppStrings.sar,
-                          icon: Icons.monetization_on,
-                          color: AppColors.manjawi,
-                        ),
-                        _SummaryCard(
-                          title: 'مبيعات الأصناف',
-                          value: '${(stats['salesTotal'] as double).toStringAsFixed(2)}',
-                          subtitle: AppStrings.sar,
-                          icon: Icons.restaurant_menu,
-                          color: AppColors.purple,
-                        ),
-                        _SummaryCard(
-                          title: 'رسوم التوصيل',
-                          value: '${(stats['deliveryFees'] as double).toStringAsFixed(2)}',
-                          subtitle: AppStrings.sar,
-                          icon: Icons.delivery_dining,
-                          color: AppColors.manjawi,
-                        ),
-                        _SummaryCard(
-                          title: 'مكتملة',
-                          value: '${stats['completedOrders']}',
-                          icon: Icons.check_circle,
-                          color: AppColors.success,
-                        ),
-                        _SummaryCard(
-                          title: 'ملغاة',
-                          value: '${stats['cancelledOrders']}',
-                          icon: Icons.cancel,
-                          color: AppColors.error,
-                        ),
-                      ],
-                    ),
-
-                    // Completion rate
-                    const SizedBox(height: 16),
-                    GlassMorphCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'معدل الإكمال',
-                            style: TextStyle(
-                              color: AppColors.textPrimary,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          Builder(builder: (_) {
-                            final total = stats['totalOrders'] as int;
-                            final completed = stats['completedOrders'] as int;
-                            final rate = total == 0 ? 0.0 : completed / total;
-                            return Column(
-                              children: [
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Text(
-                                      '${(rate * 100).toStringAsFixed(1)}%',
-                                      style: TextStyle(
-                                        color: AppColors.success,
-                                        fontSize: 22,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                    Text(
-                                      '$completed من $total',
-                                      style: TextStyle(color: AppColors.textSecondary),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 8),
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(4),
-                                  child: LinearProgressIndicator(
-                                    value: rate,
-                                    backgroundColor: AppColors.surfaceLight,
-                                    valueColor: const AlwaysStoppedAnimation(AppColors.success),
-                                    minHeight: 8,
-                                  ),
-                                ),
-                              ],
-                            );
-                          }),
-                        ],
-                      ),
-                    ),
-                  ],
+                data: (stats) => _SummaryPanel(
+                  total: stats['totalOrders'] as int,
+                  completed: stats['completedOrders'] as int,
+                  cancelled: stats['cancelledOrders'] as int,
+                  revenue: stats['totalRevenue'] as double,
+                  sales: stats['salesTotal'] as double,
+                  deliveryFees: stats['deliveryFees'] as double,
                 ),
                 loading: () => const LoadingWidget(),
                 error: (_, __) => const SizedBox.shrink(),
@@ -234,13 +119,13 @@ class _AdminReportsScreenState extends ConsumerState<AdminReportsScreen> {
                       style: TextStyle(
                         color: AppColors.textPrimary,
                         fontWeight: FontWeight.bold,
-                        fontSize: 18,
+                        fontSize: 15,
                       ),
                     ),
                     const SizedBox(height: 12),
                     GlassMorphCard(
                       child: SizedBox(
-                        height: 220,
+                        height: 170,
                         child: LineChart(
                           LineChartData(
                             minY: 0,
@@ -324,13 +209,13 @@ class _AdminReportsScreenState extends ConsumerState<AdminReportsScreen> {
                       style: TextStyle(
                         color: AppColors.textPrimary,
                         fontWeight: FontWeight.bold,
-                        fontSize: 18,
+                        fontSize: 15,
                       ),
                     ),
                     const SizedBox(height: 12),
                     GlassMorphCard(
                       child: SizedBox(
-                        height: 180,
+                        height: 150,
                         child: BarChart(
                           BarChartData(
                             alignment: BarChartAlignment.spaceAround,
@@ -415,7 +300,7 @@ class _AdminReportsScreenState extends ConsumerState<AdminReportsScreen> {
                         style: TextStyle(
                           color: AppColors.textPrimary,
                           fontWeight: FontWeight.bold,
-                          fontSize: 18,
+                          fontSize: 15,
                         ),
                       ),
                       const SizedBox(height: 12),
@@ -634,11 +519,6 @@ class _ClosingReportCardState extends ConsumerState<_ClosingReportCard> {
             amount: r.openTotal,
             color: AppColors.warning,
           ),
-          const SizedBox(height: 4),
-          Text(
-            'الأرقام ليست نهائية حتى تكتمل هذه الطلبات أو تُلغى.',
-            style: TextStyle(color: AppColors.textHint, fontSize: 12),
-          ),
         ],
       ],
     );
@@ -693,59 +573,159 @@ class _ClosingRow extends StatelessWidget {
   }
 }
 
-class _SummaryCard extends StatelessWidget {
-  final String title;
-  final String value;
-  final String? subtitle;
-  final IconData icon;
-  final Color color;
-
-  const _SummaryCard({
-    required this.title,
-    required this.value,
-    this.subtitle,
-    required this.icon,
-    required this.color,
-  });
+// اختيار الفترة: شريط واحد هادئ، والمختار بخلفية بيضاء ونص بنفسجي
+class _RangeSelector extends StatelessWidget {
+  final List<String> labels;
+  final int selected;
+  final ValueChanged<int> onSelect;
+  const _RangeSelector({required this.labels, required this.selected, required this.onSelect});
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        color: AppColors.cardBackground,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: color.withOpacity(0.3)),
+        color: AppColors.textPrimary.withValues(alpha: 0.05),
+        borderRadius: BorderRadius.circular(10),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Row(
         children: [
-          Icon(icon, color: color, size: 24),
-          const Spacer(),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                value,
-                style: TextStyle(
-                  color: color,
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              if (subtitle != null)
-                Padding(
-                  padding: const EdgeInsets.only(right: 4, bottom: 2),
+          for (var i = 0; i < labels.length; i++)
+            Expanded(
+              child: GestureDetector(
+                onTap: () => onSelect(i),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 150),
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  decoration: BoxDecoration(
+                    color: i == selected ? AppColors.cardBackground : Colors.transparent,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  alignment: Alignment.center,
                   child: Text(
-                    subtitle!,
-                    style: TextStyle(color: color.withOpacity(0.7), fontSize: 12),
+                    labels[i],
+                    style: TextStyle(
+                      color: i == selected ? AppColors.purple : AppColors.textSecondary,
+                      fontSize: 12.5,
+                      fontWeight: i == selected ? FontWeight.w700 : FontWeight.w500,
+                    ),
                   ),
                 ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+// ملخص الفترة في لوحة واحدة: الأرقام الأربعة، وتحتها تفصيل الإيرادات بسطر صغير
+class _SummaryPanel extends StatelessWidget {
+  final int total;
+  final int completed;
+  final int cancelled;
+  final double revenue;
+  final double sales;
+  final double deliveryFees;
+
+  const _SummaryPanel({
+    required this.total,
+    required this.completed,
+    required this.cancelled,
+    required this.revenue,
+    required this.sales,
+    required this.deliveryFees,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final line = AppColors.textPrimary.withValues(alpha: 0.07);
+    final rate = total == 0 ? 0 : (completed * 100 / total).round();
+    Widget divider() =>
+        VerticalDivider(width: 1, thickness: 1, indent: 10, endIndent: 10, color: line);
+    Widget metric(String label, String value, {String? unit, Color? dot}) => Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(value,
+                          style: TextStyle(
+                              color: AppColors.textPrimary,
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700,
+                              fontFeatures: const [FontFeature.tabularFigures()])),
+                    ),
+                  ),
+                  if (unit != null) ...[
+                    const SizedBox(width: 3),
+                    Text(unit, style: TextStyle(color: AppColors.textHint, fontSize: 10.5)),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 3),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (dot != null) ...[
+                    Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
+                    const SizedBox(width: 4),
+                  ],
+                  Text(label, style: TextStyle(color: AppColors.textSecondary, fontSize: 11)),
+                ],
+              ),
             ],
           ),
-          Text(
-            title,
-            style: TextStyle(color: AppColors.textHint, fontSize: 12),
+        );
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.cardBackground,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: line),
+      ),
+      child: Column(
+        children: [
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(flex: 3, child: metric('الطلبات', '$total')),
+                divider(),
+                Expanded(
+                    flex: 4,
+                    child: metric('الإيرادات', revenue.toStringAsFixed(0), unit: AppStrings.sar)),
+                divider(),
+                Expanded(
+                    flex: 3,
+                    child: metric('مكتملة $rate%', '$completed', dot: AppColors.success)),
+                divider(),
+                Expanded(flex: 3, child: metric('ملغاة', '$cancelled', dot: AppColors.error)),
+              ],
+            ),
+          ),
+          Divider(height: 1, thickness: 1, color: line),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text('الأصناف ${sales.toStringAsFixed(2)}',
+                    style: TextStyle(color: AppColors.textSecondary, fontSize: 11.5)),
+                Text('  ·  ', style: TextStyle(color: AppColors.textHint, fontSize: 11.5)),
+                Text('التوصيل ${deliveryFees.toStringAsFixed(2)} ${AppStrings.sar}',
+                    style: TextStyle(color: AppColors.textSecondary, fontSize: 11.5)),
+              ],
+            ),
           ),
         ],
       ),

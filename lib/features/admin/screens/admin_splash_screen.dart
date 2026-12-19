@@ -56,13 +56,6 @@ class AdminSplashScreen extends ConsumerWidget {
                 ],
               ),
             ),
-            const SizedBox(height: 12),
-            Text(
-              'صور تُعرض ككولاج متحرك خلف الشعار عند فتح التطبيق لأول مرة، ويتمرر '
-              'تلقائياً وبلا توقف. أضف عدة صور بأحجام مختلفة لأفضل نتيجة. إيقاف '
-              'المفتاح أعلاه يُخفي الكولاج فوراً دون حذف الصور نفسها.',
-              style: TextStyle(color: AppColors.textHint, fontSize: 12.5),
-            ),
             const SizedBox(height: 16),
             const _SplashImagesGrid(),
           ],

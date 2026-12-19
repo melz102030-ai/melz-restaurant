@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../core/models/hour_set_model.dart';
 import '../../../core/models/settings_model.dart';
 import '../../../core/models/work_shift_model.dart';
 import '../../../core/services/settings_service.dart';
 import '../../../shared/widgets/app_button.dart';
-import '../../../shared/widgets/gradient_container.dart';
 import '../../../shared/widgets/loading_widget.dart';
 import '../widgets/maintenance_card.dart';
 
@@ -22,48 +22,263 @@ Future<String?> _pickTimeString(BuildContext context, String initial) async {
   return '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
 }
 
-class AdminWorkingHoursScreen extends ConsumerStatefulWidget {
+final _hourSetsProvider =
+    StreamProvider.autoDispose<HourSets>((ref) => SettingsService.streamHourSets());
+
+// جداول ساعات العمل للعرض فقط: التعديل من أيقونة القلم، والتبديل والتعيين من القائمة
+class AdminWorkingHoursScreen extends ConsumerWidget {
   const AdminWorkingHoursScreen({super.key});
 
-  @override
-  ConsumerState<AdminWorkingHoursScreen> createState() => _AdminWorkingHoursScreenState();
-}
-
-class _AdminWorkingHoursScreenState extends ConsumerState<AdminWorkingHoursScreen> {
-  final Map<String, List<WorkShift>> _hours = {for (final d in kWeekDays) d.$1: <WorkShift>[]};
-  bool _isOpen = true;
-  // يُضبط فقط عند تفاعل الأدمن فعلياً مع مفتاح هذه الشاشة — يمنع الحفظ من
-  // الكتابة فوق تبديل "فتح/إغلاق" حدث من لوحة التحكم أثناء فتح هذه الشاشة
-  bool _isOpenTouched = false;
-  bool _allowOrders = true;
-  bool _isLoaded = false;
-  bool _isSaving = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
+  Future<void> _save(BuildContext context, HourSets h, String done) async {
+    try {
+      await SettingsService.saveHourSets(h);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(done), backgroundColor: AppColors.success));
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('خطأ: $e'), backgroundColor: AppColors.error));
+      }
+    }
   }
 
-  Future<void> _load() async {
-    final settings = await SettingsService.getSettings();
-    if (!mounted) return;
-    setState(() {
-      _isOpen = settings.isOpen;
-      _allowOrders = settings.allowOrders;
-      if (settings.hasDetailedHours) {
-        for (final d in kWeekDays) {
-          _hours[d.$1] = List<WorkShift>.from(settings.workingHours[d.$1] ?? const []);
-        }
-      } else {
-        // نقطة بداية معقولة: نفس النطاق القديم لكل الأيام، بدل البدء من فراغ تام
-        final shift = WorkShift(open: settings.openTime, close: settings.closeTime);
-        for (final d in kWeekDays) {
-          _hours[d.$1] = [shift];
-        }
-      }
-      _isLoaded = true;
-    });
+  Future<void> _edit(BuildContext context, HourSets all, HourSet? set) async {
+    final base = set ??
+        HourSet(
+          id: DateTime.now().millisecondsSinceEpoch.toString(),
+          name: '',
+          hours: all.main.hours,
+        );
+    final edited = await Navigator.of(context).push<HourSet>(
+      MaterialPageRoute(builder: (_) => _HourSetEditor(initial: base, isNew: set == null)),
+    );
+    if (edited == null || !context.mounted) return;
+    final sets = [
+      for (final s in all.sets) s.id == edited.id ? edited : s,
+      if (set == null) edited,
+    ];
+    await _save(context, all.copyWith(sets: sets), 'تم الحفظ');
+  }
+
+  Future<void> _delete(BuildContext context, HourSets all, HourSet set) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('حذف "${set.name}"؟'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('تراجع')),
+          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('حذف')),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    await _save(context, all.copyWith(sets: all.sets.where((s) => s.id != set.id).toList()),
+        'تم الحذف');
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final async = ref.watch(_hourSetsProvider);
+    return Scaffold(
+      appBar: AppBar(title: const Text('ساعات العمل'), automaticallyImplyLeading: false),
+      body: async.when(
+        loading: () => const LoadingWidget(),
+        error: (e, _) => Center(child: Text('خطأ: $e')),
+        data: (all) => ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            const MaintenanceCard(),
+            const SizedBox(height: 16),
+            for (final set in [all.active, ...all.sets.where((s) => s.id != all.activeId)])
+              _HourSetCard(
+                set: set,
+                isMain: set.id == all.mainId,
+                isActive: set.id == all.activeId,
+                onEdit: () => _edit(context, all, set),
+                onActivate: () => _save(context, all.copyWith(activeId: set.id),
+                    'صار "${set.name}" هو المفعَّل'),
+                onMakeMain: () => _save(context, all.copyWith(mainId: set.id),
+                    'صار "${set.name}" هو الرئيسي'),
+                onDelete: () => _delete(context, all, set),
+              ),
+            if (all.activeId != all.mainId)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: OutlinedButton.icon(
+                  onPressed: () => _save(context, all.copyWith(activeId: all.mainId),
+                      'عاد "${all.main.name}"'),
+                  icon: const Icon(Icons.undo, size: 18),
+                  label: Text('العودة إلى "${all.main.name}"'),
+                ),
+              ),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                onPressed: () => _edit(context, all, null),
+                icon: const Icon(Icons.add, size: 18),
+                label: const Text('جدول جديد'),
+              ),
+            ),
+            const SizedBox(height: 24),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// الأيام المتتالية بنفس الساعات تُجمع في سطر واحد
+List<(String days, String hours)> _summaryRows(Map<String, List<WorkShift>> hours) {
+  String fmt(List<WorkShift> shifts) => shifts.isEmpty
+      ? 'عطلة'
+      : shifts
+          .map((s) =>
+              '${RestaurantSettings.fmtHHMM(s.open)} - ${RestaurantSettings.fmtHHMM(s.close)}')
+          .join('  ·  ');
+  final rows = <(String, String)>[];
+  var i = 0;
+  while (i < kWeekDays.length) {
+    final h = fmt(hours[kWeekDays[i].$1] ?? const []);
+    var j = i;
+    while (j + 1 < kWeekDays.length && fmt(hours[kWeekDays[j + 1].$1] ?? const []) == h) {
+      j++;
+    }
+    final days = i == 0 && j == kWeekDays.length - 1
+        ? 'كل الأيام'
+        : i == j
+            ? kWeekDays[i].$2
+            : '${kWeekDays[i].$2} - ${kWeekDays[j].$2}';
+    rows.add((days, h));
+    i = j + 1;
+  }
+  return rows;
+}
+
+class _HourSetCard extends StatelessWidget {
+  final HourSet set;
+  final bool isMain;
+  final bool isActive;
+  final VoidCallback onEdit;
+  final VoidCallback onActivate;
+  final VoidCallback onMakeMain;
+  final VoidCallback onDelete;
+
+  const _HourSetCard({
+    required this.set,
+    required this.isMain,
+    required this.isActive,
+    required this.onEdit,
+    required this.onActivate,
+    required this.onMakeMain,
+    required this.onDelete,
+  });
+
+  Widget _badge(String text, Color color) => Container(
+        margin: const EdgeInsetsDirectional.only(start: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Text(text,
+            style: TextStyle(color: color, fontSize: 10.5, fontWeight: FontWeight.w700)),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final line = AppColors.textPrimary.withValues(alpha: 0.07);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.fromLTRB(14, 6, 4, 12),
+      decoration: BoxDecoration(
+        color: AppColors.cardBackground,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+            color: isActive ? AppColors.success.withValues(alpha: 0.45) : line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Flexible(
+                child: Text(set.name,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        color: AppColors.textPrimary, fontWeight: FontWeight.w700, fontSize: 15)),
+              ),
+              if (isActive) _badge('مفعَّل', AppColors.success),
+              if (isMain) _badge('الرئيسي', AppColors.purple),
+              const Spacer(),
+              IconButton(
+                tooltip: 'تعديل',
+                onPressed: onEdit,
+                icon: Icon(Icons.edit_outlined, size: 19, color: AppColors.textSecondary),
+              ),
+              if (!isActive || !isMain)
+                PopupMenuButton<String>(
+                  icon: Icon(Icons.more_vert, size: 20, color: AppColors.textSecondary),
+                  onSelected: (v) => switch (v) {
+                    'activate' => onActivate(),
+                    'main' => onMakeMain(),
+                    _ => onDelete(),
+                  },
+                  itemBuilder: (_) => [
+                    if (!isActive) const PopupMenuItem(value: 'activate', child: Text('تفعيل')),
+                    if (!isMain)
+                      const PopupMenuItem(value: 'main', child: Text('تعيين كرئيسي')),
+                    if (!isMain && !isActive)
+                      const PopupMenuItem(value: 'delete', child: Text('حذف')),
+                  ],
+                ),
+            ],
+          ),
+          for (final (days, hours) in _summaryRows(set.hours))
+            Padding(
+              padding: const EdgeInsets.only(top: 4, left: 10),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(days,
+                        style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
+                  ),
+                  Text(hours,
+                      style: TextStyle(
+                        color: hours == 'عطلة' ? AppColors.error : AppColors.textPrimary,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      )),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _HourSetEditor extends StatefulWidget {
+  final HourSet initial;
+  final bool isNew;
+  const _HourSetEditor({required this.initial, required this.isNew});
+
+  @override
+  State<_HourSetEditor> createState() => _HourSetEditorState();
+}
+
+class _HourSetEditorState extends State<_HourSetEditor> {
+  late final TextEditingController _name = TextEditingController(text: widget.initial.name);
+  late final Map<String, List<WorkShift>> _hours = {
+    for (final d in kWeekDays) d.$1: List<WorkShift>.from(widget.initial.hours[d.$1] ?? const []),
+  };
+  String? _error;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
   }
 
   Future<void> _addShift(String dayKey) async {
@@ -86,155 +301,40 @@ class _AdminWorkingHoursScreenState extends ConsumerState<AdminWorkingHoursScree
   }
 
   void _removeShift(String dayKey, int index) {
-    setState(() {
-      final list = List<WorkShift>.from(_hours[dayKey]!)..removeAt(index);
-      _hours[dayKey] = list;
-    });
+    setState(() => _hours[dayKey] = List<WorkShift>.from(_hours[dayKey]!)..removeAt(index));
   }
 
-  Future<void> _copyToAll(String sourceDayKey, String sourceLabel) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('نسخ لجميع الأيام'),
-        content: Text('سيتم استبدال ساعات كل الأيام بنفس ساعات "$sourceLabel". متابعة؟'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
-          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('نسخ')),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
+  void _copyToAll(String sourceDayKey) {
     final source = List<WorkShift>.from(_hours[sourceDayKey]!);
     setState(() {
       for (final d in kWeekDays) {
         _hours[d.$1] = source.map((s) => WorkShift(open: s.open, close: s.close)).toList();
       }
     });
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('تم نسخ الساعات لجميع الأيام، لا تنسَ الحفظ'),
-        backgroundColor: AppColors.success,
-      ));
-    }
   }
 
-  Future<void> _save() async {
-    setState(() => _isSaving = true);
-    try {
-      final current = await SettingsService.getSettings();
-      // فتح المطعم وإغلاقه عبر الخادم وحده، فيصل تنبيهه باسم من فعله
-      if (_isOpenTouched && _isOpen != current.isOpen) {
-        await SettingsService.toggleRestaurantOpen(_isOpen);
-      }
-      await SettingsService.updateSettings(
-        current.copyWith(
-          allowOrders: _allowOrders,
-          workingHours: Map<String, List<WorkShift>>.from(_hours),
-        ),
-      );
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('تم حفظ ساعات العمل'),
-          backgroundColor: AppColors.success,
-        ));
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('خطأ: $e'), backgroundColor: AppColors.error),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _isSaving = false);
+  void _done() {
+    final name = _name.text.trim();
+    if (name.isEmpty) {
+      setState(() => _error = 'اكتب اسم الجدول');
+      return;
     }
+    Navigator.pop(context, widget.initial.copyWith(name: name, hours: _hours));
   }
 
   @override
   Widget build(BuildContext context) {
-    if (!_isLoaded) {
-      return const Scaffold(body: LoadingWidget(message: 'تحميل ساعات العمل...'));
-    }
-
     return Scaffold(
-      appBar: AppBar(title: const Text('ساعات العمل'), automaticallyImplyLeading: false),
+      appBar: AppBar(title: Text(widget.isNew ? 'جدول جديد' : widget.initial.name)),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          const MaintenanceCard(),
-          const SizedBox(height: 16),
-          GlassMorphCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'التحكم بقبول الطلبات',
-                  style: TextStyle(
-                      color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 14),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'مفتاحان معاً يتحكمان بظهور "مفتوح الآن" للعميل، ويجب أن يكون كلاهما'
-                  ' مفعّلاً ليقبل التطبيق طلبات جديدة',
-                  style: TextStyle(color: AppColors.textHint, fontSize: 12),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  textDirection: TextDirection.rtl,
-                  children: [
-                    Icon(Icons.store, color: AppColors.textSecondary, size: 20),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('المطعم مفتوح', style: TextStyle(color: AppColors.textPrimary)),
-                          Text(
-                              'مفتاح يدوي يطغى على الجدول، أطفئه لإغلاق الطلبات فوراً بغض النظر عن الجدول',
-                              style: TextStyle(color: AppColors.textHint, fontSize: 12)),
-                        ],
-                      ),
-                    ),
-                    Switch(
-                      value: _isOpen,
-                      onChanged: (v) => setState(() {
-                        _isOpen = v;
-                        _isOpenTouched = true;
-                      }),
-                    ),
-                  ],
-                ),
-                Divider(color: AppColors.surfaceLight, height: 20),
-                Row(
-                  textDirection: TextDirection.rtl,
-                  children: [
-                    Icon(Icons.shopping_cart, color: AppColors.textSecondary, size: 20),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('قبول الطلبات', style: TextStyle(color: AppColors.textPrimary)),
-                          Text('إيقاف مؤقت لاستقبال طلبات جديدة (مثال: ضغط عالٍ على المطبخ)',
-                              style: TextStyle(color: AppColors.textHint, fontSize: 12)),
-                        ],
-                      ),
-                    ),
-                    Switch(
-                      value: _allowOrders,
-                      onChanged: (v) => setState(() => _allowOrders = v),
-                    ),
-                  ],
-                ),
-              ],
-            ),
+          TextField(
+            controller: _name,
+            onChanged: (_) => _error == null ? null : setState(() => _error = null),
+            decoration: InputDecoration(labelText: 'اسم الجدول', errorText: _error),
           ),
           const SizedBox(height: 16),
-          Text(
-            'حدّد شفتاً واحداً أو أكثر لكل يوم (مثال: شفت ظهر + شفت مساء)، واليوم بلا شفتات يُعتبر عطلة',
-            style: TextStyle(color: AppColors.textHint, fontSize: 12),
-          ),
-          const SizedBox(height: 12),
           for (final d in kWeekDays)
             _DayCard(
               dayKey: d.$1,
@@ -243,15 +343,14 @@ class _AdminWorkingHoursScreenState extends ConsumerState<AdminWorkingHoursScree
               onAddShift: () => _addShift(d.$1),
               onRemoveShift: (i) => _removeShift(d.$1, i),
               onEditShiftTime: (i, isOpen) => _editShiftTime(d.$1, i, isOpen),
-              onCopyToAll: () => _copyToAll(d.$1, d.$2),
+              onCopyToAll: () => _copyToAll(d.$1),
             ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 16),
           AppButton(
-            label: 'حفظ ساعات العمل',
+            label: 'حفظ',
             icon: Icons.save,
             width: double.infinity,
-            isLoading: _isSaving,
-            onPressed: _save,
+            onPressed: _done,
           ),
           const SizedBox(height: 32),
         ],
