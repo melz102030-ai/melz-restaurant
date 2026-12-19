@@ -228,8 +228,9 @@ class AuthService {
     required String name,
     required String password,
     required UserRole newRole,
+    Map<String, bool> permissions = const {},
   }) async {
-    await createStaffUser(phone, name, newRole, password);
+    await createStaffUser(phone, name, newRole, password, permissions: permissions);
     await deleteUserProfile(oldUserId);
   }
 
