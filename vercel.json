@@ -1,5 +1,8 @@
 {
   "outputDirectory": "build/web",
+    "git": {
+    "deploymentEnabled": { "**": false, "web-build": true }
+  },
   "redirects": [
     { "source": "/k", "destination": "/k/", "permanent": false },
     { "source": "/m", "destination": "/m/", "permanent": false }
