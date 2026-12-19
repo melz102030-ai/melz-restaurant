@@ -40,11 +40,58 @@ class _AdminShellState extends ConsumerState<AdminShell> {
   // اختيار الأدمن عبر الجلسات بدل العودة للطي الافتراضي في كل مرة
   bool _expanded = false;
   bool _askingName = false;
+  BuildContext? _nameDialog;
 
-  // كل موظف باسم: لا يعمل في الإدارة قبل كتابته، لأن أعماله تُسجَّل به (D-032)
+  // كل موظف باسم: لا يعمل في الإدارة قبل تسجيله، لأن أعماله تُسجَّل به (D-032). الاسم تكتبه
+  // الإدارة وتعدّله، والموظف لا يكتبه ولا يعدّله (D-039). النافذة تُغلق وحدها عند إضافته
   void _requireName(UserModel? user) {
-    if (user == null || !user.isStaff || user.hasRealName || _askingName) return;
+    if (user == null || !user.isStaff) return;
+    if (user.hasRealName) {
+      final open = _nameDialog;
+      _nameDialog = null;
+      if (open != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (open.mounted) Navigator.pop(open);
+        });
+      }
+      return;
+    }
+    if (_askingName) return;
     _askingName = true;
+    // من يسمّي الموظفين يسمّي نفسه، وغيره ينتظر الإدارة
+    if (!user.hasPermission(Perm.users)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) return;
+        await showDialog<void>(
+          context: context,
+          barrierDismissible: false,
+          builder: (ctx) {
+            _nameDialog = ctx;
+            return PopScope(
+              canPop: false,
+              child: AlertDialog(
+                title: const Text('اسمك غير مسجل'),
+                content: const Text('اطلب من المدير إضافته'),
+                actions: [
+                  TextButton(
+                    onPressed: () async {
+                      _nameDialog = null;
+                      Navigator.pop(ctx);
+                      await ref.read(authProvider.notifier).logout();
+                      if (mounted) context.go('/staff-login');
+                    },
+                    child: const Text('تسجيل الخروج'),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+        _nameDialog = null;
+        _askingName = false;
+      });
+      return;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       final ctrl = TextEditingController();

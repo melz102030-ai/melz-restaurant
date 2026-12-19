@@ -366,7 +366,7 @@ auth.onAuthStateChanged(function (user) {
       $('#adminBackBtn').classList.remove('hidden');
     }
     // كل موظف باسم، لأن أعماله تُسجَّل به (D-032). الطلبات تصل والنافذة مفتوحة
-    if (!isRealName(doc.data().name)) askName(user);
+    if (!isRealName(doc.data().name)) waitForName(user);
     primeAudio();
     // المتصفح يمنع الصوت بعد كل فتح أو إعادة تحميل حتى يلمس أحد الشاشة، ولو سبق
     // تفعيله، فتظهر شاشة التفعيل كلما كان الصوت موقوفاً حتى لا يصمت المنبه
@@ -1883,39 +1883,30 @@ function isRealName(name) {
   return n.length >= 2 && !/^[\d+\s()\-٠-٩]+$/.test(n);
 }
 
-// نافذة لا تُغلق إلا بالحفظ، ومستقلة عن نوافذ الطلبات فلا تغلقها
-function askName(user) {
+// الاسم تكتبه الإدارة وتعدّله، والموظف لا يكتبه ولا يعدّله (D-039). نافذة مستقلة عن نوافذ
+// الطلبات فلا تغلقها، وتُغلق وحدها حين تضيف الإدارة الاسم
+function waitForName(user) {
   if (document.getElementById('nameModal')) return;
-  var input = el('input', { type: 'text', autocomplete: 'name', maxlength: '40' });
-  var errBox = el('div', { class: 'login-error' });
-  var save = el('button', { type: 'submit', class: 'btn-ghost', style: 'background:var(--purple);color:#fff' }, ['حفظ']);
-  var form = el('form', { class: 'modal-form' }, [
-    el('div', { class: 'modal-body' }, [errBox, el('div', { class: 'field' }, [el('label', {}, ['الاسم']), input])]),
-    el('div', { class: 'modal-actions' }, [save]),
-  ]);
+  var logout = el('button', { type: 'button', class: 'btn-ghost' }, ['تسجيل الخروج']);
   var backdrop = el('div', { class: 'modal-backdrop', id: 'nameModal', style: 'z-index:200' }, [
-    el('div', { class: 'modal-card' }, [el('div', { class: 'modal-head' }, ['اكتب اسمك']), form]),
+    el('div', { class: 'modal-card' }, [
+      el('div', { class: 'modal-head' }, ['اسمك غير مسجل']),
+      el('div', { class: 'modal-body' }, ['اطلب من المدير إضافته']),
+      el('div', { class: 'modal-actions' }, [logout]),
+    ]),
   ]);
-  form.addEventListener('submit', function (e) {
-    e.preventDefault();
-    var name = input.value.trim().replace(/\s+/g, ' ');
-    errBox.style.display = 'none';
-    if (!isRealName(name)) {
-      errBox.textContent = 'اكتب اسمك، لا رقمك';
-      errBox.style.display = 'block';
-      return;
-    }
-    save.disabled = true;
-    db.collection('users').doc(user.uid).update({ name: name })
-      .then(function () { backdrop.remove(); toast('شكراً ' + name); })
-      .catch(function () {
-        errBox.textContent = 'تعذّر الحفظ، حاول مجدداً';
-        errBox.style.display = 'block';
-      })
-      .finally(function () { save.disabled = false; });
+  var stop = db.collection('users').doc(user.uid).onSnapshot(function (snap) {
+    var name = snap.exists ? snap.data().name : '';
+    if (!isRealName(name)) return;
+    stop();
+    backdrop.remove();
+  }, function () {});
+  logout.addEventListener('click', function () {
+    stop();
+    backdrop.remove();
+    auth.signOut();
   });
   $('#modalRoot').appendChild(backdrop);
-  input.focus();
 }
 
 // ─── نسيان كلمة المرور من شاشة الدخول ────────────────────────────────────────
