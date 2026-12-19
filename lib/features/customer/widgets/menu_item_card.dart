@@ -980,7 +980,8 @@ class _ItemOptionsViewState extends ConsumerState<ItemOptionsView> {
   void _setOptionQty(OptionGroup group, String optId, int qty) {
     setState(() {
       if (qty <= 0) {
-        // الإنقاص تحت 1 يُلغي اختيار الخيار نفسه
+        // الإنقاص تحت 1 يُلغي اختيار الخيار نفسه، إلا في الدائري الإجباري
+        if (group.required && group.type == OptionGroupType.single) return;
         final s = Set<String>.from(_selections[group.id] ?? {});
         s.remove(optId);
         _applySmartLogic(group, s, optId);
@@ -1232,9 +1233,19 @@ class _ItemOptionsViewState extends ConsumerState<ItemOptionsView> {
           children: [
             Row(
               children: [
+                // الإجباري بنجمة حمراء بجانب اسمه بدل وسم «إجباري/اختياري»
                 Expanded(
-                  child: Text(
-                    group.name,
+                  child: Text.rich(
+                    TextSpan(
+                      text: group.name,
+                      children: [
+                        if (group.required)
+                          const TextSpan(
+                            text: ' *',
+                            style: TextStyle(color: AppColors.error),
+                          ),
+                      ],
+                    ),
                     style: TextStyle(
                       color: isInvalid ? AppColors.error : AppColors.textPrimary,
                       fontSize: 15,
@@ -1242,27 +1253,23 @@ class _ItemOptionsViewState extends ConsumerState<ItemOptionsView> {
                     ),
                   ),
                 ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: isInvalid
-                        ? AppColors.error.withValues(alpha: 0.15)
-                        : group.required
-                            ? AppColors.manjawi.withValues(alpha: 0.15)
-                            : AppColors.surfaceLight,
-                    borderRadius: BorderRadius.circular(5),
-                  ),
-                  child: Text(
-                    isInvalid ? 'مطلوب اختياره' : (group.required ? 'إجباري' : 'اختياري'),
-                    style: TextStyle(
-                      color: isInvalid
-                          ? AppColors.error
-                          : (group.required ? AppColors.manjawi : AppColors.textHint),
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
+                // يظهر فقط حين يحاول الإضافة قبل اختيار مجموعة إجبارية
+                if (isInvalid)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: AppColors.error.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(5),
+                    ),
+                    child: const Text(
+                      'مطلوب اختياره',
+                      style: TextStyle(
+                        color: AppColors.error,
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
-                ),
               ],
             ),
             const SizedBox(height: 8),
@@ -1273,6 +1280,9 @@ class _ItemOptionsViewState extends ConsumerState<ItemOptionsView> {
               final selected = _selections[group.id]?.contains(opt.id) ?? false;
               return GestureDetector(
                 onTap: soldOut ? null : () => setState(() {
+                  // المجموعة الإجبارية باختيار واحد (الدائري): يُغيَّر الاختيار ولا يُلغى.
+                  // المربع يبقى كما هو
+                  if (group.required && group.type == OptionGroupType.single && selected) return;
                   if (group.type == OptionGroupType.single) {
                     _selections[group.id] = selected ? {} : {opt.id};
                   } else {
