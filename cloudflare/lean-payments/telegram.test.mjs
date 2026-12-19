@@ -68,7 +68,6 @@ function setup({ orders = [], tickets = [], checkouts = [], recon = [], config =
       listOpenTickets: async () => tickets.filter((t) => t.status === "open"),
       listTicketsSince: async (d) => tickets.filter((t) => new Date(t.createdAt) >= d),
       listOpenReconciliations: async () => recon.filter((r) => r.status === "diff" && !r.reviewedAt),
-      getLastReconciliation: async () => recon[0] ?? null,
       getSettings: async () => settings,
       getOrder: async (id) => s.orders.find((o) => o.id === id) ?? null,
       getOrderByNumber: async (n) => s.orders.find((o) => o.orderNumber === n) ?? null,
@@ -568,7 +567,7 @@ test("لا اسم عميل ولا جواله ولا نص رسالته في أي 
     tickets: [{ id: "t1", status: "open", category: "شكوى", createdAt: ago(1), customerName: NAME, customerPhone: PHONE, messages: [{ senderRole: "customer", senderName: NAME, text: PHONE }] }],
   });
   await runAlerts(t.ctx);
-  for (const q of ["المبيعات", "الطلبات", "طلب 1453", "استرجاع", "دعم", "الاكثر", "معلق", "مطابقه", "رصيد", "مفتوح؟"]) t.s.sent.push({ text: await answer(t.ctx, q) });
+  for (const q of ["المبيعات", "الطلبات", "طلب 1453", "استرجاع", "دعم", "الاكثر", "معلق", "رصيد", "مفتوح؟"]) t.s.sent.push({ text: await answer(t.ctx, q) });
   assert.ok(t.s.sent.length > 10);
   for (const text of t.texts()) {
     assert.ok(text);
