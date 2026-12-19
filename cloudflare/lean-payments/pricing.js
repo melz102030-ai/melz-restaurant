@@ -594,3 +594,13 @@ export function setOptionAvailability(optionGroupsValue, groupId, optionId, isAv
   option.mapValue.fields.isAvailable = { booleanValue: isAvailable };
   return optionGroupsValue;
 }
+
+// اسم الخيار وتوفره قبل التغيير، لتنبيه البوت عند الإيقاف وحده (D-042). null إن لم يوجد
+export function optionState(optionGroupsValue, groupId, optionId) {
+  const group = (optionGroupsValue?.arrayValue?.values ?? []).find((g) => g.mapValue?.fields?.id?.stringValue === groupId);
+  const option = (group?.mapValue?.fields?.options?.arrayValue?.values ?? [])
+    .find((o) => o.mapValue?.fields?.id?.stringValue === optionId);
+  if (!option) return null;
+  const f = option.mapValue.fields;
+  return { name: String(f.name?.stringValue ?? "").trim() || optionId, isAvailable: f.isAvailable?.booleanValue !== false };
+}
