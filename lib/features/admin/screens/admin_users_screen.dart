@@ -719,6 +719,7 @@ class _PromoteCustomerDialog extends StatefulWidget {
 
 class _PromoteCustomerDialogState extends State<_PromoteCustomerDialog> {
   late final TextEditingController _phoneCtrl;
+  late final TextEditingController _nameCtrl;
   bool _isSaving = false;
   String? _error;
 
@@ -732,16 +733,24 @@ class _PromoteCustomerDialogState extends State<_PromoteCustomerDialog> {
   void initState() {
     super.initState();
     _phoneCtrl = TextEditingController(text: widget.customer.phone);
+    // اسم العميل الافتراضي رقمه، والموظف لا يسمّي نفسه (D-039)، فالاسم يُكتب هنا
+    _nameCtrl = TextEditingController(text: widget.customer.hasRealName ? widget.customer.name : '');
   }
 
   @override
   void dispose() {
     _phoneCtrl.dispose();
+    _nameCtrl.dispose();
     super.dispose();
   }
 
   Future<void> _save() async {
+    final name = _nameCtrl.text.trim().replaceAll(RegExp(r'\s+'), ' ');
     final phone = _phoneCtrl.text.trim();
+    if (!UserModel.isRealName(name)) {
+      setState(() => _error = 'أدخل اسم الموظف');
+      return;
+    }
     if (!RegExp(r'^[+\d]{9,16}$').hasMatch(phone)) {
       setState(() => _error = 'أدخل رقم الجوال');
       return;
@@ -753,7 +762,7 @@ class _PromoteCustomerDialogState extends State<_PromoteCustomerDialog> {
       await AuthService.promoteCustomerToStaff(
         oldUserId: widget.customer.id,
         phone: phone,
-        name: widget.customer.name,
+        name: name,
         password: AuthService.randomPassword(),
         newRole: widget.targetRole,
         permissions: widget.targetRole == UserRole.admin
@@ -793,8 +802,14 @@ class _PromoteCustomerDialogState extends State<_PromoteCustomerDialog> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           TextField(
-            controller: _phoneCtrl,
+            controller: _nameCtrl,
             autofocus: true,
+            style: TextStyle(color: AppColors.textPrimary),
+            decoration: const InputDecoration(labelText: 'الاسم'),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _phoneCtrl,
             keyboardType: TextInputType.phone,
             style: TextStyle(color: AppColors.textPrimary),
             decoration: const InputDecoration(

@@ -16,6 +16,7 @@ import {
   getDoc,
   getDocs,
   query,
+  serverTimestamp,
   setDoc,
   updateDoc,
   where,
@@ -29,6 +30,10 @@ const staff = (uid) =>
   env.authenticatedContext(uid, { firebase: { sign_in_provider: "password" } }).firestore();
 
 const seed = (fn) => env.withSecurityRulesDisabled((ctx) => fn(ctx.firestore()));
+
+// الإلغاء باسم من ألغاه من ملفه، ووقته (المراجعة المستقلة 2026-12-19، البند 1)
+const NAMES = { kitchen1: "مطبخ", admin1: "مدير", kitchenAdmin: "م", guest1: "ضيف" };
+const stamp = (uid) => ({ cancelledBy: uid, cancelledByName: NAMES[uid], cancelledAt: serverTimestamp() });
 
 const order = (over = {}) => ({
   customerId: "guest1",
@@ -244,7 +249,7 @@ test("ORD-013: الطلب الموقوف على رد العميل لا يتقد�
     for (const who of ["kitchen1", "admin1"]) {
       await put({ status: from });
       await assertFails(set(who, { status: to }));
-      await assertSucceeds(set(who, { status: "cancelled" }));
+      await assertSucceeds(set(who, { status: "cancelled", ...stamp(who) }));
     }
     // بعد الرد، أو إن وُجدت الأصناف
     await put({ status: from });
@@ -255,7 +260,7 @@ test("ORD-013: الطلب الموقوف على رد العميل لا يتقد�
   await seed((db) => setDoc(doc(db, "users/kitchenAdmin"), { role: "admin", name: "م", phone: "0577777777", permissions: { kitchen: true } }));
   for (const [from, to] of [["pending", "preparing"], ["preparing", "ready"], ["ready", "delivered"], ["ready", "cancelled"]]) {
     await put({ status: from, paymentMethod: "applePay", paymentStatus: "paid", unavailableItemIds: to === "cancelled" ? ["a"] : [] });
-    await assertSucceeds(set("kitchenAdmin", { status: to }));
+    await assertSucceeds(set("kitchenAdmin", { status: to, ...(to === "cancelled" ? stamp("kitchenAdmin") : {}) }));
   }
   await put({ status: "ready", driverId: "driver1" });
   await assertFails(set("driver1", { status: "outForDelivery", pickedUpAt: new Date() }));
@@ -265,6 +270,27 @@ test("ORD-013: الطلب الموقوف على رد العميل لا يتقد�
   // من سجّل الرد يكتبه الخادم وحده
   await put({ status: "pending" });
   await assertFails(set("kitchen1", { unavailableAnsweredBy: "customer" }));
+});
+
+test("إلغاء الموظف يُسجَّل باسمه من ملفه ووقته، ولا يُعدَّل بعده (المراجعة المستقلة، البند 1)", async () => {
+  const kitchen = doc(staff("kitchen1"), "orders/o1");
+  const paid = () => seed((db) => setDoc(doc(db, "orders/o1"), order({ status: "preparing", paymentMethod: "mada", paymentStatus: "paid" })));
+  await paid();
+  await assertFails(updateDoc(kitchen, { status: "cancelled" }));
+  await assertFails(updateDoc(kitchen, { status: "cancelled", ...stamp("kitchen1"), cancelledByName: "شخص آخر" }));
+  await assertFails(updateDoc(kitchen, { status: "cancelled", ...stamp("kitchen1"), cancelledBy: "admin1" }));
+  await assertFails(updateDoc(kitchen, { status: "cancelled", ...stamp("kitchen1"), cancelledAt: new Date(0) }));
+  await assertSucceeds(updateDoc(kitchen, { status: "cancelled", ...stamp("kitchen1") }));
+  // بعد الإلغاء لا يُغيَّر
+  await assertFails(updateDoc(doc(staff("admin1"), "orders/o1"), { cancelledByName: "مدير" }));
+  await assertFails(updateDoc(doc(staff("admin1"), "orders/o1"), stamp("admin1")));
+  // ولا يُكتب بلا إلغاء
+  await paid();
+  await assertFails(updateDoc(kitchen, { status: "ready", ...stamp("kitchen1") }));
+  // العميل: اختياري، وإن كُتب فباسمه هو
+  await seed((db) => setDoc(doc(db, "orders/o1"), order()));
+  await assertFails(updateDoc(doc(guest("guest1"), "orders/o1"), { status: "cancelled", ...stamp("guest1"), cancelledByName: "مدير" }));
+  await assertSucceeds(updateDoc(doc(guest("guest1"), "orders/o1"), { status: "cancelled", ...stamp("guest1") }));
 });
 
 test("الطلبات: الحالة تتقدم بالترتيب ولا ترجع، حتى للمدير", async () => {

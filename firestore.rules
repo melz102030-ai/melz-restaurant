@@ -203,7 +203,7 @@ service cloud.firestore {
         ((isKitchen() || hasPerm('orders') || hasPerm('kitchen')) &&
           !(resource.data.status == 'outForDelivery' &&
             request.resource.data.driverId == null) &&
-          _paymentFieldsOk()) ||
+          _paymentFieldsOk() && _cancelStampOk(true)) ||
         // 2) المندوب: فقط على طلبه المُسنَد له (قبول/رفض، تأكيد استلام،
         //    بث الموقع الحي، تسليم)، وبحقول هذه الأعمال وحدها (SEC-003).
         (isDriver() && resource.data.driverId == request.auth.uid && _driverUpdateOk()) ||
@@ -216,9 +216,9 @@ service cloud.firestore {
               !(resource.data.paymentMethod in ['mada', 'applePay'])) ||
             (resource.data.get('unavailableItemIds', []).size() > 0 &&
               resource.data.status in ['pending', 'confirmed', 'preparing', 'ready'])) &&
-          request.resource.data.status == 'cancelled' &&
+          request.resource.data.status == 'cancelled' && _cancelStampOk(false) &&
           request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly(['status', 'updatedAt'])) ||
+            .hasOnly(['status', 'updatedAt', 'cancelledBy', 'cancelledByName', 'cancelledAt'])) ||
         // 4) العميل أيضاً: رفع إيصال التحويل البنكي اليدوي على طلبه هو فقط،
         //    لطلبات التحويل البنكي غير المُلغاة — حقل واحد بلا أي صلاحية أخرى.
         //    القيمة صيغة الملف فقط وليست رابطاً، فلا يمرر العميل رابطاً تفتحه الإدارة.
@@ -234,6 +234,19 @@ service cloud.firestore {
       // (مراجعة 2026-12-18، البند 3)
       allow delete: if canClearHistory() ||
         (hasPerm('orders') && !(resource.data.get('paymentMethod', '') in ['mada', 'applePay']));
+
+      // من ألغى الطلب ومتى، باسمه من ملفه لا مما يكتبه المتصفح. إلغاء الموظف لا يُقبل بدونه،
+      // ولا يُعدَّل بعده (المراجعة المستقلة 2026-12-19، البند 1)
+      function _cancelStampOk(required) {
+        let after = request.resource.data;
+        let cancelling = resource.data.status != 'cancelled' && after.status == 'cancelled';
+        return (cancelling &&
+            after.get('cancelledBy', null) == request.auth.uid &&
+            after.get('cancelledAt', null) == request.time &&
+            after.get('cancelledByName', null) == me().get('name', '')) ||
+          (!(cancelling && required) &&
+            !after.diff(resource.data).affectedKeys().hasAny(['cancelledBy', 'cancelledByName', 'cancelledAt']));
+      }
 
       // الطلب يتقدم خطوة خطوة ولا يرجع، والمسلَّم والملغى نهائيان حتى للمدير
       function _statusChangeAllowed() {

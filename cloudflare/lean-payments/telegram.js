@@ -1,9 +1,9 @@
 // بوت تيليجرام للإدارة (بطلب المالك 2026-12-12): تنبيهات، وأجوبة من النظام.
 // قراءة فقط: لا يلغي طلباً، ولا يسترجع مبلغاً، ولا يغيّر إعداداً من تيليجرام.
 // لا يرسل اسم عميل ولا جواله، فالمجموعة خارج نظامنا. ولا يجيب إلا المجموعة المربوطة.
-import { paymentList, isOnlineMethod, safeEqual, secretKeyOk, toHalalas } from "./payments.js";
+import { paymentList, isOnlineMethod, onlinePaymentsMode, safeEqual, secretKeyOk, toHalalas } from "./payments.js";
 import { isRestaurantOpen } from "./pricing.js";
-import { dayRange } from "./reconcile.js";
+import { dayRange, riyadhDay } from "./reconcile.js";
 import { hasAdminPermission } from "./staff.js";
 
 const MINUTE = 60_000;
@@ -33,6 +33,8 @@ const LATE_WINDOW_MS = 10 * MINUTE;
 // تقرير المبيعات يُرسل خلال نصف ساعة من نهاية العمل، وبعدها يفوت (D-038)
 const DAILY_WINDOW_MS = 30 * MINUTE;
 const PREP_STATUSES = ["pending", "confirmed", "preparing"];
+// نهاية مهلة المطابقة الليلية: 4:20 فجراً بتوقيت الرياض
+const NIGHTLY_END_MS = HOUR + 20 * MINUTE;
 
 export const ALERTS = ["staff", "waiting", "unconfirmed", "mismatch", "refund", "support", "balance", "reconciliation", "reads", "late", "daily"];
 
@@ -192,7 +194,7 @@ async function collect(ctx, on) {
         amount: due,
         keyboard: refundsButton(ctx.env),
         remindAt: new Date(now.getTime() + REFUND_REMINDER_MS),
-        text: `${byHand(o) ? "مبلغ ترجعونه للعميل بتحويل منكم، فميسر لا تسترده مرة ثانية" : "مبلغ يُسترجع للعميل"}\nالطلب ${number(o)}${o.status === "cancelled" ? " (ملغى)" : " (نقصت أصنافه)"} · ${money(due)}${byHand(o) ? "\nبعد التحويل أكّدوه من تبويب «استرجاع»" : ctx.env.ADMIN_URL ? "" : "\nمن الإدارة: الطلبات، ثم «استرجاع»"}`,
+        text: `${byHand(o) ? "مبلغ ترجعونه للعميل بتحويل منكم، فميسر لا تسترده مرة ثانية" : "مبلغ يُسترجع للعميل"}\nالطلب ${number(o)}${o.status === "cancelled" ? " (ملغى)" : " (نقصت أصنافه)"} · ${money(due)}${o.status === "cancelled" && o.cancelledByName ? `\nألغاه: ${o.cancelledByName}` : ""}${byHand(o) ? "\nبعد التحويل أكّدوه من تبويب «استرجاع»" : ctx.env.ADMIN_URL ? "" : "\nمن الإدارة: الطلبات، ثم «استرجاع»"}`,
       });
     }
   }
@@ -257,6 +259,18 @@ async function collect(ctx, on) {
     for (const r of await store.listOpenReconciliations()) {
       found.push({ key: `recon_${r.id}_${shortHash(r.diffKey)}`, kind: "reconciliation", ref: r.id, text: `فروقات في مطابقة ${r.id}: ${r.diffsCount}\n${diffLines(r)}` });
     }
+    // مطابقة الليلة الماضية انتهت مهلتها ولم تكتمل (المراجعة المستقلة 2026-12-19، البند 3)
+    if (onlinePaymentsMode(ctx.env) && secretKeyOk(ctx.env)) {
+      const lastEnd = Math.floor((now.getTime() - NIGHTLY_END_MS) / DAY) * DAY + NIGHTLY_END_MS;
+      const day = riyadhDay(new Date(lastEnd - DAY));
+      const [r] = await store.getReconciliations([day]);
+      if (r && (r.status === "failed" || r.status === "partial")) {
+        found.push({
+          key: `reconstuck_${day}`, kind: "reconciliation", ref: day,
+          text: `مطابقة ${day} ${r.status === "failed" ? "لم تكتمل، فميسر لم ترد" : "فحص ناقص"}\nمن الإدارة: «مطابقة المدفوعات»، ثم شغّلوها لهذا اليوم`,
+        });
+      }
+    }
   }
   return found;
 }
@@ -291,6 +305,7 @@ function outcome(a, doc) {
   if (a.kind === "reconciliation") {
     if (doc.reviewedAt) return "تمت المراجعة";
     if (doc.status === "ok") return "أُعيدت المطابقة: مطابق";
+    if (a.id.startsWith("reconstuck_")) return doc.status === "diff" ? "" : null;
     // فروقات أخرى لليوم نفسه لها تنبيه جديد
     return doc.status === "diff" && !a.id.endsWith(`_${shortHash(doc.diffKey)}`) ? "" : null;
   }

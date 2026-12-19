@@ -286,6 +286,9 @@ class OrderModel {
   final double? refundedAmount;
   // ما أرجعه المطعم بنفسه خارج ميسر وأكده المدير (يكتبه الخادم)
   final double? manualRefundedAmount;
+  // من ألغى الطلب ومتى، باسمه من ملفه (المراجعة المستقلة 2026-12-19، البند 1)
+  final String? cancelledByName;
+  final DateTime? cancelledAt;
   // معرّفات أصناف القائمة (menuItemId) التي أبلغ المطبخ بعدم توفرها —
   // تُكتَب من المطبخ، يقرأها تطبيق العميل ليعرض تنبيهاً ويحذف الأصناف
   // المعنية من الطلب ثم يُصفّرها بعد أن يوافق العميل
@@ -333,6 +336,8 @@ class OrderModel {
     this.paidAmount,
     this.refundedAmount,
     this.manualRefundedAmount,
+    this.cancelledByName,
+    this.cancelledAt,
     this.unavailableItemIds = const [],
   });
 
@@ -461,6 +466,8 @@ class OrderModel {
       paidAmount: (map['paidAmount'] as num?)?.toDouble(),
       refundedAmount: (map['refundedAmount'] as num?)?.toDouble(),
       manualRefundedAmount: (map['manualRefundedAmount'] as num?)?.toDouble(),
+      cancelledByName: map['cancelledByName'] as String?,
+      cancelledAt: map['cancelledAt'] is Timestamp ? (map['cancelledAt'] as Timestamp).toDate() : null,
       unavailableItemIds: List<String>.from(map['unavailableItemIds'] ?? []),
     );
   }
@@ -569,6 +576,8 @@ class OrderModel {
       paidAmount: this.paidAmount,
       refundedAmount: this.refundedAmount,
       manualRefundedAmount: this.manualRefundedAmount,
+      cancelledByName: this.cancelledByName,
+      cancelledAt: this.cancelledAt,
     );
   }
 }

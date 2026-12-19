@@ -723,3 +723,38 @@ test("الإشعار بلا سر تيليجرام الصحيح يُرفض بلا
     globalThis.fetch = realFetch;
   }
 });
+
+test("مطابقة الليلة الماضية لم تكتمل: تنبيه واحد، ويُرد عليه حين تُعاد فتطابق (المراجعة المستقلة، البند 3)", async () => {
+  const recon = [{ id: "2026-12-11", status: "failed", diffsCount: 0, diffs: [] }];
+  const t = setup({ recon });
+  await runAlerts(t.ctx);
+  await runAlerts(t.ctx);
+  assert.equal(t.s.sent.length, 1);
+  assert.match(t.texts()[0], /مطابقة 2026-12-11 لم تكتمل/);
+  recon[0].status = "ok";
+  await runAlerts(t.ctx);
+  assert.equal(t.s.sent.length, 2);
+  assert.match(t.texts()[1], /أُعيدت المطابقة: مطابق/);
+
+  const partial = setup({ recon: [{ id: "2026-12-11", status: "partial", diffsCount: 0, diffs: [] }] });
+  await runAlerts(partial.ctx);
+  assert.match(partial.texts()[0], /مطابقة 2026-12-11 فحص ناقص/);
+
+  // قبل نهاية مهلة الليلة (4:20 فجراً) يُنظر لليوم الذي قبله، فلا تنبيه على مطابقة لم يحن وقتها
+  const early = setup({ recon: [{ id: "2026-12-11", status: "failed", diffsCount: 0, diffs: [] }] });
+  early.ctx.now = new Date("2026-12-12T01:10:00Z");
+  await runAlerts(early.ctx);
+  assert.equal(early.s.sent.length, 0);
+
+  // كبابجي بلا دفع إلكتروني: لا تنبيه
+  const off = setup({ recon: [{ id: "2026-12-11", status: "failed", diffsCount: 0, diffs: [] }] });
+  off.ctx.env = { ...env, ONLINE_PAYMENTS: "" };
+  await runAlerts(off.ctx);
+  assert.equal(off.s.sent.length, 0);
+});
+
+test("تنبيه الاسترجاع لطلب ملغى يذكر من ألغاه (المراجعة المستقلة، البند 1)", async () => {
+  const t = setup({ orders: [order({ status: "cancelled", cancelledBy: "k1", cancelledByName: "خالد" })] });
+  await runAlerts(t.ctx);
+  assert.match(t.texts()[0], /الطلب #1453 \(ملغى\) · 35\.00 ر\.س\nألغاه: خالد/);
+});
