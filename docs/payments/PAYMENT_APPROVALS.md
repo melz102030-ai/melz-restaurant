@@ -56,3 +56,6 @@ EXCEPTION: tenants/melz/tenant.json | until 2026-12-25 | عناوين مستقل
 EXCEPTION: firestore.rules | until 2026-12-25 | إصلاحات المراجعة الأمنية 2 و3 و5 و6
 EXCEPTION: lib/core/services/auth_service.dart | until 2026-12-25 | أول دخول للموظف برمز تحقق وكلمة مرور يختارها
 EXCEPTION: vercel.json | until 2026-12-21 | إيقاف معاينات الفروع لتوفير حد النشر
+EXCEPTION: .github/workflows/tests.yml | until 2026-12-25 | المراجعة المستقلة 2026-12-19: تشغيل كل اختبارات الخادم في GitHub
+EXCEPTION: lib/core/services/order_service.dart | until 2026-12-25 | المراجعة المستقلة 2026-12-19: تسجيل من ألغى الطلب
+EXCEPTION: lib/core/models/order_model.dart | until 2026-12-25 | المراجعة المستقلة 2026-12-19: تسجيل من ألغى الطلب
