@@ -980,9 +980,9 @@ class _ItemOptionsViewState extends ConsumerState<ItemOptionsView> {
   void _setOptionQty(OptionGroup group, String optId, int qty) {
     setState(() {
       if (qty <= 0) {
-        // الإنقاص تحت 1 يُلغي اختيار الخيار نفسه، إلا آخر خيار في مجموعة إجبارية
+        // الإنقاص تحت 1 يُلغي اختيار الخيار نفسه، إلا في الدائري الإجباري
+        if (group.required && group.type == OptionGroupType.single) return;
         final s = Set<String>.from(_selections[group.id] ?? {});
-        if (group.required && s.length == 1 && s.contains(optId)) return;
         s.remove(optId);
         _applySmartLogic(group, s, optId);
         _selections[group.id] = s;
@@ -1274,16 +1274,15 @@ class _ItemOptionsViewState extends ConsumerState<ItemOptionsView> {
               final selected = _selections[group.id]?.contains(opt.id) ?? false;
               return GestureDetector(
                 onTap: soldOut ? null : () => setState(() {
-                  // المجموعة الإجبارية: يُغيَّر الاختيار، ولا يُلغى آخر خيار مختار فيها
-                  final current = _selections[group.id] ?? const <String>{};
-                  if (group.required && selected && current.length == 1) return;
+                  // المجموعة الإجبارية باختيار واحد (الدائري): يُغيَّر الاختيار ولا يُلغى.
+                  // المربع يبقى كما هو
+                  if (group.required && group.type == OptionGroupType.single && selected) return;
                   if (group.type == OptionGroupType.single) {
                     _selections[group.id] = selected ? {} : {opt.id};
                   } else {
                     final s = Set<String>.from(_selections[group.id] ?? {});
                     selected ? s.remove(opt.id) : s.add(opt.id);
                     _applySmartLogic(group, s, opt.id);
-                    if (group.required && s.isEmpty) return;
                     _selections[group.id] = s;
                   }
                   // أي خيار لم يعد مختاراً يعود عدده لـ 1 عند اختياره مجدداً
