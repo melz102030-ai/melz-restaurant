@@ -1,5 +1,9 @@
+import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
+import '../constants/app_config.dart';
 import '../models/category_model.dart';
 import '../models/menu_item_model.dart';
 import '../models/option_group_model.dart';
@@ -109,8 +113,26 @@ class MenuService {
     await _db.collection(_colItems).doc(itemId).delete();
   }
 
+  // عبر الخادم كشاشة المطبخ، فيُسجَّل من أوقفه ويصل تنبيهه في البوت باسمه
   static Future<void> toggleItemAvailability(String itemId, bool available) async {
-    await _db.collection(_colItems).doc(itemId).update({'isAvailable': available});
+    final token = await FirebaseAuth.instance.currentUser?.getIdToken();
+    if (token == null) throw Exception('سجّل الدخول من جديد');
+    final res = await http.post(
+      Uri.parse('$kWorkerUrl/menu/availability'),
+      headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'items': [
+          {'id': itemId, 'isAvailable': available}
+        ],
+      }),
+    );
+    if (res.statusCode != 200) {
+      String? message;
+      try {
+        message = (jsonDecode(res.body) as Map<String, dynamic>)['message'] as String?;
+      } catch (_) {}
+      throw Exception(message ?? 'تعذّر الحفظ، حاول مجدداً');
+    }
   }
 
   static Future<Map<String, int>> getCategoryItemCounts() async {
