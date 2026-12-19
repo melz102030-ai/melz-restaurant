@@ -7,6 +7,7 @@ import {
   distanceKm,
   removeUnavailableItems,
   setOptionAvailability,
+  optionState,
   OrderRejected,
   customerContact,
   verifiedPhone,
@@ -402,6 +403,13 @@ test("توقيف خيار يغيّر توفره فقط ويبقي السعر و�
   rejectsWith(() => setOptionAvailability(value(), "ghost", "a", false), "option-not-found");
   // قسم لم تسمح الإدارة للمطبخ بالتحكم به
   rejectsWith(() => setOptionAvailability(value(), "g2", "c", false), "option-not-allowed");
+
+  // D-042: اسم الخيار وتوفره قبل التغيير، لتنبيه البوت عند الإيقاف وحده
+  assert.deepEqual(optionState(value(), "g1", "b"), { name: "b", isAvailable: true });
+  const off = value();
+  setOptionAvailability(off, "g1", "b", false);
+  assert.deepEqual(optionState(off, "g1", "b"), { name: "b", isAvailable: false });
+  assert.equal(optionState(value(), "g1", "ghost"), null);
 });
 
 test("حساب المسافة قريب من القيمة المعروفة", () => {
