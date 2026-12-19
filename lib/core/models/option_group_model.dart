@@ -60,6 +60,8 @@ class OptionGroup {
   final bool kitchenControl;
   // الخيار المجاني (بلا فرق سعر) يُعرض بكلمة "مجاناً" مكان السعر
   final bool showFree;
+  // السعر الإضافي يُعرض بلا علامة + (مثل: 5 ر.س بدل +5 ر.س)
+  final bool hidePlus;
 
   const OptionGroup({
     required this.id,
@@ -70,6 +72,7 @@ class OptionGroup {
     this.allowQuantity = false,
     this.kitchenControl = false,
     this.showFree = false,
+    this.hidePlus = false,
   });
 
   Map<String, dynamic> toMap() => {
@@ -81,6 +84,7 @@ class OptionGroup {
         'allowQuantity': allowQuantity,
         'kitchenControl': kitchenControl,
         'showFree': showFree,
+        'hidePlus': hidePlus,
       };
 
   factory OptionGroup.fromMap(Map<String, dynamic> m) => OptionGroup(
@@ -101,6 +105,7 @@ class OptionGroup {
         allowQuantity: m['allowQuantity'] ?? false,
         kitchenControl: m['kitchenControl'] == true,
         showFree: m['showFree'] == true,
+        hidePlus: m['hidePlus'] == true,
       );
 
   // الخيارات المفعَّلة فقط — تُستخدَم في واجهة العميل حتى لا يرى/يختار
@@ -116,6 +121,7 @@ class OptionGroup {
     bool? allowQuantity,
     bool? kitchenControl,
     bool? showFree,
+    bool? hidePlus,
   }) =>
       OptionGroup(
         id: id,
@@ -126,6 +132,7 @@ class OptionGroup {
         allowQuantity: allowQuantity ?? this.allowQuantity,
         kitchenControl: kitchenControl ?? this.kitchenControl,
         showFree: showFree ?? this.showFree,
+        hidePlus: hidePlus ?? this.hidePlus,
       );
 }
 

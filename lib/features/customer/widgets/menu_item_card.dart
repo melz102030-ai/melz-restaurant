@@ -1365,7 +1365,7 @@ class _ItemOptionsViewState extends ConsumerState<ItemOptionsView> {
                         Text(
                           opt.priceAdjustment == 0
                               ? 'مجاناً'
-                              : '${opt.priceAdjustment > 0 ? '+' : ''}${opt.priceAdjustment.toStringAsFixed(0)} ${AppStrings.sar}',
+                              : '${opt.priceAdjustment > 0 && !group.hidePlus ? '+' : ''}${opt.priceAdjustment.toStringAsFixed(0)} ${AppStrings.sar}',
                           style: TextStyle(
                             color: opt.priceAdjustment >= 0
                                 ? AppColors.success
@@ -1457,8 +1457,10 @@ class _ItemOptionsViewState extends ConsumerState<ItemOptionsView> {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // صنف لا يُحتسب سعره: الكمية هي عدد كل خيار أعلاه، فلا عدّاد عام له
-            if (!widget.item.excludeBasePrice) ...[
+            // صنف لا يُحتسب سعره وفيه مجموعة بزيادة العدد: الكمية هي عدد كل خيار أعلاه،
+            // فلا عدّاد عام له. وبلا مجموعة كهذه يبقى العدّاد العام كأي صنف
+            if (!widget.item.excludeBasePrice ||
+                !widget.item.optionGroups.any((g) => g.allowQuantity)) ...[
               _QtyRow(
                 qty: _qty,
                 onRemove: () {
