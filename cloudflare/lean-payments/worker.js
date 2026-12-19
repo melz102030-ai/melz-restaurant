@@ -3,8 +3,8 @@
 // خدمة Firebase، فلا يمر أي سر عبر تطبيق العميل.
 // كود لين أُزيل (القرار D-009، SEC-006)، واسم العامل "lean-payments" باقٍ.
 
-import { priceOrder, removeUnavailableItems, setOptionAvailability, OrderRejected, customerContact } from "./pricing.js";
-import { canAnswerForCustomer, canDeleteUser, canReclaimStaffAccount, canResetStaffPassword, newStaffPermissions } from "./staff.js";
+import { priceOrder, removeUnavailableItems, setOptionAvailability, optionState, OrderRejected, customerContact } from "./pricing.js";
+import { canAnswerForCustomer, canDeleteUser, canReclaimStaffAccount, canResetStaffPassword, newStaffPermissions, staffName } from "./staff.js";
 import { checkOtpLock, recordOtpResult, otpLockedMessage } from "./otp-guard.js";
 import {
   isOnlineMethod,
@@ -1150,7 +1150,8 @@ async function handleOptionAvailability(request, env) {
     // قراءة الملف بتوكن المتصل تتحقق من صحته. الحساب المجهول ليس موظفاً مهما كان دوره
     const profileRes = await fsFetch(env, idToken, `/users/${uid}`);
     if (!profileRes.ok) return json({ error: "permission-denied", message: "لا تملك صلاحية هذا الإجراء" }, 403);
-    const role = (await profileRes.json()).fields?.role?.stringValue;
+    const profile = await profileRes.json();
+    const role = profile.fields?.role?.stringValue;
     const claims = JSON.parse(atob(idToken.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
     const isGuest = claims.firebase?.sign_in_provider === "anonymous";
     if (isGuest || (role !== "kitchen" && role !== "admin")) {
@@ -1162,6 +1163,7 @@ async function handleOptionAvailability(request, env) {
     if (!itemRes.ok) return json({ error: "item-not-found", message: "لم يُعثر على هذا الصنف، حدّث الصفحة" }, 404);
     const doc = await itemRes.json();
 
+    const before = optionState(doc.fields?.optionGroups, groupId, optionId);
     const optionGroups = setOptionAvailability(doc.fields?.optionGroups, groupId, optionId, isAvailable);
     const precondition = `currentDocument.updateTime=${encodeURIComponent(doc.updateTime)}`;
     const patchRes = await fsFetch(
@@ -1173,6 +1175,19 @@ async function handleOptionAvailability(request, env) {
     if (!patchRes.ok) {
       console.error("option-availability-patch-failed", await patchRes.text());
       return json(failure, 502);
+    }
+    // إيقاف خيار كان متوفراً يصل البوت باسم من أوقفه، مع إيقاف الأصناف (D-042). تعذّر
+    // التسجيل لا يُفشل الإيقاف نفسه
+    if (!isAvailable && before?.isAvailable) {
+      const itemName = String(doc.fields?.name?.stringValue ?? "").trim() || itemId;
+      try {
+        await firestoreStore(env, () => adminToken).addStaffEvent({
+          type: "items", names: [`${before.name} (${itemName})`], by: uid,
+          byName: staffName(docFields(profile.fields ?? {})), at: new Date(), announced: false,
+        });
+      } catch (e) {
+        console.error("option-stop-event-failed", String(e).slice(0, 200));
+      }
     }
     return json({ ok: true });
   } catch (e) {
