@@ -1266,10 +1266,13 @@ class _ItemOptionsViewState extends ConsumerState<ItemOptionsView> {
               ],
             ),
             const SizedBox(height: 8),
-            ...group.availableOptions.map((opt) {
+            // الخيار الذي أوقفه المطبخ يبقى ظاهراً رمادياً بعبارة "نفدت الكمية"
+            // كالصنف النافد، ولا يُختار
+            ...group.options.map((opt) {
+              final soldOut = !opt.isAvailable;
               final selected = _selections[group.id]?.contains(opt.id) ?? false;
               return GestureDetector(
-                onTap: () => setState(() {
+                onTap: soldOut ? null : () => setState(() {
                   if (group.type == OptionGroupType.single) {
                     _selections[group.id] = selected ? {} : {opt.id};
                   } else {
@@ -1313,29 +1316,52 @@ class _ItemOptionsViewState extends ConsumerState<ItemOptionsView> {
                             : (selected
                                 ? Icons.check_box
                                 : Icons.check_box_outline_blank),
-                        color: selected
-                            ? AppColors.purple
-                            : AppColors.textHint,
+                        color: soldOut
+                            ? AppColors.textHint.withValues(alpha: 0.4)
+                            : selected
+                                ? AppColors.purple
+                                : AppColors.textHint,
                         size: 18,
                       ),
                       const SizedBox(width: 10),
                       if (opt.hasImage) ...[
-                        _OptionImage(url: opt.imageUrl!),
+                        Opacity(
+                          opacity: soldOut ? 0.4 : 1,
+                          child: _OptionImage(url: opt.imageUrl!),
+                        ),
                         const SizedBox(width: 12),
                       ],
                       Expanded(
                         child: Text(
                           opt.name,
                           style: TextStyle(
-                            color: selected
-                                ? AppColors.textPrimary
-                                : AppColors.textSecondary,
+                            color: soldOut
+                                ? AppColors.textHint
+                                : selected
+                                    ? AppColors.textPrimary
+                                    : AppColors.textSecondary,
                             fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
                             fontSize: 14,
                           ),
                         ),
                       ),
-                      if (opt.priceAdjustment != 0 || group.showFree)
+                      if (soldOut)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: AppColors.error.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: const Text(
+                            'نفدت الكمية',
+                            style: TextStyle(
+                              color: AppColors.error,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        )
+                      else if (opt.priceAdjustment != 0 || group.showFree)
                         Text(
                           opt.priceAdjustment == 0
                               ? 'مجاناً'
@@ -1348,7 +1374,7 @@ class _ItemOptionsViewState extends ConsumerState<ItemOptionsView> {
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-                      if (group.allowQuantity && selected) ...[
+                      if (group.allowQuantity && selected && !soldOut) ...[
                         const SizedBox(width: 8),
                         _OptionQtyStepper(
                           qty: _qtyOf(group, opt.id),
