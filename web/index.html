@@ -99,6 +99,20 @@
     })();
   </script>
 
+  <!-- التجريبي بأيقونات برتقالية، فلا يُخلط بالحقيقي في المتصفح وعند التثبيت -->
+  <script>
+    (function () {
+      if (window.location.hostname.indexOf('-staging') === -1) return;
+      document.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"], link[rel="manifest"]').forEach(function (l) {
+        var h = l.getAttribute('href') || '';
+        if (/manifest\.json$/.test(h)) h = h.replace(/manifest\.json$/, 'manifest-staging.json');
+        else if (/favicon\.png$/.test(h)) h = h.replace(/favicon\.png$/, 'icons/staging/favicon.png');
+        else h = h.replace('icons/', 'icons/staging/');
+        l.setAttribute('href', h);
+      });
+    })();
+  </script>
+
   <!-- Preconnect to speed up external resources -->
   <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin>

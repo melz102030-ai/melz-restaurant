@@ -158,11 +158,6 @@ class AdminDeliveryZonesScreen extends ConsumerWidget {
                     centerLng: settings.restaurantLng!,
                     zones: zones,
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'الدوائر تمثّل نطاقات المسافة حول المطعم، للعرض فقط',
-                    style: TextStyle(color: AppColors.textHint, fontSize: 11),
-                  ),
                 ],
                 Divider(height: 28, color: AppColors.surfaceLight),
                 Row(
@@ -174,11 +169,6 @@ class AdminDeliveryZonesScreen extends ConsumerWidget {
                           Text('التسعير حسب المسافة',
                               style: TextStyle(
                                   color: AppColors.textPrimary, fontWeight: FontWeight.w600)),
-                          const SizedBox(height: 2),
-                          Text(
-                            'عند التفعيل: تُحسب رسوم التوصيل حسب النطاق الذي تقع فيه مسافة العميل بدلاً من الرسم الثابت',
-                            style: TextStyle(color: AppColors.textHint, fontSize: 11),
-                          ),
                         ],
                       ),
                     ),
@@ -426,11 +416,6 @@ class _FlatFeeRowState extends State<_FlatFeeRow> {
             children: [
               Text('رسم التوصيل الثابت',
                   style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.w600)),
-              const SizedBox(height: 2),
-              Text(
-                'يُستخدم فقط عند إيقاف "التسعير حسب المسافة"',
-                style: TextStyle(color: AppColors.textHint, fontSize: 11),
-              ),
               const SizedBox(height: 8),
               TextField(
                 controller: _feeCtrl,
