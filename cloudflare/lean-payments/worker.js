@@ -639,12 +639,6 @@ function firestoreStore(env, tokenSource) {
     listOpenTickets: () => queryDocs("support_tickets", filter("status", "EQUAL", "open"), 100),
     listTicketsSince: (since) => queryDocs("support_tickets", filter("createdAt", "GREATER_THAN_OR_EQUAL", since), 50),
     listOpenReconciliations: () => queryDocs("reconciliations", all(filter("status", "EQUAL", "diff"), isNull("reviewedAt")), 5),
-    getLastReconciliation: async () => {
-      const res = await fsFetch(env, await token(), "/reconciliations?pageSize=1&orderBy=" + encodeURIComponent("day desc"));
-      if (!res.ok) throw new Error(`reconciliation-read-failed: ${res.status}`);
-      const doc = (await res.json()).documents?.[0];
-      return doc ? { id: doc.name.split("/").pop(), ...docFields(doc.fields) } : null;
-    },
     getSettings: async () => (await getDoc("/settings/restaurant")) ?? {},
     getOrderByNumber: async (n) => (await queryDocs("orders", filter("orderNumber", "EQUAL", n), 1))[0] ?? null,
   };

@@ -30,9 +30,11 @@ const isWaiting = (o) => (o.unavailableItemIds ?? []).length > 0 && ["pending", 
 // بعد 10 دقائق. خارج النافذة لا يُرسل، فلا تتكدس رسائل طلبات قديمة بعد تشغيل النوع
 export const LATE_REMINDER_MS = 10 * MINUTE;
 const LATE_WINDOW_MS = 10 * MINUTE;
+// تقرير المبيعات يُرسل خلال نصف ساعة من نهاية العمل، وبعدها يفوت (D-038)
+const DAILY_WINDOW_MS = 30 * MINUTE;
 const PREP_STATUSES = ["pending", "confirmed", "preparing"];
 
-export const ALERTS = ["staff", "waiting", "unconfirmed", "mismatch", "refund", "support", "balance", "reconciliation", "reads", "late"];
+export const ALERTS = ["staff", "waiting", "unconfirmed", "mismatch", "refund", "support", "balance", "reconciliation", "reads", "late", "daily"];
 
 const reply = (status, body) => ({ status, body });
 const money = (v) => `${Number(v ?? 0).toFixed(2)} ر.س`;
@@ -242,6 +244,13 @@ async function collect(ctx, on) {
     for (const t of await (slow ? store.listOpenTickets() : store.listTicketsSince(new Date(now.getTime() - 10 * MINUTE)))) {
       if (t.status !== "open") continue;
       found.push({ key: `support_${t.id}`, kind: "support", ref: t.id, text: `طلب دعم جديد\n${String(t.category ?? "").slice(0, 40)}` });
+    }
+  }
+  if (on("daily")) {
+    const day = workEnd(await store.getSettings(), now);
+    const key = day && `daily_${day.end}`;
+    if (day && now.getTime() - day.end < DAILY_WINDOW_MS && (await store.knownAlerts([key])).length === 0) {
+      found.push({ key, kind: "daily", ref: key, text: salesText("مبيعات اليوم", await store.listOrdersCreated(new Date(day.start), now)) });
     }
   }
   if (slow && on("reconciliation")) {
@@ -465,6 +474,37 @@ export function businessDayStart(settings, at) {
   return new Date(midnight + start * MINUTE - RIYADH);
 }
 
+// آخر نهاية عمل قبل at: نهاية آخر فترة في يوم عملها، لا الاستراحة بين فترتين.
+// تُرجع بداية يوم العمل ونهاية عمله، أو null إن لم ينتهِ عمل في الأيام الأخيرة (D-038)
+export function workEnd(settings, at) {
+  const hours = settings?.workingHours;
+  const detailed = hours && typeof hours === "object" && Object.keys(hours).length > 0;
+  const days = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+  const today = Math.floor((at.getTime() + RIYADH) / DAY) * DAY;
+  const lastEnd = new Map();
+  // من الغد أيضاً: فترة تبدأ بعد منتصف الليل قد تكون من يوم العمل الحالي
+  for (let back = 3; back >= -1; back--) {
+    const midnight = today - back * DAY;
+    const name = days[new Date(midnight).getUTCDay()];
+    const shifts = detailed
+      ? (Array.isArray(hours[name]) ? hours[name] : [])
+      : [{ open: settings?.openTime, close: settings?.closeTime }];
+    for (const s of shifts) {
+      const o = minutesOf(s?.open);
+      const c = minutesOf(s?.close);
+      if (o < 0 || c < 0) continue;
+      const end = midnight + (c <= o ? DAY : 0) + c * MINUTE - RIYADH;
+      const start = businessDayStart(settings, new Date(end - 1)).getTime();
+      if (end > (lastEnd.get(start) ?? 0)) lastEnd.set(start, end);
+    }
+  }
+  let found = null;
+  for (const [start, end] of lastEnd) {
+    if (end <= at.getTime() && (!found || end > found.end)) found = { start, end };
+  }
+  return found;
+}
+
 // أرقام تقرير الإغلاق نفسها (closing_report.dart)
 export function salesText(title, orders) {
   const live = orders.filter((o) => o.status !== "cancelled");
@@ -551,21 +591,6 @@ async function support({ store }) {
   return `طلبات الدعم المفتوحة: ${open.length}\nبانتظار ردكم: ${waiting}`;
 }
 
-async function reconciliation({ store }) {
-  const r = await store.getLastReconciliation();
-  if (!r) return "لا مطابقات بعد";
-  const state = {
-    ok: "مطابق", partial: "فحص ناقص", failed: "لم تكتمل، تعذّر الوصول لميسر",
-    diff: `الفروقات: ${r.diffsCount}${r.reviewedAt ? " (تمت المراجعة)" : ""}`,
-  }[r.status];
-  return [
-    `مطابقة ${r.id}: ${state}`,
-    r.status !== "failed" && `طلباتنا: ${r.ordersCount} · ${money(r.ordersPaid)}`,
-    r.status !== "failed" && `ميسر: ${r.paymentsCount} · ${money(r.paymentsPaid)}`,
-    r.status === "diff" && diffLines(r),
-  ].filter(Boolean).join("\n");
-}
-
 async function restaurant({ env, store, now }) {
   const s = await store.getSettings();
   const online = secretKeyOk(env) && s.onlinePaymentEnabled === true;
@@ -617,7 +642,6 @@ const TOPICS = [
   { id: "top", label: "الأكثر طلباً", words: /اكثر|افضل|الاصناف/, run: topItems },
   { id: "pending", label: "دفعات لم تتأكد", words: /تتاكد|معلق|تاكيد/, run: pendingPayments },
   { id: "refunds", label: "مبالغ للاسترجاع", words: /استرجاع|استرداد|ترجيع/, run: refunds },
-  { id: "recon", label: "المطابقة", words: /مطابق|فروق/, run: reconciliation },
   { id: "balance", label: "رصيد الرسائل", words: /رصيد|نقاط|رسايل|رسائل/, run: balanceText },
   { id: "reads", label: "قراءات القاعدة", words: /قراءات|قاعده البيانات/, run: readsText },
   { id: "support", label: "الدعم", words: /دعم|تذاكر|شكاو/, run: support },

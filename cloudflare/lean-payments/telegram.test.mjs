@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   answer, balanceStep, businessDayStart, handleUpdate, processTelegramSettings, refundDue, runAlerts, salesText,
-  quotaDayStart, validWebhook, webhookSecret,
+  quotaDayStart, validWebhook, webhookSecret, workEnd,
 } from "./telegram.js";
 import worker from "./worker.js";
 
@@ -68,7 +68,6 @@ function setup({ orders = [], tickets = [], checkouts = [], recon = [], config =
       listOpenTickets: async () => tickets.filter((t) => t.status === "open"),
       listTicketsSince: async (d) => tickets.filter((t) => new Date(t.createdAt) >= d),
       listOpenReconciliations: async () => recon.filter((r) => r.status === "diff" && !r.reviewedAt),
-      getLastReconciliation: async () => recon[0] ?? null,
       getSettings: async () => settings,
       getOrder: async (id) => s.orders.find((o) => o.id === id) ?? null,
       getOrderByNumber: async (n) => s.orders.find((o) => o.orderNumber === n) ?? null,
@@ -434,6 +433,49 @@ test("ORD-013: عميل لم يرد على نقص أصناف: تنبيه واح�
   }
 });
 
+test("D-038: تقرير المبيعات مرة واحدة عند نهاية العمل، لا عند الاستراحة بين فترتين", async () => {
+  const week = (shifts) => ({ workingHours: Object.fromEntries(["sun", "mon", "tue", "wed", "thu", "fri", "sat"].map((d) => [d, shifts])) });
+  const twoShifts = week([{ open: "12:00", close: "15:00" }, { open: "18:00", close: "03:30" }]);
+  // 03:30 بتوقيت الرياض يوم 13 ديسمبر، ويوم العمل بدأ 03:30 يوم 12
+  const close = Date.parse("2026-12-13T00:30:00Z");
+  assert.deepEqual(workEnd(twoShifts, new Date(close + 5 * 60_000)), { start: Date.parse("2026-12-12T00:30:00Z"), end: close });
+
+  const orders = [
+    order({ id: "a", status: "delivered", total: 35, createdAt: "2026-12-12T15:00:00Z" }),
+    order({ id: "b", status: "cancelled", paymentMethod: "cash", paymentStatus: "pending", createdAt: "2026-12-12T16:00:00Z" }),
+    order({ id: "c", status: "delivered", total: 99, createdAt: "2026-12-12T00:00:00Z" }), // يوم العمل السابق
+  ];
+  const at = (ms) => new Date(ms);
+  const t = setup({ orders, settings: twoShifts });
+  t.ctx.now = at(close + 2 * 60_000);
+  await runAlerts(t.ctx);
+  await runAlerts(t.ctx);
+  assert.equal(t.s.sent.length, 1);
+  assert.equal(t.texts()[0], "[تجريبي] مبيعات اليوم\nالمُسلَّمة: 1 · 35.00 ر.س\nإلكتروني: 1 · 35.00 ر.س\nالملغاة: 1");
+
+  // الاستراحة 15:00 ليست نهاية العمل، وبعد نصف ساعة من الإغلاق يفوت
+  for (const ms of [Date.parse("2026-12-12T12:05:00Z"), close + 31 * 60_000, close - 60_000]) {
+    const quiet = setup({ orders, settings: twoShifts });
+    quiet.ctx.now = at(ms);
+    await runAlerts(quiet.ctx);
+    assert.equal(quiet.s.sent.length, 0, new Date(ms).toISOString());
+  }
+  // إغلاق قبل منتصف الليل: 23:00 بتوقيت الرياض
+  const evening = setup({ orders: [], settings: week([{ open: "08:00", close: "23:00" }]) });
+  evening.ctx.now = at(Date.parse("2026-12-12T20:10:00Z"));
+  await runAlerts(evening.ctx);
+  assert.match(evening.texts()[0], /مبيعات اليوم\nالمُسلَّمة: 0/);
+  // يوم عطلة (12 ديسمبر سبت): لا تقرير
+  const off = setup({ orders, settings: { workingHours: { ...twoShifts.workingHours, sat: [] } } });
+  off.ctx.now = at(close + 2 * 60_000);
+  await runAlerts(off.ctx);
+  assert.equal(off.s.sent.length, 0);
+  const muted = setup({ orders, settings: twoShifts, config: { alerts: { daily: false } } });
+  muted.ctx.now = at(close + 2 * 60_000);
+  await runAlerts(muted.ctx);
+  assert.equal(muted.s.sent.length, 0);
+});
+
 test("D-037: طلب تجاوز وقته ولم يجهز: رسالة واحدة ثم تذكير بعد 10 دقائق، ولا شيء بعد التجهيز", async () => {
   const late = (minutesLate, over = {}) => order({ status: "preparing", estimatedMinutes: 15, estimatedSetAt: ago(15 + minutesLate), ...over });
   const t = setup({ orders: [late(1)] });
@@ -525,7 +567,7 @@ test("لا اسم عميل ولا جواله ولا نص رسالته في أي 
     tickets: [{ id: "t1", status: "open", category: "شكوى", createdAt: ago(1), customerName: NAME, customerPhone: PHONE, messages: [{ senderRole: "customer", senderName: NAME, text: PHONE }] }],
   });
   await runAlerts(t.ctx);
-  for (const q of ["المبيعات", "الطلبات", "طلب 1453", "استرجاع", "دعم", "الاكثر", "معلق", "مطابقه", "رصيد", "مفتوح؟"]) t.s.sent.push({ text: await answer(t.ctx, q) });
+  for (const q of ["المبيعات", "الطلبات", "طلب 1453", "استرجاع", "دعم", "الاكثر", "معلق", "رصيد", "مفتوح؟"]) t.s.sent.push({ text: await answer(t.ctx, q) });
   assert.ok(t.s.sent.length > 10);
   for (const text of t.texts()) {
     assert.ok(text);
