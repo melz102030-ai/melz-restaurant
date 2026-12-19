@@ -987,7 +987,8 @@ class _PasswordField extends StatelessWidget {
   }
 }
 
-// الموظف يُضاف برقم جواله فقط: يدخل أول مرة برمز التحقق ويضع كلمة مروره، ثم يكتب اسمه
+// الموظف يُضاف باسمه ورقم جواله: يدخل أول مرة برمز التحقق ويضع كلمة مروره. الاسم تكتبه
+// الإدارة وتعدّله وحدها، والموظف لا يكتبه ولا يعدّله
 class _AddStaffDialog extends StatefulWidget {
   final UserModel? actor;
   const _AddStaffDialog({this.actor});
@@ -997,6 +998,7 @@ class _AddStaffDialog extends StatefulWidget {
 }
 
 class _AddStaffDialogState extends State<_AddStaffDialog> {
+  final _nameCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
   UserRole _selectedRole = UserRole.kitchen;
   bool _isSaving = false;
@@ -1004,12 +1006,18 @@ class _AddStaffDialogState extends State<_AddStaffDialog> {
 
   @override
   void dispose() {
+    _nameCtrl.dispose();
     _phoneCtrl.dispose();
     super.dispose();
   }
 
   Future<void> _save() async {
+    final name = _nameCtrl.text.trim().replaceAll(RegExp(r'\s+'), ' ');
     final phone = _phoneCtrl.text.trim();
+    if (!UserModel.isRealName(name)) {
+      setState(() => _error = 'أدخل اسم الموظف');
+      return;
+    }
     if (!RegExp(r'^[+\d]{9,16}$').hasMatch(phone)) {
       setState(() => _error = 'أدخل رقم الجوال');
       return;
@@ -1019,8 +1027,7 @@ class _AddStaffDialogState extends State<_AddStaffDialog> {
       _error = null;
     });
     try {
-      // الاسم مكان الرقم حتى يكتبه الموظف بنفسه عند أول دخول
-      await AuthService.createStaffUser(phone, phone, _selectedRole, AuthService.randomPassword(),
+      await AuthService.createStaffUser(phone, name, _selectedRole, AuthService.randomPassword(),
           permissions: _selectedRole == UserRole.admin
               ? AuthService.newAdminPermissions(widget.actor)
               : const {});
@@ -1048,8 +1055,14 @@ class _AddStaffDialogState extends State<_AddStaffDialog> {
         mainAxisSize: MainAxisSize.min,
         children: [
           TextField(
-            controller: _phoneCtrl,
+            controller: _nameCtrl,
             autofocus: true,
+            style: TextStyle(color: AppColors.textPrimary),
+            decoration: const InputDecoration(labelText: 'الاسم'),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _phoneCtrl,
             keyboardType: TextInputType.phone,
             style: TextStyle(color: AppColors.textPrimary),
             decoration: const InputDecoration(labelText: 'رقم الجوال', hintText: '05XXXXXXXX'),

@@ -97,12 +97,11 @@ service cloud.firestore {
       return n is string && n.size() >= 2 && !n.matches('^[0-9+ ()٠-٩-]*$');
     }
 
-    // الموظف لا يغيّر اسمه بنفسه، فيُنسب عمله لغيره (مراجعة 2026-12-18، البند 5). يكتبه أول
-    // مرة إن لم يكن له اسم، والعميل يعدّل اسمه كما كان
+    // الموظف لا يكتب اسمه ولا يغيّره، فيُنسب عمله لغيره (البند 5، وD-039): الإدارة تسمّيه
+    // وتعدّله بصلاحية المستخدمين. والعميل يعدّل اسمه كما كان
     function ownNameChangeOk() {
       return resource.data.get('role', 'customer') == 'customer' ||
-        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['name']) ||
-        !realName(resource.data.get('name', ''));
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['name']);
     }
 
     // صلاحيات المدير الممنوحة (البند 6): غير مدير النظام لا ينشئ مديراً بكل الصلاحيات (الخريطة
