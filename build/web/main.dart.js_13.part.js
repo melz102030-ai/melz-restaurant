@@ -7,21 +7,21 @@ _.d=null
 _.e=$
 _.c=_.a=null
 _.$ti=d},
-bHo:function bHo(d){this.a=d},
-bHn:function bHn(d,e){this.a=d
-this.b=e},
 bHq:function bHq(d){this.a=d},
-bHl:function bHl(d,e,f){this.a=d
+bHp:function bHp(d,e){this.a=d
+this.b=e},
+bHs:function bHs(d){this.a=d},
+bHn:function bHn(d,e,f){this.a=d
 this.b=e
 this.c=f},
-bHp:function bHp(d){this.a=d},
-bHm:function bHm(d){this.a=d},
+bHr:function bHr(d){this.a=d},
+bHo:function bHo(d){this.a=d},
 WS:function WS(d,e,f,g){var _=this
 _.e=d
 _.c=e
 _.a=f
 _.$ti=g},
-bVg(d,e){var x,w,v,u,t,s,r="createdAt",q="updatedAt",p=J.a7(d),o=p.i(d,"customerId")
+bVi(d,e){var x,w,v,u,t,s,r="createdAt",q="updatedAt",p=J.a7(d),o=p.i(d,"customerId")
 if(o==null)o=""
 x=p.i(d,"customerName")
 if(x==null)x=""
@@ -68,7 +68,7 @@ ar(){var x,w=this
 w.aD()
 x=w.a
 x.toString
-x=B.bZL(x.$ti.c)
+x=B.bZN(x.$ti.c)
 w.e=x
 w.CC()},
 aO(d){var x,w=this
@@ -77,7 +77,7 @@ if(d.c!==w.a.c){if(w.d!=null){w.a4v()
 w.a.toString
 x=w.e
 x===$&&B.b()
-w.e=new B.fJ(D.xS,x.b,x.c,x.d,x.$ti)}w.CC()}},
+w.e=new B.fJ(D.xT,x.b,x.c,x.d,x.$ti)}w.CC()}},
 B(d){var x,w=this.a
 w.toString
 x=this.e
@@ -86,7 +86,7 @@ return w.zI(d,x)},
 m(){this.a4v()
 this.ap()},
 CC(){var x,w=this
-w.d=w.a.c.m7(new A.bHo(w),new A.bHp(w),new A.bHq(w))
+w.d=w.a.c.m7(new A.bHq(w),new A.bHr(w),new A.bHs(w))
 w.a.toString
 x=w.e
 x===$&&B.b()
@@ -102,42 +102,42 @@ A.akl.prototype={
 L(){return"SupportSenderRole."+this.b}}
 A.pA.prototype={
 eR(){var x=this,w=x.d
-return B.ad(["senderRole",x.a.b,"senderName",x.b,"text",x.c,"createdAt",B.ix(1000*w.a+w.b)],y.w,y.b)}}
+return B.ad(["senderRole",x.a.b,"senderName",x.b,"text",x.c,"createdAt",B.iy(1000*w.a+w.b)],y.w,y.b)}}
 A.dL.prototype={
 eR(){var x,w,v,u=this,t=u.r
-t=B.ix(1000*t.a+t.b)
+t=B.iy(1000*t.a+t.b)
 x=u.w
-x=B.ix(1000*x.a+x.b)
+x=B.iy(1000*x.a+x.b)
 w=u.x
 v=B.T(w).h("E<1,a4<c,@>>")
 w=B.P(new B.E(w,new A.b9q(),v),v.h("az.E"))
 return B.ad(["customerId",u.b,"customerName",u.c,"customerPhone",u.d,"category",u.e,"status",u.f.b,"createdAt",t,"updatedAt",x,"messages",w],y.w,y.b)}}
 var z=a.updateTypes(["pA(@)","a4<c,@>(pA)"])
-A.bHo.prototype={
+A.bHq.prototype={
 $1(d){var x=this.a
-x.u(new A.bHn(x,d))},
+x.u(new A.bHp(x,d))},
 $S(){return this.a.$ti.h("~(1)")}}
-A.bHn.prototype={
+A.bHp.prototype={
 $0(){var x=this.a,w=x.a
 w.toString
 x.e===$&&B.b()
 x.e=new B.fJ(C.Ez,this.b,null,null,w.$ti.h("fJ<1>"))},
 $S:0}
-A.bHq.prototype={
+A.bHs.prototype={
 $2(d,e){var x=this.a
-x.u(new A.bHl(x,d,e))},
+x.u(new A.bHn(x,d,e))},
 $S:15}
-A.bHl.prototype={
+A.bHn.prototype={
 $0(){var x=this.a,w=x.a
 w.toString
 x.e===$&&B.b()
 x.e=new B.fJ(C.Ez,null,this.b,this.c,w.$ti.h("fJ<1>"))},
 $S:0}
-A.bHp.prototype={
+A.bHr.prototype={
 $0(){var x=this.a
-x.u(new A.bHm(x))},
+x.u(new A.bHo(x))},
 $S:0}
-A.bHm.prototype={
+A.bHo.prototype={
 $0(){var x,w=this.a
 w.a.toString
 x=w.e
@@ -145,7 +145,7 @@ x===$&&B.b()
 w.e=new B.fJ(D.lY,x.b,x.c,x.d,x.$ti)},
 $S:0}
 A.b9p.prototype={
-$1(d){var x,w="createdAt",v=B.f_(y.B.a(d),y.w,y.b),u=J.f(v.i(0,"senderRole"),"admin")?C.lg:C.wm,t=v.i(0,"senderName")
+$1(d){var x,w="createdAt",v=B.eZ(y.B.a(d),y.w,y.b),u=J.f(v.i(0,"senderRole"),"admin")?C.lg:C.wm,t=v.i(0,"senderName")
 if(t==null)t=""
 x=v.i(0,"text")
 if(x==null)x=""
@@ -156,9 +156,9 @@ $1(d){return d.eR()},
 $S:z+1};(function inheritance(){var x=a.inherit,w=a.inheritMany
 x(A.tU,B.N)
 x(A.a2S,B.W)
-w(B.hR,[A.bHo,A.b9p,A.b9q])
-w(B.kQ,[A.bHn,A.bHl,A.bHp,A.bHm])
-x(A.bHq,B.kt)
+w(B.hR,[A.bHq,A.b9p,A.b9q])
+w(B.kQ,[A.bHp,A.bHn,A.bHr,A.bHo])
+x(A.bHs,B.kt)
 x(A.WS,A.tU)
 w(B.rt,[A.akn,A.akl])
 w(B.A,[A.pA,A.dL])})()
@@ -169,5 +169,5 @@ C.wm=new A.akl(0,"customer")
 C.lg=new A.akl(1,"admin")
 C.i3=new A.akn(0,"open")
 C.nl=new A.akn(1,"closed")})();(function lazyInitializers(){var x=a.lazyFinal
-x($,"cBS","OB",()=>B.qw())})()};
-(a=>{a["J5Ss9AW7HCJfmY7nkXKKxEy0gP8="]=a.current})($__dart_deferred_initializers__);
+x($,"cBU","OB",()=>B.qw())})()};
+(a=>{a["zfBpt+g/Z6r2ahs3uL56LOeVduc="]=a.current})($__dart_deferred_initializers__);
