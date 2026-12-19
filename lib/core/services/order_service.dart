@@ -391,8 +391,22 @@ class OrderService {
       tx.update(ref, {
         'status': to.name,
         'updatedAt': Timestamp.fromDate(DateTime.now()),
+        if (to == OrderStatus.cancelled) ...await _cancelStamp(tx),
       });
     });
+  }
+
+  // من ألغى الطلب ومتى، باسمه كما في ملفه، فالقواعد تقارنه به وترفض إلغاء الموظف بدونه
+  // (المراجعة المستقلة 2026-12-19، البند 1)
+  static Future<Map<String, dynamic>> _cancelStamp([Transaction? tx]) async {
+    final uid = FirebaseAuth.instance.currentUser!.uid;
+    final ref = _db.collection('users').doc(uid);
+    final data = (tx != null ? await tx.get(ref) : await ref.get()).data();
+    return {
+      'cancelledBy': uid,
+      'cancelledByName': data != null && data.containsKey('name') ? data['name'] : '',
+      'cancelledAt': FieldValue.serverTimestamp(),
+    };
   }
 
   // العميل يوافق على إزالة الأصناف غير المتوفرة — الخادم يحذفها ويعيد الحساب،
@@ -407,6 +421,7 @@ class OrderService {
     await _db.collection(_colOrders).doc(orderId).update({
       'status': OrderStatus.cancelled.name,
       'updatedAt': Timestamp.fromDate(DateTime.now()),
+      ...await _cancelStamp(),
     });
   }
 

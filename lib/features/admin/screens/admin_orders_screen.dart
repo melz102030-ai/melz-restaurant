@@ -386,6 +386,15 @@ class _AdminOrderCardState extends State<_AdminOrderCard> {
                       ],
                     ),
                   ],
+                  // من ألغى الطلب ومتى، قبل أي استرجاع (المراجعة المستقلة 2026-12-19، البند 1)
+                  if (order.status == OrderStatus.cancelled && order.cancelledByName != null) ...[
+                    Divider(height: 16, color: line),
+                    Text(
+                      'ألغاه: ${order.cancelledByName!.isEmpty ? 'غير معروف' : order.cancelledByName}'
+                      '${order.cancelledAt != null ? ' · ${_timeLabel(order.cancelledAt!)}' : ''}',
+                      style: TextStyle(color: AppColors.error, fontSize: 13, fontWeight: FontWeight.w600),
+                    ),
+                  ],
                   if (order.paymentMethod == PaymentMethod.manualBankTransfer) ...[
                     Divider(height: 16, color: line),
                     _PaymentReceiptRow(order: order),
