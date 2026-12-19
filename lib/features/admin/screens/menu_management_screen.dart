@@ -1294,6 +1294,7 @@ class _MenuItemDialogState extends ConsumerState<_MenuItemDialog>
               allowQuantity: g.allowQuantity,
               kitchenControl: g.kitchenControl,
               showFree: g.showFree,
+              hidePlus: g.hidePlus,
               options: g.options
                   .map((o) => ItemOption(
                         id: _uuid.v4(),
@@ -1441,7 +1442,7 @@ class _OptionGroupTile extends StatelessWidget {
                 style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
             trailing: opt.priceAdjustment != 0
                 ? Text(
-                    '${opt.priceAdjustment > 0 ? '+' : ''}${opt.priceAdjustment.toStringAsFixed(0)} ر',
+                    '${opt.priceAdjustment > 0 && !group.hidePlus ? '+' : ''}${opt.priceAdjustment.toStringAsFixed(0)} ر',
                     style: TextStyle(color: AppColors.success, fontSize: 12),
                   )
                 : group.showFree
@@ -1481,6 +1482,7 @@ class _OptionGroupDialogState extends State<_OptionGroupDialog> {
   bool _allowQuantity = false;
   bool _kitchenControl = false;
   bool _showFree = false;
+  bool _hidePlus = false;
   List<ItemOption> _options = [];
   String? _error;
 
@@ -1494,6 +1496,7 @@ class _OptionGroupDialogState extends State<_OptionGroupDialog> {
       _allowQuantity = widget.group!.allowQuantity;
       _kitchenControl = widget.group!.kitchenControl;
       _showFree = widget.group!.showFree;
+      _hidePlus = widget.group!.hidePlus;
       _options = List.from(widget.group!.options);
     }
   }
@@ -1520,6 +1523,7 @@ class _OptionGroupDialogState extends State<_OptionGroupDialog> {
         allowQuantity: _allowQuantity,
         kitchenControl: _kitchenControl,
         showFree: _showFree,
+        hidePlus: _hidePlus,
       ),
     );
   }
@@ -1667,6 +1671,17 @@ class _OptionGroupDialogState extends State<_OptionGroupDialog> {
                         Switch(
                           value: _showFree,
                           onChanged: (v) => setState(() => _showFree = v),
+                        ),
+                      ],
+                    ),
+                    Row(
+                      children: [
+                        Text('إخفاء علامة + من السعر:',
+                            style: TextStyle(color: AppColors.textSecondary)),
+                        const Spacer(),
+                        Switch(
+                          value: _hidePlus,
+                          onChanged: (v) => setState(() => _hidePlus = v),
                         ),
                       ],
                     ),
