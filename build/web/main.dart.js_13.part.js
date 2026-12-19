@@ -77,7 +77,7 @@ if(d.c!==w.a.c){if(w.d!=null){w.a4v()
 w.a.toString
 x=w.e
 x===$&&B.b()
-w.e=new B.fJ(D.xR,x.b,x.c,x.d,x.$ti)}w.CC()}},
+w.e=new B.fJ(D.xS,x.b,x.c,x.d,x.$ti)}w.CC()}},
 B(d){var x,w=this.a
 w.toString
 x=this.e
@@ -145,7 +145,7 @@ x===$&&B.b()
 w.e=new B.fJ(D.lY,x.b,x.c,x.d,x.$ti)},
 $S:0}
 A.b9p.prototype={
-$1(d){var x,w="createdAt",v=B.f_(y.B.a(d),y.w,y.b),u=J.f(v.i(0,"senderRole"),"admin")?C.lg:C.wl,t=v.i(0,"senderName")
+$1(d){var x,w="createdAt",v=B.f_(y.B.a(d),y.w,y.b),u=J.f(v.i(0,"senderRole"),"admin")?C.lg:C.wm,t=v.i(0,"senderName")
 if(t==null)t=""
 x=v.i(0,"text")
 if(x==null)x=""
@@ -165,9 +165,9 @@ w(B.A,[A.py,A.dL])})()
 B.nv(b.typeUniverse,JSON.parse('{"tU":{"N":[],"d":[]},"a2R":{"W":["tU<1,2>"]},"WR":{"tU":["1","fJ<1>"],"N":[],"d":[],"tU.T":"1","tU.S":"fJ<1>"}}'))
 var y={B:B.aa("a4<@,@>"),w:B.aa("c"),v:B.aa("py"),F:B.aa("hx"),b:B.aa("@"),d:B.aa("n<@>?")};(function constants(){C.Ez=new B.HJ(2,"active")
 C.Gp=new B.ae(58737,"MaterialIcons",null,!0)
-C.wl=new A.akk(0,"customer")
+C.wm=new A.akk(0,"customer")
 C.lg=new A.akk(1,"admin")
 C.i3=new A.akm(0,"open")
 C.nl=new A.akm(1,"closed")})();(function lazyInitializers(){var x=a.lazyFinal
-x($,"cBV","Oz",()=>B.qx())})()};
-(a=>{a["w52F42Coll1WLiOO91UCjYsuKWI="]=a.current})($__dart_deferred_initializers__);
+x($,"cBV","OA",()=>B.qx())})()};
+(a=>{a["AoJxBHR282lSVS2XEG5SNc9Adc4="]=a.current})($__dart_deferred_initializers__);

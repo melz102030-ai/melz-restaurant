@@ -148,10 +148,11 @@ function nextOpeningShift(s) {
 function scheduleLabel(s) {
   var openLabel, closeLabel;
   if (hasDetailedHours(s)) {
-    var next = nextOpeningShift(s);
-    openLabel = next ? fmtHHMM(next.open) : fmtHHMM(s.openTime);
-    var cur = currentOpenShift(s);
-    closeLabel = cur ? fmtHHMM(cur.close) : fmtHHMM(s.closeTime);
+    // الفترة الحالية إن كان مفتوحاً، وإلا الفترة القادمة كاملة من جدول
+    // «ساعات العمل»، لا وقت الإغلاق العام القديم
+    var shift = currentOpenShift(s) || nextOpeningShift(s);
+    openLabel = fmtHHMM(shift ? shift.open : s.openTime);
+    closeLabel = fmtHHMM(shift ? shift.close : s.closeTime);
   } else {
     openLabel = fmtHHMM(s.openTime);
     closeLabel = fmtHHMM(s.closeTime);
