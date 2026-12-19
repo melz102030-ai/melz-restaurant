@@ -1274,8 +1274,11 @@ class _ItemOptionsViewState extends ConsumerState<ItemOptionsView> {
             ),
             const SizedBox(height: 8),
             // الخيار الذي أوقفه المطبخ يبقى ظاهراً رمادياً بعبارة "نفدت الكمية"
-            // كالصنف النافد، ولا يُختار
-            ...group.options.map((opt) {
+            // كالصنف النافد، ولا يُختار، وينتقل لآخر المجموعة
+            ...[
+              ...group.options.where((o) => o.isAvailable),
+              ...group.options.where((o) => !o.isAvailable),
+            ].map((opt) {
               final soldOut = !opt.isAvailable;
               final selected = _selections[group.id]?.contains(opt.id) ?? false;
               return GestureDetector(
