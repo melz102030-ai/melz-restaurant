@@ -548,11 +548,11 @@ test("صلاحيات المدراء: حماية المدير الأعلى ومس
 
 test("لا أحد يغيّر رقمه بنفسه، موظفاً كان أو عميلاً، ولا يأخذ أحد رقم المدير الأعلى", async () => {
   await assertFails(updateDoc(doc(staff("kitchen1"), "users/kitchen1"), { phone: "0599999999" }));
-  // الموظف لا يغيّر اسمه بنفسه (البند 5)، ويكتبه أول مرة إن كان رقماً أو فارغاً
+  // الموظف لا يكتب اسمه ولا يغيّره (البند 5، وD-039)، ولو كان مكانه رقمه. الإدارة تسمّيه
   await assertFails(updateDoc(doc(staff("kitchen1"), "users/kitchen1"), { name: "اسم جديد" }));
   await seed((d) => setDoc(doc(d, "users/kitchen2"), { role: "kitchen", name: "0566666667", phone: "0566666667" }));
-  await assertSucceeds(updateDoc(doc(staff("kitchen2"), "users/kitchen2"), { name: "خالد" }));
-  await assertFails(updateDoc(doc(staff("kitchen2"), "users/kitchen2"), { name: "سعد" }));
+  await assertFails(updateDoc(doc(staff("kitchen2"), "users/kitchen2"), { name: "خالد" }));
+  await assertSucceeds(updateDoc(doc(staff("usersAdmin"), "users/kitchen2"), { name: "خالد" }));
   // العميل: رقمه هو رقم الدخول برمز التحقق، فلا يغيّره ولا يمسحه
   await assertFails(updateDoc(doc(guest("guest1"), "users/guest1"), { phone: "0522222222" }));
   await assertFails(updateDoc(doc(guest("guest1"), "users/guest1"), { phone: null }));
