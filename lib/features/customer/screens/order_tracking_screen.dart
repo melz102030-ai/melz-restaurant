@@ -438,7 +438,7 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
                           border: Border.all(color: AppColors.purple.withOpacity(0.3)),
                         ),
                         child: Text(
-                          'طلبك على وشك أن يجهز، بقي القليل',
+                          order.orderType == OrderType.pickup ? 'لحظات ويجهز طلبك، اتجه للفرع' : 'طلبك على وشك أن يجهز، بقي القليل',
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             color: AppColors.purple,
