@@ -84,8 +84,14 @@ function fmtHHMM(hhmm) {
   var h12 = h === 0 ? 12 : (h > 12 ? h - 12 : h);
   return h12 + ':' + String(m).padStart(2, '0') + ' ' + (isPm ? 'م' : 'ص');
 }
-function hasDetailedHours(s) { return s.workingHours && Object.keys(s.workingHours).length > 0; }
-function dayShifts(s, date) { return (s.workingHours && s.workingHours[DAY_KEYS[date.getDay()]]) || []; }
+// الجدول المؤقت يطغى حتى موعده، ثم يعود الجدول المفعَّل وحده (activeHours في الخادم)
+function activeHours(s) {
+  var until = s.tempHoursUntil && s.tempHoursUntil.toDate ? s.tempHoursUntil.toDate() : null;
+  var temp = s.tempWorkingHours;
+  return temp && Object.keys(temp).length > 0 && until && until > new Date() ? temp : s.workingHours;
+}
+function hasDetailedHours(s) { var h = activeHours(s); return !!h && Object.keys(h).length > 0; }
+function dayShifts(s, date) { var h = activeHours(s); return (h && h[DAY_KEYS[date.getDay()]]) || []; }
 // «مشغول» من المطبخ حتى وقت محدد، ثم يعود وحده (D-033)
 function busyUntil(s) {
   var t = s.busyUntil && s.busyUntil.toDate ? s.busyUntil.toDate() : null;
@@ -446,7 +452,8 @@ function businessDayStart(s, now) {
   }
   var shifts = [];
   if (hasDetailedHours(s)) {
-    Object.keys(s.workingHours).forEach(function (k) { shifts = shifts.concat(s.workingHours[k] || []); });
+    var hours = activeHours(s);
+    Object.keys(hours).forEach(function (k) { shifts = shifts.concat(hours[k] || []); });
   } else {
     shifts.push({ open: s.openTime, close: s.closeTime });
   }

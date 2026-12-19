@@ -2,7 +2,7 @@
 // قراءة فقط: لا يلغي طلباً، ولا يسترجع مبلغاً، ولا يغيّر إعداداً من تيليجرام.
 // لا يرسل اسم عميل ولا جواله، فالمجموعة خارج نظامنا. ولا يجيب إلا المجموعة المربوطة.
 import { paymentList, isOnlineMethod, safeEqual, secretKeyOk, toHalalas } from "./payments.js";
-import { isRestaurantOpen } from "./pricing.js";
+import { activeHours, isRestaurantOpen } from "./pricing.js";
 import { dayRange } from "./reconcile.js";
 import { hasAdminPermission } from "./staff.js";
 
@@ -422,7 +422,7 @@ const minutesOf = (hhmm) => {
 
 // يوم العمل كما في التقارير: يبدأ عند آخر إغلاق بعد منتصف الليل (settings_model.dart)
 export function businessDayStart(settings, at) {
-  const hours = settings?.workingHours;
+  const hours = activeHours(settings, at.getTime());
   const detailed = hours && typeof hours === "object" && Object.keys(hours).length > 0;
   const shifts = detailed
     ? Object.values(hours).flat().map((s) => [s?.open, s?.close])

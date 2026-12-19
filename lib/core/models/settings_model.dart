@@ -52,6 +52,9 @@ class RestaurantSettings {
   final bool useDeliveryZones;
   // جدول عمل تفصيلي: مفتاح اليوم (sun..sat) → قائمة شفتات ذلك اليوم (فارغة = عطلة)
   final Map<String, List<WorkShift>> workingHours;
+  // جدول مؤقت حتى tempHoursUntil، تكتبه شاشة ساعات العمل وحدها (لا يُرسل في toMap)
+  final Map<String, List<WorkShift>> tempWorkingHours;
+  final DateTime? tempHoursUntil;
   final CashPaymentPolicy cashPaymentPolicy;
   // أيقونتا لعبة "احمِ القلب" (اللعب أثناء الانتظار) — تصميم مخصَّص من
   // الأدمن بدل الشكل الافتراضي (قلب Material + علامة X)؛ null = الافتراضي
@@ -105,6 +108,8 @@ class RestaurantSettings {
     this.restaurantLng,
     this.useDeliveryZones = false,
     this.workingHours = const {},
+    this.tempWorkingHours = const {},
+    this.tempHoursUntil,
     this.cashPaymentPolicy = CashPaymentPolicy.both,
     this.gameHeartImageUrl,
     this.gameObstacleImageUrl,
@@ -167,7 +172,14 @@ class RestaurantSettings {
 
   // هل الجدول التفصيلي (شفتات لكل يوم) مُفعَّل؟ — يُفعَّل تلقائياً بمجرد أول حفظ
   // من شاشة "ساعات العمل"، ويأخذ الأولوية على openTime/closeTime القديمة
-  bool get hasDetailedHours => workingHours.isNotEmpty;
+  bool get hasDetailedHours => activeHours.isNotEmpty;
+
+  // الجدول المؤقت يطغى حتى موعده، ثم يعود الجدول المفعَّل وحده (activeHours في الخادم)
+  Map<String, List<WorkShift>> get activeHours => tempWorkingHours.isNotEmpty &&
+          tempHoursUntil != null &&
+          tempHoursUntil!.isAfter(DateTime.now())
+      ? tempWorkingHours
+      : workingHours;
 
   // هل يستطيع هذا العميل الطلب الآن؟ الخادم يطبّق الشرط نفسه (priceOrder)
   bool openFor({required bool tester}) => maintenanceMode ? tester : effectivelyOpen;
@@ -204,7 +216,7 @@ class RestaurantSettings {
     }
 
     final shifts = hasDetailedHours
-        ? workingHours.values.expand((s) => s).map((s) => (s.open, s.close))
+        ? activeHours.values.expand((s) => s).map((s) => (s.open, s.close))
         : [(openTime, closeTime)];
     var start = 0;
     for (final (open, close) in shifts) {
@@ -268,7 +280,7 @@ class RestaurantSettings {
   WorkShift? get _currentOpenShift {
     if (!hasDetailedHours) return null;
     final now = _riyadhNow();
-    final todayShifts = workingHours[dayKeyForWeekday(now.weekday)] ?? const [];
+    final todayShifts = activeHours[dayKeyForWeekday(now.weekday)] ?? const [];
     for (final s in todayShifts) {
       final open = _parseHHMM(s.open, now);
       final close = _parseHHMM(s.close, now);
@@ -281,7 +293,7 @@ class RestaurantSettings {
     }
     // فترة بدأت أمس وتمتد لبعد منتصف الليل ولا تزال سارية الآن
     final yesterday = now.subtract(const Duration(days: 1));
-    final yesterdayShifts = workingHours[dayKeyForWeekday(yesterday.weekday)] ?? const [];
+    final yesterdayShifts = activeHours[dayKeyForWeekday(yesterday.weekday)] ?? const [];
     for (final s in yesterdayShifts) {
       final open = _parseHHMM(s.open, yesterday);
       final closeYesterday = _parseHHMM(s.close, yesterday);
@@ -302,7 +314,7 @@ class RestaurantSettings {
     final now = _riyadhNow();
     for (var dayOffset = 0; dayOffset < 8; dayOffset++) {
       final day = now.add(Duration(days: dayOffset));
-      final shifts = workingHours[dayKeyForWeekday(day.weekday)] ?? const [];
+      final shifts = activeHours[dayKeyForWeekday(day.weekday)] ?? const [];
       WorkShift? best;
       DateTime? bestOpen;
       for (final s in shifts) {
@@ -398,6 +410,8 @@ class RestaurantSettings {
       restaurantLng: (map['restaurantLng'] as num?)?.toDouble(),
       useDeliveryZones: map['useDeliveryZones'] ?? false,
       workingHours: _workingHoursFromMap(map['workingHours']),
+      tempWorkingHours: _workingHoursFromMap(map['tempWorkingHours']),
+      tempHoursUntil: _dateOf(map['tempHoursUntil']),
       cashPaymentPolicy: _cashPolicyFromMap(map['cashPaymentPolicy']),
       gameHeartImageUrl: map['gameHeartImageUrl'],
       gameObstacleImageUrl: map['gameObstacleImageUrl'],
@@ -514,6 +528,8 @@ class RestaurantSettings {
       restaurantLng: restaurantLng ?? this.restaurantLng,
       useDeliveryZones: useDeliveryZones ?? this.useDeliveryZones,
       workingHours: workingHours ?? this.workingHours,
+      tempWorkingHours: tempWorkingHours,
+      tempHoursUntil: tempHoursUntil,
       cashPaymentPolicy: cashPaymentPolicy ?? this.cashPaymentPolicy,
       gameHeartImageUrl: gameHeartImageUrl ?? this.gameHeartImageUrl,
       gameObstacleImageUrl: gameObstacleImageUrl ?? this.gameObstacleImageUrl,

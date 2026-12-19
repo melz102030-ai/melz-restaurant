@@ -78,6 +78,21 @@ class AdminWorkingHoursScreen extends ConsumerWidget {
         'تم الحذف');
   }
 
+  // حتى نهاية يوم يختاره المدير، ثم يعود الجدول المفعَّل وحده من الخادم
+  Future<void> _activateTemp(BuildContext context, HourSets all, HourSet set) async {
+    final now = DateTime.now();
+    final day = await showDatePicker(
+      context: context,
+      helpText: 'يعمل "${set.name}" حتى نهاية يوم',
+      firstDate: DateTime(now.year, now.month, now.day),
+      lastDate: now.add(const Duration(days: 365)),
+    );
+    if (day == null || !context.mounted) return;
+    final until = HourSets.endOfBusinessDay(day, set.hours);
+    await _save(context, all.copyWith(tempId: set.id, tempUntil: until),
+        'يعمل "${set.name}" حتى ${day.day}/${day.month}');
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final async = ref.watch(_hourSetsProvider);
@@ -91,11 +106,19 @@ class AdminWorkingHoursScreen extends ConsumerWidget {
           children: [
             const MaintenanceCard(),
             const SizedBox(height: 16),
-            for (final set in [all.active, ...all.sets.where((s) => s.id != all.activeId)])
+            for (final set in [
+              if (all.temp != null) all.temp!,
+              if (all.temp?.id != all.activeId) all.active,
+              ...all.sets.where((s) => s.id != all.activeId && s.id != all.temp?.id),
+            ])
               _HourSetCard(
                 set: set,
                 isMain: set.id == all.mainId,
                 isActive: set.id == all.activeId,
+                tempUntil: set.id == all.temp?.id ? all.tempUntil : null,
+                afterTemp: all.temp != null && set.id == all.activeId && set.id != all.temp!.id,
+                onTemp: () => _activateTemp(context, all, set),
+                onEndTemp: () => _save(context, all.copyWith(clearTemp: true), 'انتهى الجدول المؤقت'),
                 onEdit: () => _edit(context, all, set),
                 onActivate: () => _save(context, all.copyWith(activeId: set.id),
                     'صار "${set.name}" هو المفعَّل'),
@@ -103,7 +126,7 @@ class AdminWorkingHoursScreen extends ConsumerWidget {
                     'صار "${set.name}" هو الرئيسي'),
                 onDelete: () => _delete(context, all, set),
               ),
-            if (all.activeId != all.mainId)
+            if (all.activeId != all.mainId && all.temp == null)
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: OutlinedButton.icon(
@@ -156,10 +179,20 @@ List<(String days, String hours)> _summaryRows(Map<String, List<WorkShift>> hour
   return rows;
 }
 
+// آخر يوم يعمل فيه المؤقت بتوقيت الرياض (الموعد صباح اليوم التالي)
+String _untilLabel(DateTime until) {
+  final d = until.toUtc().add(const Duration(hours: 3)).subtract(const Duration(days: 1));
+  return '${d.day}/${d.month}';
+}
+
 class _HourSetCard extends StatelessWidget {
   final HourSet set;
   final bool isMain;
   final bool isActive;
+  final DateTime? tempUntil;
+  final bool afterTemp;
+  final VoidCallback onTemp;
+  final VoidCallback onEndTemp;
   final VoidCallback onEdit;
   final VoidCallback onActivate;
   final VoidCallback onMakeMain;
@@ -169,6 +202,10 @@ class _HourSetCard extends StatelessWidget {
     required this.set,
     required this.isMain,
     required this.isActive,
+    required this.tempUntil,
+    required this.afterTemp,
+    required this.onTemp,
+    required this.onEndTemp,
     required this.onEdit,
     required this.onActivate,
     required this.onMakeMain,
@@ -196,7 +233,9 @@ class _HourSetCard extends StatelessWidget {
         color: AppColors.cardBackground,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-            color: isActive ? AppColors.success.withValues(alpha: 0.45) : line),
+            color: (tempUntil != null || (isActive && !afterTemp))
+                ? AppColors.success.withValues(alpha: 0.45)
+                : line),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -209,7 +248,12 @@ class _HourSetCard extends StatelessWidget {
                     style: TextStyle(
                         color: AppColors.textPrimary, fontWeight: FontWeight.w700, fontSize: 15)),
               ),
-              if (isActive) _badge('مفعَّل', AppColors.success),
+              if (tempUntil != null)
+                _badge('مؤقت حتى ${_untilLabel(tempUntil!)}', AppColors.success)
+              else if (afterTemp)
+                _badge('يعود بعد المؤقت', AppColors.textSecondary)
+              else if (isActive)
+                _badge('مفعَّل', AppColors.success),
               if (isMain) _badge('الرئيسي', AppColors.purple),
               const Spacer(),
               IconButton(
@@ -217,19 +261,28 @@ class _HourSetCard extends StatelessWidget {
                 onPressed: onEdit,
                 icon: Icon(Icons.edit_outlined, size: 19, color: AppColors.textSecondary),
               ),
-              if (!isActive || !isMain)
+              if (tempUntil != null || !isActive || !isMain)
                 PopupMenuButton<String>(
                   icon: Icon(Icons.more_vert, size: 20, color: AppColors.textSecondary),
                   onSelected: (v) => switch (v) {
                     'activate' => onActivate(),
+                    'temp' => onTemp(),
+                    'endTemp' => onEndTemp(),
                     'main' => onMakeMain(),
                     _ => onDelete(),
                   },
                   itemBuilder: (_) => [
-                    if (!isActive) const PopupMenuItem(value: 'activate', child: Text('تفعيل')),
+                    if (tempUntil != null)
+                      const PopupMenuItem(value: 'endTemp', child: Text('إنهاء المؤقت الآن')),
+                    if (!isActive && tempUntil == null)
+                      const PopupMenuItem(value: 'activate', child: Text('تفعيل')),
+                    if (!isActive)
+                      PopupMenuItem(
+                          value: 'temp',
+                          child: Text(tempUntil == null ? 'تفعيل مؤقت حتى تاريخ' : 'تغيير تاريخ الانتهاء')),
                     if (!isMain)
                       const PopupMenuItem(value: 'main', child: Text('تعيين كرئيسي')),
-                    if (!isMain && !isActive)
+                    if (!isMain && !isActive && tempUntil == null)
                       const PopupMenuItem(value: 'delete', child: Text('حذف')),
                   ],
                 ),

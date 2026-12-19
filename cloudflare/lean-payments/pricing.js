@@ -388,12 +388,20 @@ export function busyUntil(settings, nowMs = Date.now()) {
   return Number.isFinite(until) && until > nowMs ? new Date(until) : null;
 }
 
+// جدول مؤقت يحدده المدير حتى موعد، ثم يعود الجدول المفعَّل (workingHours) وحده (D-036)
+export function activeHours(settings, nowMs = Date.now()) {
+  const until = settings?.tempHoursUntil ? new Date(settings.tempHoursUntil).getTime() : NaN;
+  const temp = settings?.tempWorkingHours;
+  const hasTemp = temp && typeof temp === "object" && Object.keys(temp).length > 0;
+  return hasTemp && Number.isFinite(until) && until > nowMs ? temp : settings?.workingHours;
+}
+
 export function isRestaurantOpen(settings, nowMs = Date.now()) {
   if (settings.isOpen === false || settings.allowOrders === false || busyUntil(settings, nowMs) || kitchenOffline(settings)) return false;
 
   const riyadh = new Date(nowMs + RIYADH_OFFSET_MS);
   const nowMin = riyadh.getUTCHours() * 60 + riyadh.getUTCMinutes() + riyadh.getUTCSeconds() / 60;
-  const hours = settings.workingHours;
+  const hours = activeHours(settings, nowMs);
 
   if (hours && typeof hours === "object" && Object.keys(hours).length > 0) {
     const days = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];

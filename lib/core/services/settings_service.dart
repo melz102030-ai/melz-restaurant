@@ -50,6 +50,9 @@ class SettingsService {
         'activeHourSetId': h.activeId,
         'workingHours': HourSet.hoursToMap(h.active.hours),
         'allowOrders': true,
+        'tempHourSetId': h.temp?.id,
+        'tempWorkingHours': h.temp == null ? <String, dynamic>{} : HourSet.hoursToMap(h.temp!.hours),
+        'tempHoursUntil': h.temp == null ? null : Timestamp.fromDate(h.tempUntil!),
       });
 
   // ─── وضع «صيانة وتحديث» ─────────────────────────────────────────────────────

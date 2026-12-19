@@ -44,8 +44,25 @@ class HourSets {
   final List<HourSet> sets;
   final String mainId;
   final String activeId;
+  // جدول مؤقت يطغى على المفعَّل حتى tempUntil، ثم يعود المفعَّل وحده
+  final String? tempId;
+  final DateTime? tempUntil;
 
-  const HourSets({required this.sets, required this.mainId, required this.activeId});
+  const HourSets({
+    required this.sets,
+    required this.mainId,
+    required this.activeId,
+    this.tempId,
+    this.tempUntil,
+  });
+
+  HourSet? get temp {
+    if (tempId == null || tempUntil == null || !tempUntil!.isAfter(DateTime.now())) return null;
+    for (final s in sets) {
+      if (s.id == tempId) return s;
+    }
+    return null;
+  }
 
   HourSet get main => sets.firstWhere((s) => s.id == mainId, orElse: () => sets.first);
   HourSet get active => sets.firstWhere((s) => s.id == activeId, orElse: () => main);
@@ -87,12 +104,56 @@ class HourSets {
     final activeId = sets.any((s) => s.id == m['activeHourSetId'])
         ? m['activeHourSetId'] as String
         : mainId;
-    return HourSets(sets: sets, mainId: mainId, activeId: activeId);
+    DateTime? until;
+    try {
+      final t = m['tempHoursUntil'];
+      until = t == null ? null : (t is DateTime ? t : (t as dynamic).toDate() as DateTime);
+    } catch (_) {}
+    return HourSets(
+      sets: sets,
+      mainId: mainId,
+      activeId: activeId,
+      tempId: m['tempHourSetId'] as String?,
+      tempUntil: until,
+    );
   }
 
-  HourSets copyWith({List<HourSet>? sets, String? mainId, String? activeId}) => HourSets(
+  HourSets copyWith({
+    List<HourSet>? sets,
+    String? mainId,
+    String? activeId,
+    String? tempId,
+    DateTime? tempUntil,
+    bool clearTemp = false,
+  }) =>
+      HourSets(
         sets: sets ?? this.sets,
         mainId: mainId ?? this.mainId,
         activeId: activeId ?? this.activeId,
+        tempId: clearTemp ? null : (tempId ?? this.tempId),
+        tempUntil: clearTemp ? null : (tempUntil ?? this.tempUntil),
       );
+
+  // آخر إغلاق بعد منتصف الليل في الجدول (بالدقائق)، لينتهي المؤقت بنهاية آخر وردية
+  static int nightEndMinutes(Map<String, List<WorkShift>> hours) {
+    int min(String hhmm) {
+      final p = hhmm.trim().split(':');
+      final h = p.length == 2 ? int.tryParse(p[0]) : null;
+      final m = p.length == 2 ? int.tryParse(p[1]) : null;
+      return h == null || m == null ? -1 : h * 60 + m;
+    }
+
+    var end = 0;
+    for (final s in hours.values.expand((l) => l)) {
+      final o = min(s.open), c = min(s.close);
+      if (o >= 0 && c >= 0 && c < o && c > end) end = c;
+    }
+    return end;
+  }
+
+  // نهاية يوم العمل لتاريخ بتوقيت الرياض: صباح اليوم التالي بعد آخر وردية ليلية
+  static DateTime endOfBusinessDay(DateTime day, Map<String, List<WorkShift>> hours) =>
+      DateTime.utc(day.year, day.month, day.day + 1)
+          .add(Duration(minutes: nightEndMinutes(hours)))
+          .subtract(const Duration(hours: 3));
 }

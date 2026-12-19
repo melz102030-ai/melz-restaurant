@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   priceOrder,
   isRestaurantOpen,
+  activeHours,
   distanceKm,
   removeUnavailableItems,
   setOptionAvailability,
@@ -263,6 +264,27 @@ test("أوقات العمل بتوقيت الرياض بغض النظر عن ا�
     }),
     "restaurant-closed"
   );
+});
+
+test("جدول مؤقت: يطغى على الجدول المفعَّل حتى موعده، ثم يعود الجدول المفعَّل وحده", () => {
+  const at = (iso) => Date.parse(iso);
+  // الثلاثاء 2026-11-03: الأساسي 16:00 - 23:30، والمؤقت 20:00 - 03:00
+  const s = {
+    workingHours: { tue: [{ open: "16:00", close: "23:30" }] },
+    tempWorkingHours: { tue: [{ open: "20:00", close: "03:00" }] },
+    tempHoursUntil: "2026-11-04T00:30:00Z",
+  };
+  assert.equal(isRestaurantOpen(s, at("2026-11-03T14:00:00Z")), false, "17:00 مغلق في المؤقت ومفتوح في الأساسي");
+  assert.equal(isRestaurantOpen(s, at("2026-11-03T21:00:00Z")), true, "00:00 مفتوح في المؤقت ومغلق في الأساسي");
+  assert.equal(activeHours(s, at("2026-11-04T00:29:00Z")), s.tempWorkingHours, "03:29 قبل الموعد");
+  assert.equal(activeHours(s, at("2026-11-04T00:30:00Z")), s.workingHours, "عند الموعد يعود الأساسي");
+  assert.equal(isRestaurantOpen(s, at("2026-11-10T14:00:00Z")), true, "الثلاثاء التالي 17:00 بالأساسي");
+  // موعد غير صالح أو جدول مؤقت فارغ لا يغيّر شيئاً
+  assert.equal(activeHours({ ...s, tempHoursUntil: null }, at("2026-11-03T21:00:00Z")), s.workingHours);
+  assert.equal(activeHours({ ...s, tempHoursUntil: "x" }, at("2026-11-03T21:00:00Z")), s.workingHours);
+  assert.equal(activeHours({ ...s, tempWorkingHours: {} }, at("2026-11-03T21:00:00Z")), s.workingHours);
+  // الإغلاق اليدوي يبقى فوق الجدول المؤقت
+  assert.equal(isRestaurantOpen({ ...s, isOpen: false }, at("2026-11-03T21:00:00Z")), false);
 });
 
 test("مشغول من المطبخ: يُرفض الطلب حتى انتهاء المدة برسالة بوقت العودة، ثم يُقبل وحده", () => {
