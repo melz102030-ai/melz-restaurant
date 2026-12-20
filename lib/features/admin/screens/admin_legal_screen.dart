@@ -6,6 +6,7 @@ import '../../../core/providers/legal_provider.dart';
 import '../../../core/services/legal_service.dart';
 import '../../../shared/widgets/app_button.dart';
 import '../../../shared/widgets/loading_widget.dart';
+import '../widgets/admin_nav_list.dart';
 
 class AdminLegalScreen extends ConsumerStatefulWidget {
   const AdminLegalScreen({super.key});
@@ -35,6 +36,7 @@ class _AdminLegalScreenState extends ConsumerState<AdminLegalScreen>
     return Scaffold(
       appBar: AppBar(
         title: const Text('السياسات والشروط'),
+        leading: const AdminBackButton('/admin/advanced'),
         bottom: TabBar(
           controller: _tab,
           tabs: const [

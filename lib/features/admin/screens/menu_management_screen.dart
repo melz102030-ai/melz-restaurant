@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_animate/flutter_animate.dart';
-import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:uuid/uuid.dart';
@@ -12,7 +11,6 @@ import '../../../core/models/menu_item_model.dart';
 import '../../../core/models/option_group_model.dart';
 import '../../../core/services/menu_service.dart';
 import '../../../core/services/cloudinary_service.dart';
-import '../../../core/services/excel_import_service.dart';
 import '../../../features/customer/providers/menu_provider.dart';
 import '../../../core/providers/app_theme_provider.dart';
 import '../../../shared/utils/async_utils.dart';
@@ -61,18 +59,6 @@ class _MenuManagementScreenState extends ConsumerState<MenuManagementScreen>
             Tab(text: 'التركيبات'),
           ],
         ),
-        actions: [
-          IconButton(
-            onPressed: () => ExcelImportService.downloadTemplate(),
-            icon: Icon(Icons.download),
-            tooltip: 'تنزيل قالب Excel',
-          ),
-          IconButton(
-            onPressed: () => _importFromExcel(context),
-            icon: Icon(Icons.upload_file),
-            tooltip: 'استيراد من Excel',
-          ),
-        ],
       ),
       body: TabBarView(
         controller: _tabController,
@@ -82,85 +68,6 @@ class _MenuManagementScreenState extends ConsumerState<MenuManagementScreen>
           const _CombosTab(),
         ],
       ),
-    );
-  }
-
-  Future<void> _importFromExcel(BuildContext context) async {
-    final result = await FilePicker.platform.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['xlsx', 'xls'],
-      withData: true,
-    );
-    if (result == null || result.files.single.bytes == null) return;
-
-    if (!context.mounted) return;
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => const AlertDialog(
-        content: Row(children: [
-          CircularProgressIndicator(),
-          SizedBox(width: 16),
-          Text('جاري الاستيراد...'),
-        ]),
-      ),
-    );
-
-    try {
-      final importResult =
-          await ExcelImportService.importFromBytes(result.files.single.bytes!);
-      if (!context.mounted) return;
-      Navigator.of(context, rootNavigator: true).pop();
-      showDialog(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: const Text('اكتمل الاستيراد'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('أصناف مضافة: ${importResult.itemsAdded}'),
-              Text('فئات جديدة: ${importResult.catsAdded}'),
-              if (importResult.errors.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                const Text('تحذيرات:', style: TextStyle(color: Colors.orange)),
-                ...importResult.errors.map((e) => Text('• $e',
-                    style: TextStyle(fontSize: 12, color: Colors.orange))),
-              ],
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('حسناً'),
-            ),
-          ],
-        ),
-      );
-    } catch (e) {
-      if (!context.mounted) return;
-      Navigator.of(context, rootNavigator: true).pop();
-      showDialog(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: const Text('خطأ في الاستيراد'),
-          content: Text(e.toString()),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('حسناً'),
-            ),
-          ],
-        ),
-      );
-    }
-  }
-
-  void _showAddItemDialog(BuildContext context) {
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => const _MenuItemDialog(),
     );
   }
 }
@@ -1092,49 +999,57 @@ class _MenuItemDialogState extends ConsumerState<_MenuItemDialog>
               ),
             ],
           ),
-          const Divider(height: 28),
-          Text('السعرات الحرارية ومسبّبات الحساسية',
-              style: TextStyle(
-                  color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 15)),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _caloriesCtrl,
-            keyboardType: TextInputType.number,
-            style: TextStyle(color: AppColors.textPrimary),
-            decoration: const InputDecoration(labelText: 'السعرات الحرارية', hintText: '450'),
-          ),
-          const SizedBox(height: 12),
-          Text('مسبّبات الحساسية',
-              style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: kAllergens.entries.map((entry) {
-              final selected = _allergens.contains(entry.key);
-              return FilterChip(
-                label: Text(entry.value),
-                selected: selected,
-                onSelected: (v) => setState(() {
-                  if (v) {
-                    _allergens = [..._allergens, entry.key];
-                  } else {
-                    _allergens = _allergens.where((a) => a != entry.key).toList();
-                  }
-                }),
-              );
-            }).toList(),
-          ),
-          const SizedBox(height: 4),
-          Row(
+          const Divider(height: 12),
+          ExpansionTile(
+            title: Text('السعرات الحرارية ومسبّبات الحساسية',
+                style: TextStyle(
+                    color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 14)),
+            tilePadding: EdgeInsets.zero,
+            childrenPadding: const EdgeInsets.only(top: 8),
+            expandedCrossAxisAlignment: CrossAxisAlignment.start,
+            shape: const Border(),
+            collapsedShape: const Border(),
             children: [
-              Expanded(
-                child: Text('إظهار هذه المعلومات للعميل',
-                    style: TextStyle(color: AppColors.textSecondary)),
+              TextField(
+                controller: _caloriesCtrl,
+                keyboardType: TextInputType.number,
+                style: TextStyle(color: AppColors.textPrimary),
+                decoration: const InputDecoration(labelText: 'السعرات الحرارية', hintText: '450'),
               ),
-              Switch(
-                value: _showNutritionInfo,
-                onChanged: (v) => setState(() => _showNutritionInfo = v),
+              const SizedBox(height: 12),
+              Text('مسبّبات الحساسية',
+                  style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: kAllergens.entries.map((entry) {
+                  final selected = _allergens.contains(entry.key);
+                  return FilterChip(
+                    label: Text(entry.value),
+                    selected: selected,
+                    onSelected: (v) => setState(() {
+                      if (v) {
+                        _allergens = [..._allergens, entry.key];
+                      } else {
+                        _allergens = _allergens.where((a) => a != entry.key).toList();
+                      }
+                    }),
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text('إظهار هذه المعلومات للعميل',
+                        style: TextStyle(color: AppColors.textSecondary)),
+                  ),
+                  Switch(
+                    value: _showNutritionInfo,
+                    onChanged: (v) => setState(() => _showNutritionInfo = v),
+                  ),
+                ],
               ),
             ],
           ),

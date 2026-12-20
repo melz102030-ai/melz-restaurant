@@ -9,7 +9,9 @@ import '../../../core/models/user_model.dart';
 import '../../../core/providers/auth_provider.dart';
 import '../../../shared/utils/kitchen_redirect.dart';
 import '../../../core/services/auth_service.dart';
+import '../widgets/admin_nav_list.dart';
 import '../widgets/payment_alert_banner.dart';
+import 'admin_advanced_screen.dart';
 
 const double _railCollapsedWidth = 64;
 const double _railExpandedWidth = 220;
@@ -22,10 +24,6 @@ const _railExpandedPrefKey = 'admin_rail_expanded';
 Color get _sidebarBg => AppColors.textPrimary;
 Color get _sidebarFg => AppColors.background;
 Color get _sidebarFgMuted => Color.lerp(_sidebarFg, _sidebarBg, 0.45)!;
-
-/// perm == null → يُعرَض دائماً بصرف النظر عن الصلاحيات
-typedef _NavItem = ({IconData icon, String label, String route, String? perm});
-typedef _NavSection = ({String? title, List<_NavItem> items});
 
 class AdminShell extends ConsumerStatefulWidget {
   final Widget child;
@@ -154,7 +152,7 @@ class _AdminShellState extends ConsumerState<AdminShell> {
 
   // الشريط الجانبي خمس شاشات يومية و«المزيد»، والباقي في صفحة «المزيد» مجمّعاً بعناوين
   static const _moreRoute = '/admin/more';
-  static final List<_NavItem> _primaryItems = [
+  static const List<AdminNavItem> _primaryItems = [
     (icon: Icons.dashboard_outlined,       label: 'لوحة التحكم', route: '/admin',               perm: Perm.dashboard),
     (icon: Icons.receipt_long_outlined,    label: 'الطلبات',     route: '/admin/orders',        perm: Perm.orders),
     (icon: Icons.restaurant_menu_outlined, label: 'القائمة',     route: '/admin/menu',          perm: Perm.menu),
@@ -162,70 +160,37 @@ class _AdminShellState extends ConsumerState<AdminShell> {
     (icon: Icons.bar_chart_outlined,       label: 'التقارير',    route: '/admin/reports',       perm: Perm.reports),
   ];
 
-  static final List<_NavSection> _moreSections = [
-    (title: 'المحتوى', items: [
-      (icon: Icons.view_carousel_outlined, label: 'البانرات',              route: '/admin/banners',    perm: Perm.content),
-      (icon: Icons.campaign_outlined,      label: 'الإعلانات المنبثقة',    route: '/admin/popup-ads', perm: Perm.content),
-      (icon: Icons.auto_awesome_outlined,  label: 'كولاج شاشة البداية',   route: '/admin/splash',    perm: Perm.content),
-      (icon: Icons.palette_outlined,       label: 'المظهر',               route: '/admin/appearance', perm: Perm.appearance),
-    ]),
-    (title: 'الفريق والتوصيل', items: [
-      (icon: Icons.people_outline,           label: 'الأعضاء',       route: '/admin/users',          perm: Perm.users),
-      (icon: Icons.delivery_dining_outlined, label: 'المناديب',      route: '/admin/drivers',        perm: Perm.users),
-      (icon: Icons.map_outlined,             label: 'مناطق التوصيل', route: '/admin/delivery-zones', perm: Perm.delivery),
-    ]),
-    (title: 'المدفوعات', items: [
-      if (Tenant.onlinePaymentsAvailable)
-        (icon: Icons.fact_check_outlined, label: 'مطابقة المدفوعات', route: '/admin/reconciliation', perm: Perm.orders),
-      if (Tenant.onlinePaymentsAvailable)
-        (icon: Icons.send_outlined,       label: 'تنبيهات تيليجرام', route: '/admin/telegram',       perm: Perm.settings),
-    ]),
-    (title: 'النظام', items: [
-      (icon: Icons.settings_outlined,      label: 'الإعدادات',        route: '/admin/settings',      perm: Perm.settings),
-      (icon: Icons.gavel_outlined,         label: 'السياسات والشروط', route: '/admin/legal',         perm: Perm.settings),
-      (icon: Icons.support_agent_outlined, label: 'الدعم الفني',      route: '/admin/support',       perm: Perm.support),
-      (icon: Icons.delete_sweep_outlined,  label: 'مسح سجل الطلبات',  route: '/admin/clear-history', perm: Perm.clearHistory),
-    ]),
+  static final List<AdminNavItem> _moreItems = [
+    (icon: Icons.campaign_outlined,      label: 'العروض',           route: '/admin/offers',         perm: Perm.content),
+    (icon: Icons.people_outline,         label: 'الأعضاء',          route: '/admin/users',          perm: Perm.users),
+    if (Tenant.onlinePaymentsAvailable)
+      (icon: Icons.fact_check_outlined,  label: 'مطابقة المدفوعات', route: '/admin/reconciliation', perm: Perm.orders),
+    (icon: Icons.support_agent_outlined, label: 'الدعم الفني',      route: '/admin/support',        perm: Perm.support),
+    (icon: Icons.settings_outlined,      label: 'الإعدادات',        route: '/admin/settings',       perm: Perm.settings),
   ];
 
-  static bool _allowed(_NavItem item, UserModel? user) =>
-      item.perm == null || (user != null && user.hasPermission(item.perm!));
-
-  /// أقسام «المزيد» المرئية للمستخدم الحالي بعد تصفية الصلاحيات
-  static List<_NavSection> visibleMoreSections(UserModel? user) => _moreSections
-      .map((s) => (title: s.title, items: s.items.where((i) => _allowed(i, user)).toList()))
-      .where((s) => s.items.isNotEmpty)
-      .toList();
-
-  static List<_NavItem> get _flatItems =>
-      [..._primaryItems, ..._moreSections.expand((s) => s.items)];
+  /// «المزيد» للمستخدم الحالي بحسب صلاحياته، وآخره «إعدادات متقدمة» إن بقي له منها شيء
+  static List<AdminNavItem> visibleMoreItems(UserModel? user) => [
+        ...allowedNavItems(_moreItems, user),
+        if (AdminAdvancedScreen.visibleItems(user).isNotEmpty)
+          (icon: Icons.tune_outlined, label: 'إعدادات متقدمة', route: '/admin/advanced', perm: null),
+      ];
 
   /// الشريط: الشاشات اليومية المسموحة، و«المزيد» إن بقي غيرها
-  List<_NavSection> _visibleSections(UserModel? user) {
-    final items = _primaryItems.where((i) => _allowed(i, user)).toList();
-    if (visibleMoreSections(user).isNotEmpty) {
-      items.add((icon: Icons.more_horiz, label: 'المزيد', route: _moreRoute, perm: null));
-    }
-    return [(title: null, items: items)];
-  }
+  List<AdminNavItem> _visibleItems(UserModel? user) => [
+        ...allowedNavItems(_primaryItems, user),
+        if (visibleMoreItems(user).isNotEmpty)
+          (icon: Icons.more_horiz, label: 'المزيد', route: _moreRoute, perm: null),
+      ];
 
+  // كل شاشة ليست من اليومية تُفتح من «المزيد»، فتُبرزه في الشريط
   String _selectedRouteForLocation(String loc) {
-    // شاشة من «المزيد» تُبرز «المزيد» في الشريط
-    final inMore = _moreSections.expand((s) => s.items)
-        .any((i) => loc == i.route || loc.startsWith('${i.route}/'));
-    if (loc == _moreRoute || inMore) return _moreRoute;
-    final exact = _flatItems.where((item) => loc == item.route);
-    if (exact.isNotEmpty) return exact.first.route;
-    // أفضل تطابق جزئي (لأي مسارات فرعية) — أطول مسار مطابق يفوز
-    String best = _flatItems.first.route;
-    var bestLength = -1;
-    for (final item in _flatItems) {
-      if (loc.startsWith(item.route) && item.route.length > bestLength) {
-        best = item.route;
-        bestLength = item.route.length;
+    for (final item in _primaryItems) {
+      if (loc == item.route || (item.route != '/admin' && loc.startsWith('${item.route}/'))) {
+        return item.route;
       }
     }
-    return best;
+    return _moreRoute;
   }
 
   @override
@@ -235,7 +200,7 @@ class _AdminShellState extends ConsumerState<AdminShell> {
     final loc = GoRouterState.of(context).uri.path;
     final selectedRoute = _selectedRouteForLocation(loc);
 
-    final visibleSections = _visibleSections(user);
+    final visibleItems = _visibleItems(user);
 
     return Scaffold(
       body: Stack(
@@ -301,12 +266,12 @@ class _AdminShellState extends ConsumerState<AdminShell> {
                       child: SingleChildScrollView(
                         child: Column(
                           children: [
-                            for (final section in visibleSections)
-                              _NavSectionWidget(
-                                section: section,
+                            for (final item in visibleItems)
+                              _NavRow(
+                                item: item,
                                 expanded: _expanded,
-                                selectedRoute: selectedRoute,
-                                onSelect: (route) => context.go(route),
+                                selected: item.route == selectedRoute,
+                                onTap: () => context.go(item.route),
                               ),
                           ],
                         ),
@@ -341,98 +306,15 @@ class _AdminShellState extends ConsumerState<AdminShell> {
   }
 }
 
-class _NavSectionWidget extends StatelessWidget {
-  final _NavSection section;
-  final bool expanded;
-  final String selectedRoute;
-  final ValueChanged<String> onSelect;
-
-  const _NavSectionWidget({
-    required this.section,
-    required this.expanded,
-    required this.selectedRoute,
-    required this.onSelect,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        if (section.title != null)
-          expanded
-              ? Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
-                  child: Align(
-                    alignment: Alignment.centerRight,
-                    child: Text(
-                      section.title!,
-                      style: TextStyle(
-                        color: _sidebarFgMuted,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                )
-              : Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 18),
-                  child: Divider(color: _sidebarFg.withValues(alpha: 0.14), height: 1),
-                ),
-        for (final item in section.items)
-          _NavRow(
-            item: item,
-            expanded: expanded,
-            selected: item.route == selectedRoute,
-            onTap: () => onSelect(item.route),
-          ),
-      ],
-    );
-  }
-}
-
-/// صفحة «المزيد»: بقية شاشات الإدارة مجمّعة بعناوين، بحسب صلاحيات المستخدم
+/// صفحة «المزيد»: بقية شاشات الإدارة بحسب صلاحيات المستخدم
 class AdminMoreScreen extends ConsumerWidget {
   const AdminMoreScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final sections = _AdminShellState.visibleMoreSections(ref.watch(authProvider));
     return Scaffold(
       appBar: AppBar(title: const Text('المزيد'), automaticallyImplyLeading: false),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          for (final section in sections) ...[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
-              child: Text(section.title ?? '',
-                  style: TextStyle(color: AppColors.textSecondary, fontSize: 13, fontWeight: FontWeight.w700)),
-            ),
-            Container(
-              decoration: BoxDecoration(
-                color: AppColors.cardBackground,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppColors.surfaceLight),
-              ),
-              child: Column(
-                children: [
-                  for (var i = 0; i < section.items.length; i++) ...[
-                    if (i > 0) Divider(height: 1, indent: 56, color: AppColors.surfaceLight),
-                    ListTile(
-                      leading: Icon(section.items[i].icon, color: AppColors.purple),
-                      title: Text(section.items[i].label,
-                          style: TextStyle(color: AppColors.textPrimary, fontSize: 14.5)),
-                      trailing: Icon(Icons.chevron_left, color: AppColors.textHint),
-                      onTap: () => context.go(section.items[i].route),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            const SizedBox(height: 8),
-          ],
-        ],
-      ),
+      body: AdminNavList(items: _AdminShellState.visibleMoreItems(ref.watch(authProvider))),
     );
   }
 }
@@ -461,7 +343,7 @@ class _SystemRoleBadge extends StatelessWidget {
 }
 
 class _NavRow extends StatelessWidget {
-  final _NavItem item;
+  final AdminNavItem item;
   final bool expanded;
   final bool selected;
   final VoidCallback onTap;

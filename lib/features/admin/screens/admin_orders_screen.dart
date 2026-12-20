@@ -18,7 +18,9 @@ import '../providers/admin_provider.dart';
 class AdminOrdersScreen extends ConsumerStatefulWidget {
   // يفتح تبويب «استرجاع» مباشرة (من «يحتاج إجراءك» في الرئيسية)
   final bool openRefunds;
-  const AdminOrdersScreen({super.key, this.openRefunds = false});
+  // يفتح تبويب «نشطة» وتفاصيل هذا الطلب (من «الطلبات النشطة» في الرئيسية)
+  final String? openOrderId;
+  const AdminOrdersScreen({super.key, this.openRefunds = false, this.openOrderId});
 
   @override
   ConsumerState<AdminOrdersScreen> createState() => _AdminOrdersScreenState();
@@ -61,7 +63,11 @@ class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen>
     _tabController = TabController(
       length: _OrdersFilter.values.length + 1,
       vsync: this,
-      initialIndex: widget.openRefunds ? _OrdersFilter.values.length : 0,
+      initialIndex: widget.openRefunds
+          ? _OrdersFilter.values.length
+          : widget.openOrderId != null
+              ? _OrdersFilter.active.index
+              : 0,
     );
   }
 
@@ -112,7 +118,8 @@ class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen>
       body: TabBarView(
         controller: _tabController,
         children: [
-          ..._OrdersFilter.values.map((f) => _OrdersList(filter: f)),
+          ..._OrdersFilter.values.map((f) => _OrdersList(
+              filter: f, openOrderId: f == _OrdersFilter.active ? widget.openOrderId : null)),
           const _PendingRefundsList(),
         ],
       ),
@@ -143,7 +150,8 @@ class _PendingRefundsList extends ConsumerWidget {
 
 class _OrdersList extends ConsumerWidget {
   final _OrdersFilter filter;
-  const _OrdersList({required this.filter});
+  final String? openOrderId;
+  const _OrdersList({required this.filter, this.openOrderId});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -174,7 +182,11 @@ class _OrdersList extends ConsumerWidget {
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
           itemCount: orders.length + (mayHaveOlder ? 1 : 0),
           itemBuilder: (_, i) => i < orders.length
-              ? _AdminOrderCard(order: orders[i], index: i)
+              ? _AdminOrderCard(
+                  key: ValueKey(orders[i].id),
+                  order: orders[i],
+                  index: i,
+                  expanded: orders[i].id == openOrderId)
               : _LoadOlderButton(onPressed: loadOlder),
         );
       },
@@ -206,14 +218,16 @@ class _LoadOlderButton extends StatelessWidget {
 class _AdminOrderCard extends StatefulWidget {
   final OrderModel order;
   final int index;
-  const _AdminOrderCard({required this.order, required this.index});
+  final bool expanded;
+  const _AdminOrderCard(
+      {super.key, required this.order, required this.index, this.expanded = false});
 
   @override
   State<_AdminOrderCard> createState() => _AdminOrderCardState();
 }
 
 class _AdminOrderCardState extends State<_AdminOrderCard> {
-  bool _expanded = false;
+  late bool _expanded = widget.expanded;
 
   String _timeLabel(DateTime t) {
     final now = DateTime.now();

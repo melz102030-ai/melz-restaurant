@@ -35,6 +35,8 @@ const DAILY_WINDOW_MS = 30 * MINUTE;
 const PREP_STATUSES = ["pending", "confirmed", "preparing"];
 // نهاية مهلة المطابقة الليلية: 4:20 فجراً بتوقيت الرياض
 const NIGHTLY_END_MS = HOUR + 20 * MINUTE;
+// نتيجة المطابقة السليمة تُرسل كل ليلة خلال ساعتين من نهاية المهلة، وبعدها تفوت (D-045)
+const RECON_RESULT_WINDOW_MS = 2 * HOUR;
 
 export const ALERTS = ["staff", "waiting", "unconfirmed", "mismatch", "refund", "support", "balance", "reconciliation", "reads", "late", "daily"];
 
@@ -270,6 +272,17 @@ async function collect(ctx, on) {
           text: `مطابقة ${day} ${r.status === "failed" ? "لم تكتمل، فميسر لم ترد" : "فحص ناقص"}\nمن الإدارة: «مطابقة المدفوعات»، ثم شغّلوها لهذا اليوم`,
         });
       }
+      // الصمت لا يعني السلامة: السليمة لها رسالة، والتي لم تعمل أصلاً لها تنبيه
+      if (now.getTime() - lastEnd < RECON_RESULT_WINDOW_MS) {
+        if (!r) {
+          found.push({
+            key: `reconstuck_${day}`, kind: "reconciliation", ref: day,
+            text: `مطابقة ${day} لم تعمل\nمن الإدارة: «مطابقة المدفوعات»، ثم شغّلوها لهذا اليوم`,
+          });
+        } else if (r.status === "ok") {
+          found.push({ key: `reconok_${day}`, kind: "reconciliationOk", ref: day, text: reconciledText(day, r) });
+        }
+      }
     }
   }
   return found;
@@ -281,9 +294,16 @@ const clock = (date) => {
   return `${h % 12 || 12}:${String(t.getUTCMinutes()).padStart(2, "0")} ${h < 12 ? "ص" : "م"}`;
 };
 
+const reconciledText = (day, r) => [
+  `مطابقة ${day}: مطابق`,
+  r.paymentsCount > 0 ? `الدفعات: ${r.paymentsCount} · ${money(r.paymentsPaid)}` : "لا دفعات إلكترونية",
+  ...(r.paymentsReturned > 0 ? [`المسترجع: ${money(r.paymentsReturned)}`] : []),
+].join("\n");
+
 // كيف انتهت الحالة: نص الرد، أو null إن لم تنتهِ، أو "" لإغلاقها بلا رد
 function outcome(a, doc) {
-  if (!doc) return "";
+  // مطابقة لم تعمل بعد تبقى مفتوحة حتى تُشغَّل
+  if (!doc) return a.kind === "reconciliation" && a.id.startsWith("reconstuck_") ? null : "";
   if (a.kind === "unconfirmed") {
     if (doc.paymentStatus === "paid") return `تأكد الدفع${doc.paidAt ? `، ${clock(doc.paidAt)}` : ""}`;
     if (doc.paymentStatus === "refunded") return "تأكد الدفع، ثم استُرجع المبلغ";

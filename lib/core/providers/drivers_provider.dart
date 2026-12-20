@@ -1,12 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../models/user_model.dart';
 import '../models/order_model.dart';
-import '../services/auth_service.dart';
 import '../services/order_service.dart';
-
-final allDriversProvider = StreamProvider<List<UserModel>>((ref) {
-  return AuthService.streamDrivers();
-});
 
 // دعوات تعيين بانتظار ردّ المندوب (قبول/رفض) — قد تصل من لحظة وصول الطلب للمطبخ
 final driverInvitationsProvider =
