@@ -522,6 +522,8 @@ function teardownListeners() {
   if (state.unsubSettings) { state.unsubSettings(); state.unsubSettings = null; }
   state.orders = [];
   state.knownPendingIds = null;
+  timerAlerts = {};
+  stopTimerSound();
 }
 
 function tsToDate(ts) { return ts && ts.toDate ? ts.toDate() : new Date(); }
@@ -587,16 +589,57 @@ $('#audioActivation').addEventListener('click', function () {
 // 2026-12-18). يُشغَّل بسياق الصوت نفسه الذي فعّله الموظف، فلا يمنعه المتصفح. وقبل تحميل
 // الملف، أو إن تعذّر، يعمل الصوت القديم حتى لا يصمت المنبه
 var alertVoice = null;
+// تنبيها مؤقت الطلب (اختيار المالك 2026-12-20): قبل 3 دقائق من التسليم، وعند موعده
+var timerVoices = { soon: null, due: null };
 // يستمر حتى «إيقاف» أو أي لمسة: يُرتَّب 20 ثانية مقدماً، ويُضاف غيرها قبل انتهائها
 var ALARM_CHUNK_S = 20;
 var alarmNextAt = 0, alarmRefill = null;
-function loadAlertVoice() {
-  if (alertVoice || !window.fetch) return;
-  fetch('new-order.mp3').then(function (r) { return r.arrayBuffer(); }).then(function (data) {
-    getCtx().decodeAudioData(data, function (buffer) { alertVoice = buffer; }, function () {});
+function loadVoice(file, done) {
+  if (!window.fetch) return;
+  fetch(file).then(function (r) { return r.arrayBuffer(); }).then(function (data) {
+    getCtx().decodeAudioData(data, done, function () {});
   }).catch(function () {});
 }
-loadAlertVoice();
+loadVoice('new-order.mp3', function (buffer) { alertVoice = buffer; });
+loadVoice('order-soon.mp3', function (buffer) { timerVoices.soon = buffer; });
+loadVoice('order-due.mp3', function (buffer) { timerVoices.due = buffer; });
+
+// مخرج التنبيهات الثلاثة بأعلى مستوى: الإشارة كما هي حتى 0.7، وما فوقها يُضغط بنعومة
+// تحت الحد الأقصى، فيعلو الكلام المسجل ولا يُقصّ
+var LOUD_RANGE = 4, VOICE_DRIVE = 2.5;
+function loudOut(ctx) {
+  if (ctx.loudOut) return ctx.loudOut;
+  var curve = new Float32Array(4097);
+  for (var i = 0; i < curve.length; i++) {
+    var x = (i / 2048 - 1) * LOUD_RANGE, a = Math.abs(x);
+    curve[i] = (a < 0.7 ? a : 0.7 + 0.29 * Math.tanh((a - 0.7) / 0.29)) * (x < 0 ? -1 : 1);
+  }
+  var input = ctx.createGain(), limiter = ctx.createWaveShaper();
+  input.gain.value = 1 / LOUD_RANGE;
+  limiter.curve = curve;
+  input.connect(limiter);
+  limiter.connect(ctx.destination);
+  ctx.loudOut = input;
+  return input;
+}
+// كل التسجيلات بمستوى واحد مهما اختلف مستوى تسجيلها
+function voiceGain(buffer) {
+  if (!buffer.loudGain) {
+    var data = buffer.getChannelData(0), peak = 0.05;
+    for (var i = 0; i < data.length; i++) peak = Math.max(peak, Math.abs(data[i]));
+    buffer.loudGain = VOICE_DRIVE / peak;
+  }
+  return buffer.loudGain;
+}
+function playVoice(ctx, buffer, at, list) {
+  var voice = ctx.createBufferSource(), gain = ctx.createGain();
+  voice.buffer = buffer;
+  gain.gain.value = voiceGain(buffer);
+  voice.connect(gain);
+  gain.connect(loudOut(ctx));
+  voice.start(at);
+  list.push(voice);
+}
 
 function scheduleChimeAndVoice(ctx) {
   function chimeTone(freq, at, dur) {
@@ -605,10 +648,10 @@ function scheduleChimeAndVoice(ctx) {
     osc.type = 'triangle';
     osc.frequency.value = freq;
     gain.gain.setValueAtTime(0, at);
-    gain.gain.linearRampToValueAtTime(0.6, at + 0.012);
+    gain.gain.linearRampToValueAtTime(0.95, at + 0.012);
     gain.gain.exponentialRampToValueAtTime(0.0001, at + dur);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(loudOut(ctx));
     osc.start(at);
     osc.stop(at + dur + 0.05);
     kScheduled.push(osc);
@@ -619,11 +662,7 @@ function scheduleChimeAndVoice(ctx) {
     chimeTone(784, t, 0.5);
     chimeTone(988, t + 0.13, 0.5);
     chimeTone(1319, t + 0.26, 0.9);
-    var voice = ctx.createBufferSource();
-    voice.buffer = alertVoice;
-    voice.connect(ctx.destination);
-    voice.start(t + 1.1);
-    kScheduled.push(voice);
+    playVoice(ctx, alertVoice, t + 1.1, kScheduled);
     t += 1.1 + alertVoice.duration + 2;
   }
   alarmNextAt = t;
@@ -658,6 +697,9 @@ function playAlarm() {
   // يعمل أصلاً: طلب ثانٍ لا يضاعف الصوت
   if (state.alarmPlaying) return;
   state.alarmPlaying = true;
+  // قاطع تنبيه مؤقت لم يكتمل: يُعاد بعد إيقاف المنبه
+  if (Date.now() < timerBusyUntil) timerRinging.forEach(function (r) { r.seen[r.kind] = false; });
+  stopTimerSound();
   try {
     var ctx = getCtx();
     function scheduleChunk() {
@@ -694,6 +736,94 @@ function stopAlarm() {
   $('#stopAlarmBtn').classList.add('hidden');
   $('#alarmBanner').classList.add('hidden');
 }
+// ─── تنبيها مؤقت الطلب ───────────────────────────────────────────────────────
+// كل تنبيه مرة واحدة لكل طلب بلا تكرار: «اقترب» قبل 3 دقائق، وهي اللحظة التي يصفرّ فيها
+// العداد، و«حان» عند انتهاء الوقت. الصوت واحد ولو حان أكثر من طلب معاً، وإن كان منبه الطلب
+// الجديد يرن انتظر حتى يتوقف. وما فات موعده بأكثر من 5 دقائق لا يُنبَّه عليه
+var SOON_MS = 3 * 60 * 1000, DUE_FOR_MS = 5 * 60 * 1000;
+var timerAlerts = {}; // لكل طلب: وقت تسليمه، وأي التنبيهين تم
+var timerScheduled = [], timerBusyUntil = 0, timerRinging = [];
+
+function hasCountdown(order) {
+  return order.estimatedMinutes != null && !!order.estimatedSetAt && !isWaitingCustomer(order) &&
+    ['pending', 'confirmed', 'preparing'].indexOf(order.status) >= 0;
+}
+function orderEndTime(order) {
+  return order.estimatedSetAt.getTime() + order.estimatedMinutes * 60000;
+}
+function checkOrderTimers(now) {
+  var live = {}, soon = [], due = [];
+  state.orders.filter(hasCountdown).forEach(function (o) {
+    var end = orderEndTime(o), left = end - now;
+    var seen = timerAlerts[o.id];
+    // وقت جديد للطلب نفسه يبدأ تنبيهه من جديد. وما فات موعده قبل فتح الشاشة لا يرن
+    if (!seen || seen.end !== end) {
+      seen = { end: end, soon: o.estimatedMinutes * 60000 <= SOON_MS, due: left <= 0 };
+    }
+    live[o.id] = seen;
+    if (left > 0 && left <= SOON_MS && !seen.soon) soon.push(seen);
+    if (left <= 0 && left > -DUE_FOR_MS && !seen.due) due.push(seen);
+  });
+  timerAlerts = live;
+  if (state.alarmPlaying || now < timerBusyUntil || !(due.length || soon.length)) return;
+  var kind = due.length ? 'due' : 'soon';
+  if (!playTimerSound(kind, now)) return;
+  timerRinging = (due.length ? due : soon).map(function (seen) {
+    seen[kind] = true;
+    return { seen: seen, kind: kind };
+  });
+}
+// يعيد false إن تعذّر التشغيل الآن (الصوت موقوف أو الملف لم يُحمَّل)، فيُعاد في الثانية التالية
+function playTimerSound(kind, now) {
+  var ctx = getCtx(), voice = timerVoices[kind];
+  timerScheduled = [];
+  if (ctx.state !== 'running') { showAudioActivationIfSuspended(); return false; }
+  if (!voice) return false;
+  var length = scheduleTimerSound(ctx, kind, voice, ctx.currentTime + 0.05, timerScheduled);
+  timerBusyUntil = now + (length + 1) * 1000;
+  return true;
+}
+function scheduleTimerSound(ctx, kind, voice, at, list) {
+  function tone(type, freq, start, dur, peak, hold) {
+    var osc = ctx.createOscillator(), gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(0, start);
+    gain.gain.linearRampToValueAtTime(peak, start + 0.01);
+    if (hold) {
+      gain.gain.setValueAtTime(peak, start + dur - 0.02);
+      gain.gain.linearRampToValueAtTime(0, start + dur);
+    } else {
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+    }
+    osc.connect(gain);
+    gain.connect(loudOut(ctx));
+    osc.start(start);
+    osc.stop(start + dur + 0.05);
+    list.push(osc);
+  }
+  var lead;
+  if (kind === 'soon') {
+    // نغمتان نازلتان دافئتان
+    [[587.33, 0, 1.1], [440, 0.5, 1.3]].forEach(function (n) {
+      tone('triangle', n[0], at + n[1], n[2], 0.85);
+      tone('triangle', n[0] * 2, at + n[1], n[2], 0.15);
+    });
+    lead = 1.65;
+  } else {
+    // ثلاث نبضات بطبقة واحدة، كمؤقت الفرن
+    [0, 0.25, 0.5].forEach(function (d) { tone('square', 784, at + d, 0.15, 0.95, true); });
+    lead = 0.95;
+  }
+  playVoice(ctx, voice, at + lead, list);
+  return lead + voice.duration;
+}
+function stopTimerSound() {
+  timerScheduled.forEach(function (s) { try { s.stop(); } catch (e) {} });
+  timerScheduled = [];
+  timerBusyUntil = 0;
+}
+
 $('#stopAlarmBtn').addEventListener('click', stopAlarm);
 $('#alarmBanner').addEventListener('click', stopAlarm);
 document.addEventListener('pointerdown', primeAudio);
@@ -1065,7 +1195,6 @@ function buildOrderCard(order, index) {
   var cardOpen = isCardOpen(order);
   // العداد قبل الجاهزية فقط، كصفحة العميل والمندوب. الجاهز وفي الطريق بلا عداد
   var prepDone = order.status === 'ready' || order.status === 'outForDelivery';
-  var hasCountdown = order.estimatedMinutes != null && order.estimatedSetAt && !isTerminal && !isWaiting && !prepDone;
   var elapsedPill = el('div', {
     class: 'pill elapsed-pill' + (isUrgent ? ' loud' : ''), 'data-created': order.createdAt.getTime(),
   }, [elapsedMin + ' د']);
@@ -1074,7 +1203,7 @@ function buildOrderCard(order, index) {
   }, [
     el('div', { class: 'order-id' }, ['#' + pad4(order.orderNumber)]),
     isNewOrder ? el('span', { class: 'new-badge' }, ['جديد']) : null,
-    hasCountdown ? countdownPill(order) : prepDone ? null : elapsedPill,
+    hasCountdown(order) ? countdownPill(order) : prepDone ? null : elapsedPill,
     // الدفع الإلكتروني ظاهر حتى والطلب مطوي. لا يُسلَّم قبل تأكيد ميسر (والقواعد ترفضه أيضاً)
     // استُرد المبلغ (من لوحة ميسر مثلاً): لا يُسلَّم، فيُوقف تحضيره
     isOnlinePayment(order) && order.paymentStatus === 'refunded' ? el('span', { class: 'pay-badge refunded' }, ['استُرد المبلغ']) :
@@ -1267,7 +1396,7 @@ function actionBtn(label, variant, onclick) {
 }
 
 function countdownPill(order) {
-  var endTime = order.estimatedSetAt.getTime() + order.estimatedMinutes * 60000;
+  var endTime = orderEndTime(order);
   var remainingMs = endTime - Date.now();
   var isLate = remainingMs < 0;
   var absMs = Math.abs(remainingMs);
@@ -2326,6 +2455,7 @@ function buildAvailOptions(item) {
 // تمسح ما يكتبه الطباخ في حقول "تفاصيل" المفتوحة وتفقد تركيز لوحة المفاتيح)
 setInterval(function () {
   if ($('#appView').style.display !== 'block') return;
+  checkOrderTimers(Date.now());
   document.querySelectorAll('.elapsed-pill').forEach(function (p) {
     var created = parseInt(p.getAttribute('data-created'), 10);
     var mins = Math.floor((Date.now() - created) / 60000);
