@@ -436,6 +436,8 @@ function cashAllowed(settings, isDelivery) {
   }
 }
 
+const ONLINE_LABELS = { mada: "مدى", applePay: "Apple Pay" };
+
 function checkPayment(method, settings, isDelivery, allowOnline = false) {
   if (method === "cash") {
     if (!cashAllowed(settings, isDelivery)) {
@@ -481,11 +483,6 @@ export function priceOrder({ request, settings, zones, itemsById, combosById, no
 
   const { lines, subtotal } = buildOrderLines(request, itemsById, combosById);
 
-  const minOrder = Number(settings.minOrderAmount ?? 30);
-  if (subtotal < minOrder) {
-    throw new OrderRejected("below-minimum", `الحد الأدنى للطلب ${minOrder.toFixed(0)} ر.س`);
-  }
-
   const isDelivery = settings.deliveryEnabled !== false && request.orderType === "delivery";
   let delivery = { fee: 0, zoneId: null, zoneName: null };
   let lat = null;
@@ -502,6 +499,12 @@ export function priceOrder({ request, settings, zones, itemsById, combosById, no
   }
 
   checkPayment(request.paymentMethod, settings, isDelivery, allowOnline);
+  // الحد الأدنى للدفع الإلكتروني وحده، والنقد والتحويل بلا حد (D-044)
+  const online = ONLINE_LABELS[request.paymentMethod];
+  const minOnline = Number(settings.minOrderAmount ?? 30);
+  if (online && round2(subtotal) < minOnline) {
+    throw new OrderRejected("below-minimum", `الحد الأدنى للدفع عبر ${online} هو ${round2(minOnline)} ريال`);
+  }
 
   const total = round2(subtotal + delivery.fee);
 

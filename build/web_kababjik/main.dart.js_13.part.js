@@ -1,27 +1,27 @@
 ((a,b)=>{a[b]=a[b]||{}})(self,"$__dart_deferred_initializers__")
 $__dart_deferred_initializers__.current=function(a,b,c,$){var J,B,D,A={
-b8L(d,e,f){return new A.WS(d,e,null,f.h("WS<0>"))},
+b8M(d,e,f){return new A.WS(d,e,null,f.h("WS<0>"))},
 tW:function tW(){},
 a2R:function a2R(d){var _=this
 _.d=null
 _.e=$
 _.c=_.a=null
 _.$ti=d},
-bHv:function bHv(d){this.a=d},
-bHu:function bHu(d,e){this.a=d
+bHw:function bHw(d){this.a=d},
+bHv:function bHv(d,e){this.a=d
 this.b=e},
-bHx:function bHx(d){this.a=d},
-bHs:function bHs(d,e,f){this.a=d
+bHy:function bHy(d){this.a=d},
+bHt:function bHt(d,e,f){this.a=d
 this.b=e
 this.c=f},
-bHw:function bHw(d){this.a=d},
-bHt:function bHt(d){this.a=d},
+bHx:function bHx(d){this.a=d},
+bHu:function bHu(d){this.a=d},
 WS:function WS(d,e,f,g){var _=this
 _.e=d
 _.c=e
 _.a=f
 _.$ti=g},
-bVw(d,e){var x,w,v,u,t,s,r="createdAt",q="updatedAt",p=J.a8(d),o=p.i(d,"customerId")
+bVx(d,e){var x,w,v,u,t,s,r="createdAt",q="updatedAt",p=J.a8(d),o=p.i(d,"customerId")
 if(o==null)o=""
 x=p.i(d,"customerName")
 if(x==null)x=""
@@ -34,7 +34,7 @@ t=p.i(d,r) instanceof B.hh?B.lp(y.F.a(p.i(d,r)).gkm()):new B.bP(Date.now(),0,!1)
 s=p.i(d,q) instanceof B.hh?B.lp(y.F.a(p.i(d,q)).gkm()):new B.bP(Date.now(),0,!1)
 p=y.d.a(p.i(d,"messages"))
 if(p==null)p=[]
-return new A.dM(e,o,x,w,v,u,t,s,J.de(p,new A.b9q(),y.v).cZ(0))},
+return new A.dM(e,o,x,w,v,u,t,s,J.de(p,new A.b9r(),y.v).cZ(0))},
 ako:function ako(d,e){this.a=d
 this.b=e},
 akm:function akm(d,e){this.a=d
@@ -54,8 +54,8 @@ _.f=i
 _.r=j
 _.w=k
 _.x=l},
-b9q:function b9q(){},
-b9r:function b9r(){}},C
+b9r:function b9r(){},
+b9s:function b9s(){}},C
 J=c[1]
 B=c[0]
 D=c[2]
@@ -68,12 +68,12 @@ ar(){var x,w=this
 w.aD()
 x=w.a
 x.toString
-x=B.bZZ(x.$ti.c)
+x=B.c__(x.$ti.c)
 w.e=x
 w.Cz()},
 aO(d){var x,w=this
 w.by(d)
-if(d.c!==w.a.c){if(w.d!=null){w.a4u()
+if(d.c!==w.a.c){if(w.d!=null){w.a4x()
 w.a.toString
 x=w.e
 x===$&&B.b()
@@ -83,15 +83,15 @@ w.toString
 x=this.e
 x===$&&B.b()
 return w.zI(d,x)},
-m(){this.a4u()
+m(){this.a4x()
 this.ap()},
 Cz(){var x,w=this
-w.d=w.a.c.m6(new A.bHv(w),new A.bHw(w),new A.bHx(w))
+w.d=w.a.c.m6(new A.bHw(w),new A.bHx(w),new A.bHy(w))
 w.a.toString
 x=w.e
 x===$&&B.b()
 w.e=new B.fJ(D.Ew,x.b,x.c,x.d,x.$ti)},
-a4u(){var x=this.d
+a4x(){var x=this.d
 if(x!=null){x.az(0)
 this.d=null}}}
 A.WS.prototype={
@@ -110,55 +110,55 @@ x=u.w
 x=B.iy(1000*x.a+x.b)
 w=u.x
 v=B.S(w).h("F<1,a4<c,@>>")
-w=B.P(new B.F(w,new A.b9r(),v),v.h("ay.E"))
+w=B.P(new B.F(w,new A.b9s(),v),v.h("ay.E"))
 return B.ad(["customerId",u.b,"customerName",u.c,"customerPhone",u.d,"category",u.e,"status",u.f.b,"createdAt",t,"updatedAt",x,"messages",w],y.w,y.b)}}
 var z=a.updateTypes(["pB(@)","a4<c,@>(pB)"])
-A.bHv.prototype={
+A.bHw.prototype={
 $1(d){var x=this.a
-x.u(new A.bHu(x,d))},
+x.u(new A.bHv(x,d))},
 $S(){return this.a.$ti.h("~(1)")}}
-A.bHu.prototype={
+A.bHv.prototype={
 $0(){var x=this.a,w=x.a
 w.toString
 x.e===$&&B.b()
 x.e=new B.fJ(C.Ex,this.b,null,null,w.$ti.h("fJ<1>"))},
 $S:0}
-A.bHx.prototype={
+A.bHy.prototype={
 $2(d,e){var x=this.a
-x.u(new A.bHs(x,d,e))},
+x.u(new A.bHt(x,d,e))},
 $S:15}
-A.bHs.prototype={
+A.bHt.prototype={
 $0(){var x=this.a,w=x.a
 w.toString
 x.e===$&&B.b()
 x.e=new B.fJ(C.Ex,null,this.b,this.c,w.$ti.h("fJ<1>"))},
 $S:0}
-A.bHw.prototype={
+A.bHx.prototype={
 $0(){var x=this.a
-x.u(new A.bHt(x))},
+x.u(new A.bHu(x))},
 $S:0}
-A.bHt.prototype={
+A.bHu.prototype={
 $0(){var x,w=this.a
 w.a.toString
 x=w.e
 x===$&&B.b()
 w.e=new B.fJ(D.lV,x.b,x.c,x.d,x.$ti)},
 $S:0}
-A.b9q.prototype={
+A.b9r.prototype={
 $1(d){var x,w="createdAt",v=B.eY(y.B.a(d),y.w,y.b),u=J.f(v.i(0,"senderRole"),"admin")?C.ld:C.wn,t=v.i(0,"senderName")
 if(t==null)t=""
 x=v.i(0,"text")
 if(x==null)x=""
 return new A.pB(u,t,x,v.i(0,w) instanceof B.hh?B.lp(y.F.a(v.i(0,w)).gkm()):new B.bP(Date.now(),0,!1))},
 $S:z+0}
-A.b9r.prototype={
+A.b9s.prototype={
 $1(d){return d.eR()},
 $S:z+1};(function inheritance(){var x=a.inherit,w=a.inheritMany
 x(A.tW,B.N)
 x(A.a2R,B.W)
-w(B.i_,[A.bHv,A.b9q,A.b9r])
-w(B.kQ,[A.bHu,A.bHs,A.bHw,A.bHt])
-x(A.bHx,B.ku)
+w(B.i0,[A.bHw,A.b9r,A.b9s])
+w(B.kQ,[A.bHv,A.bHt,A.bHx,A.bHu])
+x(A.bHy,B.ku)
 x(A.WS,A.tW)
 w(B.pX,[A.ako,A.akm])
 w(B.A,[A.pB,A.dM])})()
@@ -169,5 +169,5 @@ C.wn=new A.akm(0,"customer")
 C.ld=new A.akm(1,"admin")
 C.i2=new A.ako(0,"open")
 C.nl=new A.ako(1,"closed")})();(function lazyInitializers(){var x=a.lazyFinal
-x($,"cC5","OA",()=>B.qy())})()};
-(a=>{a["WOwaxk2KDHij0mfTkWFJUyri7dU="]=a.current})($__dart_deferred_initializers__);
+x($,"cC6","OA",()=>B.qy())})()};
+(a=>{a["X9HSX4By6P1bbtrGz/0xl2yaRfs="]=a.current})($__dart_deferred_initializers__);

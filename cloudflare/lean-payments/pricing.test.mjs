@@ -191,7 +191,9 @@ test("رقم الطلب هو رقم الدخول برمز التحقق، لا ا
 
 test("الحد الأدنى وطرق الدفع", () => {
   const one = { items: [{ itemId: "burger", quantity: 1 }] };
-  rejectsWith(() => price(one, { ...OPEN_SETTINGS, minOrderAmount: 100 }), "below-minimum");
+  // D-044: الحد للدفع الإلكتروني وحده
+  assert.equal(price(one, { ...OPEN_SETTINGS, minOrderAmount: 100 }).paymentMethod, "cash");
+  assert.equal(price({ ...one, paymentMethod: "manualBankTransfer" }, { ...OPEN_SETTINGS, bankIban: "SA00", minOrderAmount: 100 }).paymentMethod, "manualBankTransfer");
   rejectsWith(() => price(one, { ...OPEN_SETTINGS, cashPaymentPolicy: "disabled" }), "cash-not-allowed");
   rejectsWith(() => price({ ...one, paymentMethod: "manualBankTransfer" }), "transfer-not-allowed");
   rejectsWith(() => price({ ...one, paymentMethod: "card" }), "payment-not-allowed");
@@ -211,6 +213,13 @@ test("مدى وApple Pay: عبر جلسة الدفع فقط، وبمفتاح ا�
   rejectsWith(() => online("mada", { ...on, onlinePaymentEnabled: "true" }, true), "online-payment-disabled");
   assert.equal(online("mada", on, true).paymentMethod, "mada");
   assert.equal(online("applePay", on, true).paymentMethod, "applePay");
+  // D-044: تحت الحد يُرفض برسالة باسم الطريقة، وعند الحد تماماً يُقبل
+  const subtotal = online("mada", on, true).subtotal;
+  for (const [m, label] of [["mada", "مدى"], ["applePay", "Apple Pay"]]) {
+    assert.throws(() => online(m, { ...on, minOrderAmount: subtotal + 0.5 }, true),
+      (e) => e.code === "below-minimum" && e.message === `الحد الأدنى للدفع عبر ${label} هو ${subtotal + 0.5} ريال`);
+    assert.equal(online(m, { ...on, minOrderAmount: subtotal }, true).paymentMethod, m);
+  }
   // فيزا وماستركارد خارج القرار D-016
   rejectsWith(() => online("card", on, true), "payment-not-allowed");
   // الطلب النقدي لا يتأثر بالمفتاح

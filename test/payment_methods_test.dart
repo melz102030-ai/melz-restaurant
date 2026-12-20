@@ -40,4 +40,39 @@ void main() {
   test('لا طريقة متاحة: قائمة فارغة', () {
     expect(methods(CashPaymentPolicy.disabled), isEmpty);
   });
+
+  group('الحد الأدنى للدفع الإلكتروني (D-044)', () {
+    const s = RestaurantSettings(minOrderAmount: 25);
+    const all = [PaymentMethod.applePay, PaymentMethod.mada, PaymentMethod.cash, PaymentMethod.manualBankTransfer];
+    PaymentMethod? pick(double total, {PaymentMethod? chosen, List<PaymentMethod> from = all}) =>
+        s.pickPaymentMethod(from, chosen: chosen, itemsTotal: total);
+
+    test('تحت الحد النقد تلقائياً، وعند الحد أو فوقه الإلكتروني', () {
+      expect(pick(24.99), PaymentMethod.cash);
+      expect(pick(25), PaymentMethod.applePay);
+      expect(pick(24.999999999), PaymentMethod.applePay);
+      expect(pick(40, from: [PaymentMethod.mada, PaymentMethod.cash]), PaymentMethod.mada);
+    });
+
+    test('اختيار العميل يبقى ما دام متاحاً لمبلغه', () {
+      expect(pick(40, chosen: PaymentMethod.cash), PaymentMethod.cash);
+      expect(pick(40, chosen: PaymentMethod.mada), PaymentMethod.mada);
+      // نقصت سلته بعد اختيار مدى
+      expect(pick(10, chosen: PaymentMethod.mada), PaymentMethod.cash);
+    });
+
+    test('النقد موقوف: التحويل، وإلا بقي الإلكتروني ظاهراً ويُرفض عند الطلب', () {
+      expect(pick(10, from: [PaymentMethod.mada, PaymentMethod.manualBankTransfer]), PaymentMethod.manualBankTransfer);
+      expect(pick(10, from: [PaymentMethod.mada]), PaymentMethod.mada);
+      expect(s.isBelowMinimum(PaymentMethod.mada, 10), isTrue);
+      expect(s.isBelowMinimum(PaymentMethod.cash, 10), isFalse);
+      expect(pick(10, from: []), isNull);
+    });
+
+    test('نص الرسالة باسم الطريقة والمبلغ', () {
+      expect(s.minimumText(PaymentMethod.mada), 'الحد الأدنى للدفع عبر مدى هو 25 ريال');
+      expect(const RestaurantSettings(minOrderAmount: 22.5).minimumText(PaymentMethod.applePay),
+          'الحد الأدنى للدفع عبر Apple Pay هو 22.5 ريال');
+    });
+  });
 }

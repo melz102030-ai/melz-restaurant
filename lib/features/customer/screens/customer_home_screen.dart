@@ -481,11 +481,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                   ),
                 ),
                 if (!settings.maintenanceMode) Text(
-                  settings.minOrderAmount > 0
-                      ? '${isOpen ? 'يغلق ${settings.closeTimeLabel}' : 'يفتح ${settings.openTimeLabel}'} · الحد الأدنى ${settings.minOrderAmount.toStringAsFixed(0)} ${AppStrings.sar}'
-                      : (isOpen
-                          ? 'يغلق ${settings.closeTimeLabel}'
-                          : 'يفتح ${settings.openTimeLabel}'),
+                  isOpen ? 'يغلق ${settings.closeTimeLabel}' : 'يفتح ${settings.openTimeLabel}',
                   style: TextStyle(
                     color: AppColors.textHint,
                     fontSize: 10,
