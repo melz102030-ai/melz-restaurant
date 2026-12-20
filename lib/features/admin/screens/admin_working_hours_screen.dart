@@ -31,6 +31,16 @@ class _AdminWorkingHoursScreenState extends ConsumerState<AdminWorkingHoursScree
   final Map<String, List<WorkShift>> _hours = {for (final d in kWeekDays) d.$1: <WorkShift>[]};
   bool _isLoaded = false;
   bool _isSaving = false;
+  // الأصل عرض فقط، والتعديل بزره. غير null = وضع التعديل، وفيه الساعات قبله للإلغاء
+  Map<String, List<WorkShift>>? _beforeEdit;
+
+  // قوائم الأيام تُستبدل ولا تُعدَّل في مكانها، فنسخة الخريطة تكفي
+  void _startEdit() => setState(() => _beforeEdit = Map.of(_hours));
+
+  void _cancelEdit() => setState(() {
+        _hours.addAll(_beforeEdit!);
+        _beforeEdit = null;
+      });
 
   @override
   void initState() {
@@ -122,6 +132,7 @@ class _AdminWorkingHoursScreenState extends ConsumerState<AdminWorkingHoursScree
         ),
       );
       if (mounted) {
+        setState(() => _beforeEdit = null);
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
           content: Text('تم حفظ ساعات العمل'),
           backgroundColor: AppColors.success,
@@ -144,8 +155,34 @@ class _AdminWorkingHoursScreenState extends ConsumerState<AdminWorkingHoursScree
       return const Scaffold(body: LoadingWidget(message: 'تحميل ساعات العمل...'));
     }
 
+    if (_beforeEdit == null) {
+      return Scaffold(
+        appBar: AppBar(
+          title: const Text('ساعات العمل'),
+          automaticallyImplyLeading: false,
+          actions: [
+            TextButton.icon(
+              onPressed: _startEdit,
+              icon: const Icon(Icons.edit_outlined, size: 18),
+              label: const Text('تعديل'),
+            ),
+          ],
+        ),
+        body: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [_WeekCard(hours: _hours)],
+        ),
+      );
+    }
+
     return Scaffold(
-      appBar: AppBar(title: const Text('ساعات العمل'), automaticallyImplyLeading: false),
+      appBar: AppBar(
+        title: const Text('ساعات العمل'),
+        automaticallyImplyLeading: false,
+        actions: [
+          TextButton(onPressed: _isSaving ? null : _cancelEdit, child: const Text('إلغاء')),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -170,6 +207,72 @@ class _AdminWorkingHoursScreenState extends ConsumerState<AdminWorkingHoursScree
           const SizedBox(height: 32),
         ],
       ),
+    );
+  }
+}
+
+/// ساعات الأسبوع للعرض فقط
+class _WeekCard extends StatelessWidget {
+  final Map<String, List<WorkShift>> hours;
+  const _WeekCard({required this.hours});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: BoxDecoration(
+        color: AppColors.cardBackground,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.black.withValues(alpha: 0.06)),
+      ),
+      child: Column(
+        children: [
+          for (final (i, d) in kWeekDays.indexed) ...[
+            if (i > 0) Divider(height: 1, color: Colors.black.withValues(alpha: 0.06)),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(d.$2,
+                        style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.bold)),
+                  ),
+                  if (hours[d.$1]!.isEmpty)
+                    const _ClosedBadge()
+                  else
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        for (final shift in hours[d.$1]!)
+                          Text(
+                            'من ${RestaurantSettings.fmtHHMM(shift.open)} إلى ${RestaurantSettings.fmtHHMM(shift.close)}',
+                            style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
+                          ),
+                      ],
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _ClosedBadge extends StatelessWidget {
+  const _ClosedBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: AppColors.error.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(5),
+      ),
+      child: Text('عطلة',
+          style: TextStyle(color: AppColors.error, fontSize: 11, fontWeight: FontWeight.w600)),
     );
   }
 }
@@ -218,15 +321,7 @@ class _DayCard extends StatelessWidget {
                         style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.bold)),
                     const SizedBox(width: 8),
                     if (isClosed)
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: AppColors.error.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(5),
-                        ),
-                        child: Text('عطلة',
-                            style: TextStyle(color: AppColors.error, fontSize: 11, fontWeight: FontWeight.w600)),
-                      ),
+                      const _ClosedBadge(),
                   ],
                 ),
               ),
