@@ -59,3 +59,4 @@ EXCEPTION: vercel.json | until 2026-12-21 | إيقاف معاينات الفرو
 EXCEPTION: .github/workflows/tests.yml | until 2026-12-25 | المراجعة المستقلة 2026-12-19: تشغيل كل اختبارات الخادم في GitHub
 EXCEPTION: lib/core/services/order_service.dart | until 2026-12-25 | المراجعة المستقلة 2026-12-19: تسجيل من ألغى الطلب
 EXCEPTION: lib/core/models/order_model.dart | until 2026-12-25 | المراجعة المستقلة 2026-12-19: تسجيل من ألغى الطلب
+EXCEPTION: lib/features/customer/screens/cart_screen.dart | until 2026-12-25 | الحد الأدنى للدفع الإلكتروني وحده
