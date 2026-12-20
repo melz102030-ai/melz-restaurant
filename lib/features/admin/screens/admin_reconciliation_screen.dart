@@ -9,6 +9,7 @@ import '../../../core/models/reconciliation.dart';
 import '../../../core/services/order_service.dart';
 import '../../../shared/widgets/loading_widget.dart';
 import '../providers/admin_provider.dart';
+import '../widgets/admin_nav_list.dart';
 
 /// مطابقة الطلبات الإلكترونية بدفعات ميسر، يوماً بيوم. تكشف الفرق ولا تغيّر شيئاً
 class AdminReconciliationScreen extends ConsumerStatefulWidget {
@@ -57,8 +58,8 @@ class _AdminReconciliationScreenState extends ConsumerState<AdminReconciliationS
     final today = riyadhDay(DateTime.now());
     return Scaffold(
       appBar: AppBar(
-        title: const Text('مطابقة المدفوعات'),
-        automaticallyImplyLeading: false,
+        title: const Text('المطابقة'),
+        leading: const AdminBackButton('/admin/more'),
         actions: [
           IconButton(
             tooltip: 'يوم آخر',

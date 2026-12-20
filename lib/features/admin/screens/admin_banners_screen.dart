@@ -16,20 +16,14 @@ import '../../../shared/widgets/loading_widget.dart';
 
 const _uuid = Uuid();
 
-// بانرات عروض الصفحة الرئيسية للعميل — كانت سابقاً تبويباً داخل شاشة إدارة
-// القائمة، نُقلت لتكون وجهة مستقلة ضمن مجموعة "المحتوى الترويجي" في القائمة
-// الجانبية، لأنها محتوى عرض بصري وليست جزءاً من بنية القائمة نفسها
-class AdminBannersScreen extends ConsumerWidget {
-  const AdminBannersScreen({super.key});
+// بانرات عروض الصفحة الرئيسية للعميل، تبويب في شاشة «العروض»
+class AdminBannersTab extends ConsumerWidget {
+  const AdminBannersTab({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final bannersAsync = ref.watch(adminBannersProvider);
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('البانرات'),
-        automaticallyImplyLeading: false,
-      ),
       body: bannersAsync.when(
         data: (banners) {
           if (banners.isEmpty) {
@@ -56,6 +50,7 @@ class AdminBannersScreen extends ConsumerWidget {
         error: (e, _) => EmptyState(message: 'خطأ: $e', icon: Icons.error),
       ),
       floatingActionButton: FloatingActionButton(
+        heroTag: null,
         onPressed: () => showDialog(
           context: context,
           builder: (_) => const _BannerDialog(),

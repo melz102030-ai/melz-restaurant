@@ -12,13 +12,13 @@ abstract class Perm {
   static const String content    = 'content';      // البانرات / الإعلانات / الكولاج
   static const String support    = 'support';      // الدعم الفني
   static const String kitchen    = 'kitchen';      // الوصول لواجهة المطبخ
-  // مسح سجل الطلبات الماضية نهائياً. لا تشمله «كل الصلاحيات» القديمة ولا زر
-  // «تفعيل الكل»، ولا يمنحه إلا المدير الأعلى
+  // مسح سجل الطلبات: شاشته أزيلت (D-045)، والمفتاح باقٍ لأن القواعد تعرفه، فلا يظهر
+  // في نافذة الصلاحيات ولا يُمنح لأحد
   static const String clearHistory = 'clearHistory';
 
   static const List<String> all = [
     dashboard, orders, menu, users, reports, settings,
-    delivery, workHours, appearance, content, support, kitchen, clearHistory,
+    delivery, workHours, appearance, content, support, kitchen,
   ];
 
   /// صلاحيات لا تُمنح إلا صراحة وواحدة واحدة
@@ -28,16 +28,15 @@ abstract class Perm {
     dashboard:  'لوحة التحكم',
     orders:     'الطلبات',
     menu:       'إدارة القائمة',
-    users:      'الأعضاء والمناديب',
+    users:      'الأعضاء',
     reports:    'التقارير',
-    settings:   'الإعدادات العامة',
-    delivery:   'مناطق التوصيل',
+    settings:   'الإعدادات',
+    delivery:   'التوصيل',
     workHours:  'ساعات العمل',
     appearance: 'المظهر والألوان',
-    content:    'البانرات والإعلانات',
+    content:    'العروض وصور شاشة البداية',
     support:    'الدعم الفني',
     kitchen:    'وصول واجهة المطبخ',
-    clearHistory: 'مسح سجل الطلبات',
   };
 
   /// صلاحيات الأدمن الجديد الافتراضية — محدودة ويُفتح المطلوب يدوياً

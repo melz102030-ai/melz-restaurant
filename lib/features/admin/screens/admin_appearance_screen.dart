@@ -13,6 +13,7 @@ import '../../../core/services/app_theme_service.dart';
 import '../../../core/services/cloudinary_service.dart';
 import '../../../core/services/settings_service.dart';
 import '../../../shared/widgets/app_button.dart';
+import '../widgets/admin_nav_list.dart';
 
 class AdminAppearanceScreen extends ConsumerStatefulWidget {
   const AdminAppearanceScreen({super.key});
@@ -27,11 +28,9 @@ class _AdminAppearanceScreenState extends ConsumerState<AdminAppearanceScreen> {
 
   Uint8List? _logoBytes;
   Uint8List? _coverBytes;
-  bool _isSavingImages = false;
 
   Uint8List? _gameHeartBytes;
   Uint8List? _gameObstacleBytes;
-  bool _isSavingGameImages = false;
 
   AppThemeSettings _draftOrCurrent(AppThemeSettings current) => _draft ?? current;
 
@@ -48,51 +47,40 @@ class _AdminAppearanceScreenState extends ConsumerState<AdminAppearanceScreen> {
     }
   }
 
-  // يحفظ الشعار/الغلاف في وثيقة إعدادات المطعم عبر copyWith — منفصل عن حفظ
-  // ألوان/خط المظهر لأنهما وثيقتان مختلفتان في Firestore
-  Future<void> _saveBrandImages() async {
-    setState(() => _isSavingImages = true);
-    try {
-      final current = await SettingsService.getSettings();
-      final oldLogoUrl = current.logoUrl;
-      final oldCoverUrl = current.coverUrl;
-      String? logoUrl = current.logoUrl;
-      String? coverUrl = current.coverUrl;
-      if (_logoBytes != null) {
-        logoUrl = await CloudinaryService.uploadImage(_logoBytes!, 'logo.jpg') ?? logoUrl;
-      }
-      if (_coverBytes != null) {
-        coverUrl = await CloudinaryService.uploadImage(_coverBytes!, 'cover.jpg') ?? coverUrl;
-      }
-      await SettingsService.updateSettings(
-        current.copyWith(logoUrl: logoUrl, coverUrl: coverUrl),
-      );
-      // حذف الصور القديمة من Cloudinary بعد نجاح الاستبدال — بلا انتظار حتى لا
-      // يتأخر ظهور رسالة النجاح للأدمن بسبب استدعاء شبكي إضافي
-      if (_logoBytes != null && oldLogoUrl != null && oldLogoUrl != logoUrl) {
-        CloudinaryService.deleteImage(oldLogoUrl);
-      }
-      if (_coverBytes != null && oldCoverUrl != null && oldCoverUrl != coverUrl) {
-        CloudinaryService.deleteImage(oldCoverUrl);
-      }
-      if (mounted) {
-        setState(() {
-          _logoBytes = null;
-          _coverBytes = null;
-        });
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('تم حفظ الشعار والغلاف'),
-          backgroundColor: AppColors.success,
-        ));
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('خطأ: $e'), backgroundColor: AppColors.error),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _isSavingImages = false);
+  bool get _hasImages =>
+      _logoBytes != null ||
+      _coverBytes != null ||
+      _gameHeartBytes != null ||
+      _gameObstacleBytes != null;
+
+  void _discard() => setState(() {
+        _draft = null;
+        _logoBytes = _coverBytes = _gameHeartBytes = _gameObstacleBytes = null;
+      });
+
+  // الشعار والغلاف وصور اللعبة في وثيقة إعدادات المطعم، والألوان والخط في وثيقة أخرى
+  Future<void> _saveImages() async {
+    final current = await SettingsService.getSettings();
+    Future<String?> upload(Uint8List? bytes, String name) async =>
+        bytes == null ? null : CloudinaryService.uploadImage(bytes, name);
+    final logo = await upload(_logoBytes, 'logo.jpg');
+    final cover = await upload(_coverBytes, 'cover.jpg');
+    final heart = await upload(_gameHeartBytes, 'game_heart.png');
+    final obstacle = await upload(_gameObstacleBytes, 'game_obstacle.png');
+    await SettingsService.updateSettings(current.copyWith(
+      logoUrl: logo,
+      coverUrl: cover,
+      gameHeartImageUrl: heart,
+      gameObstacleImageUrl: obstacle,
+    ));
+    // الصور القديمة تُحذف بعد نجاح الاستبدال، وبلا انتظار حتى لا تتأخر رسالة النجاح
+    for (final (fresh, old) in [
+      (logo, current.logoUrl),
+      (cover, current.coverUrl),
+      (heart, current.gameHeartImageUrl),
+      (obstacle, current.gameObstacleImageUrl),
+    ]) {
+      if (fresh != null && old != null && old != fresh) CloudinaryService.deleteImage(old);
     }
   }
 
@@ -109,55 +97,6 @@ class _AdminAppearanceScreenState extends ConsumerState<AdminAppearanceScreen> {
     }
   }
 
-  // يفضَّل صور PNG شفافة الخلفية، فالصورة نفسها هي شكل العنصر في اللعبة
-  // بلا خلفية دائرية مفروضة من الكود، عكس الشعار/الغلاف
-  Future<void> _saveGameImages() async {
-    setState(() => _isSavingGameImages = true);
-    try {
-      final current = await SettingsService.getSettings();
-      final oldHeartUrl = current.gameHeartImageUrl;
-      final oldObstacleUrl = current.gameObstacleImageUrl;
-      String? heartUrl = current.gameHeartImageUrl;
-      String? obstacleUrl = current.gameObstacleImageUrl;
-      if (_gameHeartBytes != null) {
-        heartUrl =
-            await CloudinaryService.uploadImage(_gameHeartBytes!, 'game_heart.png') ?? heartUrl;
-      }
-      if (_gameObstacleBytes != null) {
-        obstacleUrl =
-            await CloudinaryService.uploadImage(_gameObstacleBytes!, 'game_obstacle.png') ??
-                obstacleUrl;
-      }
-      await SettingsService.updateSettings(
-        current.copyWith(gameHeartImageUrl: heartUrl, gameObstacleImageUrl: obstacleUrl),
-      );
-      if (_gameHeartBytes != null && oldHeartUrl != null && oldHeartUrl != heartUrl) {
-        CloudinaryService.deleteImage(oldHeartUrl);
-      }
-      if (_gameObstacleBytes != null && oldObstacleUrl != null && oldObstacleUrl != obstacleUrl) {
-        CloudinaryService.deleteImage(oldObstacleUrl);
-      }
-      if (mounted) {
-        setState(() {
-          _gameHeartBytes = null;
-          _gameObstacleBytes = null;
-        });
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('تم حفظ أيقونات لعبة الانتظار'),
-          backgroundColor: AppColors.success,
-        ));
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('خطأ: $e'), backgroundColor: AppColors.error),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _isSavingGameImages = false);
-    }
-  }
-
   void _update(AppThemeSettings current, AppThemeSettings Function(AppThemeSettings) fn) {
     setState(() => _draft = fn(_draftOrCurrent(current)));
   }
@@ -165,13 +104,20 @@ class _AdminAppearanceScreenState extends ConsumerState<AdminAppearanceScreen> {
   Future<void> _save(AppThemeSettings settings) async {
     setState(() => _isSaving = true);
     try {
-      await AppThemeService.updateTheme(settings);
+      if (_hasImages) await _saveImages();
+      if (_draft != null) await AppThemeService.updateTheme(settings);
       if (mounted) {
-        setState(() => _draft = null);
+        _discard();
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('تم حفظ المظهر، والتطبيق يستخدمه الآن في كل الشاشات'),
+          content: Text('تم الحفظ'),
           backgroundColor: AppColors.success,
         ));
+      }
+    } catch (e) {
+      debugPrint('appearance-save-failed: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('تعذّر الحفظ، حاول مجدداً'), backgroundColor: AppColors.error));
       }
     } finally {
       if (mounted) setState(() => _isSaving = false);
@@ -259,19 +205,26 @@ class _AdminAppearanceScreenState extends ConsumerState<AdminAppearanceScreen> {
   Widget build(BuildContext context) {
     final current = ref.watch(appThemeProvider);
     final settings = _draftOrCurrent(current);
-    final hasChanges = _draft != null;
+    final hasChanges = _draft != null || _hasImages;
     final restaurantSettings = ref.watch(settingsProvider);
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('المظهر'),
-        automaticallyImplyLeading: false,
+        leading: const AdminBackButton('/admin/advanced'),
         actions: [
           if (hasChanges)
-            TextButton(
-              onPressed: () => setState(() => _draft = null),
-              child: const Text('تراجع'),
-            ),
+            TextButton(onPressed: _isSaving ? null : _discard, child: const Text('تراجع')),
+          PopupMenuButton<VoidCallback>(
+            enabled: !_isSaving,
+            color: AppColors.surface,
+            onSelected: (action) => action(),
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                  value: () => _setAsDefault(settings), child: const Text('تعيين الحالي كافتراضي')),
+              PopupMenuItem(value: _restoreDefault, child: const Text('استعادة المظهر الافتراضي')),
+            ],
+          ),
         ],
       ),
       body: ListView(
@@ -279,52 +232,52 @@ class _AdminAppearanceScreenState extends ConsumerState<AdminAppearanceScreen> {
         children: [
           // معاينة حية
           _PreviewCard(settings: settings),
-          const SizedBox(height: 24),
+          const SizedBox(height: 16),
 
-          _SectionTitle('الألوان الأساسية'),
-          const SizedBox(height: 10),
-          _ColorRow(
-            label: 'اللون الأساسي',
-            color: Color(settings.primaryColor),
-            onTap: () => _pickColor(context, Color(settings.primaryColor),
-                (c) => _update(current, (s) => s.copyWith(primaryColor: c.toARGB32()))),
-          ),
-          _ColorRow(
-            label: 'اللون الثانوي',
-            color: Color(settings.secondaryColor),
-            onTap: () => _pickColor(context, Color(settings.secondaryColor),
-                (c) => _update(current, (s) => s.copyWith(secondaryColor: c.toARGB32()))),
-          ),
-          _ColorRow(
-            label: 'لون خلفية التطبيق',
-            color: Color(settings.backgroundColor),
-            onTap: () => _pickColor(context, Color(settings.backgroundColor),
-                (c) => _update(current, (s) => s.copyWith(backgroundColor: c.toARGB32()))),
-          ),
-          _ColorRow(
-            label: 'لون بطاقات الأصناف والواجهات العلوية',
-            color: Color(settings.cardColor),
-            onTap: () => _pickColor(context, Color(settings.cardColor),
-                (c) => _update(current, (s) => s.copyWith(cardColor: c.toARGB32()))),
-          ),
-          _ColorRow(
-            label: 'لون النصوص',
-            color: Color(settings.textColor),
-            onTap: () => _pickColor(context, Color(settings.textColor),
-                (c) => _update(current, (s) => s.copyWith(textColor: c.toARGB32()))),
-          ),
-          _ColorRow(
-            label: 'لون مربعات الكتابة',
-            color: Color(settings.inputFieldColor),
-            onTap: () => _pickColor(context, Color(settings.inputFieldColor),
-                (c) => _update(current, (s) => s.copyWith(inputFieldColor: c.toARGB32()))),
-          ),
-          _ColorRow(
-            label: 'خلفية أصناف الصور الشفافة (موحَّدة)',
-            color: Color(settings.transparentItemBgColor),
-            onTap: () => _pickColor(context, Color(settings.transparentItemBgColor),
-                (c) => _update(current, (s) => s.copyWith(transparentItemBgColor: c.toARGB32()))),
-          ),
+          _Fold(title: 'الألوان', children: [
+            _ColorRow(
+              label: 'اللون الأساسي',
+              color: Color(settings.primaryColor),
+              onTap: () => _pickColor(context, Color(settings.primaryColor),
+                  (c) => _update(current, (s) => s.copyWith(primaryColor: c.toARGB32()))),
+            ),
+            _ColorRow(
+              label: 'اللون الثانوي',
+              color: Color(settings.secondaryColor),
+              onTap: () => _pickColor(context, Color(settings.secondaryColor),
+                  (c) => _update(current, (s) => s.copyWith(secondaryColor: c.toARGB32()))),
+            ),
+            _ColorRow(
+              label: 'لون خلفية التطبيق',
+              color: Color(settings.backgroundColor),
+              onTap: () => _pickColor(context, Color(settings.backgroundColor),
+                  (c) => _update(current, (s) => s.copyWith(backgroundColor: c.toARGB32()))),
+            ),
+            _ColorRow(
+              label: 'لون بطاقات الأصناف والواجهات العلوية',
+              color: Color(settings.cardColor),
+              onTap: () => _pickColor(context, Color(settings.cardColor),
+                  (c) => _update(current, (s) => s.copyWith(cardColor: c.toARGB32()))),
+            ),
+            _ColorRow(
+              label: 'لون النصوص',
+              color: Color(settings.textColor),
+              onTap: () => _pickColor(context, Color(settings.textColor),
+                  (c) => _update(current, (s) => s.copyWith(textColor: c.toARGB32()))),
+            ),
+            _ColorRow(
+              label: 'لون مربعات الكتابة',
+              color: Color(settings.inputFieldColor),
+              onTap: () => _pickColor(context, Color(settings.inputFieldColor),
+                  (c) => _update(current, (s) => s.copyWith(inputFieldColor: c.toARGB32()))),
+            ),
+            _ColorRow(
+              label: 'خلفية أصناف الصور الشفافة (موحَّدة)',
+              color: Color(settings.transparentItemBgColor),
+              onTap: () => _pickColor(context, Color(settings.transparentItemBgColor),
+                  (c) => _update(current, (s) => s.copyWith(transparentItemBgColor: c.toARGB32()))),
+            ),
+          ]),
 
           const SizedBox(height: 24),
           _SectionTitle('الخط'),
@@ -422,76 +375,64 @@ class _AdminAppearanceScreenState extends ConsumerState<AdminAppearanceScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          OutlinedButton.icon(
-            onPressed: _isSavingImages ? null : _saveBrandImages,
-            icon: _isSavingImages
-                ? const SizedBox(
-                    width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Icons.save_outlined),
-            label: Text(_isSavingImages ? 'جاري الحفظ...' : 'حفظ الشعار والغلاف'),
-          ),
 
-          const SizedBox(height: 24),
-          _SectionTitle('أيقونات لعبة "احمِ القلب"'),
-          const SizedBox(height: 10),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: _ImagePicker(
-                  label: 'شكل اللاعب (القلب)',
-                  bytes: _gameHeartBytes,
-                  networkUrl: restaurantSettings.gameHeartImageUrl,
-                  onPick: () => _pickGameImage(true),
+          const SizedBox(height: 16),
+          _Fold(title: 'أيقونات لعبة "احمِ القلب"', children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: _ImagePicker(
+                    label: 'شكل اللاعب (القلب)',
+                    bytes: _gameHeartBytes,
+                    networkUrl: restaurantSettings.gameHeartImageUrl,
+                    onPick: () => _pickGameImage(true),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _ImagePicker(
-                  label: 'شكل العقبة',
-                  bytes: _gameObstacleBytes,
-                  networkUrl: restaurantSettings.gameObstacleImageUrl,
-                  onPick: () => _pickGameImage(false),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _ImagePicker(
+                    label: 'شكل العقبة',
+                    bytes: _gameObstacleBytes,
+                    networkUrl: restaurantSettings.gameObstacleImageUrl,
+                    onPick: () => _pickGameImage(false),
+                  ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          OutlinedButton.icon(
-            onPressed: _isSavingGameImages ? null : _saveGameImages,
-            icon: _isSavingGameImages
-                ? const SizedBox(
-                    width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Icons.save_outlined),
-            label: Text(_isSavingGameImages ? 'جاري الحفظ...' : 'حفظ أيقونات اللعبة'),
-          ),
+              ],
+            ),
+          ]),
 
           const SizedBox(height: 32),
           AppButton(
-            label: hasChanges ? 'حفظ المظهر' : 'لا توجد تغييرات',
+            label: 'حفظ',
             icon: Icons.check_circle,
             width: double.infinity,
             isLoading: _isSaving,
             onPressed: hasChanges ? () => _save(settings) : null,
-          ),
-          const SizedBox(height: 10),
-          OutlinedButton.icon(
-            onPressed: _isSaving ? null : () => _setAsDefault(settings),
-            icon: const Icon(Icons.bookmark_added_outlined),
-            label: const Text('تعيين الحالي كإفتراضي'),
-          ),
-          const SizedBox(height: 10),
-          OutlinedButton.icon(
-            onPressed: _isSaving ? null : _restoreDefault,
-            icon: const Icon(Icons.restart_alt),
-            label: const Text('استعادة المظهر الافتراضي'),
           ),
           const SizedBox(height: 32),
         ],
       ),
     );
   }
+}
+
+// قسم مطوي يُفتح عند الحاجة
+class _Fold extends StatelessWidget {
+  final String title;
+  final List<Widget> children;
+  const _Fold({required this.title, required this.children});
+
+  @override
+  Widget build(BuildContext context) => ExpansionTile(
+        title: _SectionTitle(title),
+        tilePadding: EdgeInsets.zero,
+        childrenPadding: const EdgeInsets.only(bottom: 8),
+        shape: const Border(),
+        collapsedShape: const Border(),
+        // الصور المختارة والألوان محفوظة في الشاشة، لا في القسم
+        children: children,
+      );
 }
 
 class _SectionTitle extends StatelessWidget {

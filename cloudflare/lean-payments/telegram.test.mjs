@@ -758,3 +758,48 @@ test("تنبيه الاسترجاع لطلب ملغى يذكر من ألغاه (
   await runAlerts(t.ctx);
   assert.match(t.texts()[0], /الطلب #1453 \(ملغى\) · 35\.00 ر\.س\nألغاه: خالد/);
 });
+
+test("نتيجة المطابقة كل ليلة: السليمة رسالة واحدة بأرقامها، والتي لم تعمل تنبيه يُرد عليه حين تُشغَّل (D-045)", async () => {
+  const at = new Date("2026-12-12T01:30:00Z"); // 4:30 فجراً
+  const day = { id: "2026-12-11", status: "ok", diffsCount: 0, diffs: [], paymentsCount: 2, paymentsPaid: 38, paymentsReturned: 12 };
+  const ok = setup({ recon: [day] });
+  ok.ctx.now = at;
+  await runAlerts(ok.ctx);
+  await runAlerts(ok.ctx);
+  assert.equal(ok.s.sent.length, 1);
+  assert.match(ok.texts()[0], /مطابقة 2026-12-11: مطابق\nالدفعات: 2 · 38\.00 ر\.س\nالمسترجع: 12\.00/);
+
+  const none = setup({ recon: [{ ...day, paymentsCount: 0, paymentsPaid: 0, paymentsReturned: 0 }] });
+  none.ctx.now = at;
+  await runAlerts(none.ctx);
+  assert.match(none.texts()[0], /لا دفعات إلكترونية$/);
+
+  const recon = [];
+  const missing = setup({ recon });
+  missing.ctx.now = at;
+  await runAlerts(missing.ctx);
+  await runAlerts(missing.ctx);
+  assert.equal(missing.s.sent.length, 1);
+  assert.match(missing.texts()[0], /مطابقة 2026-12-11 لم تعمل/);
+  recon.push(day);
+  missing.ctx.now = new Date("2026-12-12T06:00:00Z");
+  await runAlerts(missing.ctx);
+  assert.equal(missing.s.sent.length, 2);
+  assert.match(missing.texts()[1], /أُعيدت المطابقة: مطابق/);
+
+  // بعد ساعتين من المهلة لا تُرسل نتيجة قديمة، ومن أوقف النوع لا تصله
+  const late = setup({ recon: [day] });
+  late.ctx.now = new Date("2026-12-12T04:00:00Z");
+  await runAlerts(late.ctx);
+  assert.equal(late.s.sent.length, 0);
+  const muted = setup({ recon: [day] });
+  muted.ctx.now = at;
+  muted.s.config.alerts = { reconciliation: false };
+  await runAlerts(muted.ctx);
+  assert.equal(muted.s.sent.length, 0);
+  const off = setup({ recon: [] });
+  off.ctx.now = at;
+  off.ctx.env = { ...env, ONLINE_PAYMENTS: "" };
+  await runAlerts(off.ctx);
+  assert.equal(off.s.sent.length, 0);
+});

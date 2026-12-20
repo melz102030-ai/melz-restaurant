@@ -1,19 +1,38 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../core/constants/app_permissions.dart';
 import '../../../core/models/support_ticket_model.dart';
+import '../../../core/providers/auth_provider.dart';
+import '../../../core/providers/settings_provider.dart';
 import '../../../core/services/support_service.dart';
+import '../../../shared/widgets/admin_action_widgets.dart';
 import '../../../shared/widgets/loading_widget.dart';
+import '../widgets/admin_nav_list.dart';
+import '../widgets/settings_form.dart';
 
-class AdminSupportScreen extends StatelessWidget {
+class AdminSupportScreen extends ConsumerWidget {
   const AdminSupportScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return Scaffold(
       backgroundColor: AppColors.background,
-      appBar: AppBar(title: const Text('الدعم الفني')),
+      appBar: AppBar(
+        title: const Text('الدعم الفني'),
+        leading: const AdminBackButton('/admin/more'),
+        actions: [
+          if (ref.watch(authProvider)?.hasPermission(Perm.settings) == true)
+            IconButton(
+              tooltip: 'إعدادات الدعم',
+              icon: const Icon(Icons.settings_outlined),
+              onPressed: () =>
+                  showDialog(context: context, builder: (_) => const SupportSettingsDialog()),
+            ),
+        ],
+      ),
       body: StreamBuilder<List<SupportTicketModel>>(
         stream: SupportService.streamAllTickets(),
         builder: (context, snap) {
@@ -40,6 +59,101 @@ class AdminSupportScreen extends StatelessWidget {
           );
         },
       ),
+    );
+  }
+}
+
+/// أين يصل دعم العميل: محادثة داخل التطبيق، أو واتساب برقم
+class SupportSettingsDialog extends ConsumerStatefulWidget {
+  const SupportSettingsDialog({super.key});
+
+  @override
+  ConsumerState<SupportSettingsDialog> createState() => _SupportSettingsDialogState();
+}
+
+class _SupportSettingsDialogState extends ConsumerState<SupportSettingsDialog> {
+  late String _mode;
+  late final TextEditingController _numberCtrl;
+  String? _error;
+  bool _isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final settings = ref.read(settingsProvider);
+    _mode = settings.supportMode;
+    // الرقم الذي يستخدمه العميل فعلاً، ولو كان رقم المطعم القديم
+    _numberCtrl = TextEditingController(text: settings.effectiveSupportWhatsapp);
+  }
+
+  @override
+  void dispose() {
+    _numberCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final number = _numberCtrl.text.trim();
+    if (_mode == 'whatsapp' && number.replaceAll(RegExp(r'\D'), '').length < 9) {
+      setState(() => _error = 'رقم غير صحيح');
+      return;
+    }
+    setState(() => _isSaving = true);
+    final saved = await saveSettings(
+      context,
+      (current) => _mode == 'whatsapp'
+          ? current.copyWith(supportMode: _mode, supportWhatsappNumber: number)
+          : current.copyWith(supportMode: _mode),
+    );
+    if (!mounted) return;
+    if (saved) return Navigator.pop(context);
+    setState(() => _isSaving = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      scrollable: true,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      title: const Text('إعدادات الدعم'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              TypeChip(
+                label: 'داخل التطبيق',
+                icon: Icons.forum_outlined,
+                selected: _mode == 'app',
+                onTap: () => setState(() => _mode = 'app'),
+              ),
+              TypeChip(
+                label: 'عبر واتساب',
+                icon: Icons.chat_outlined,
+                selected: _mode == 'whatsapp',
+                onTap: () => setState(() => _mode = 'whatsapp'),
+              ),
+            ],
+          ),
+          if (_mode == 'whatsapp') ...[
+            const SizedBox(height: 16),
+            TextField(
+              controller: _numberCtrl,
+              keyboardType: TextInputType.phone,
+              style: TextStyle(color: AppColors.textPrimary),
+              decoration: InputDecoration(
+                  labelText: 'رقم واتساب الدعم', hintText: '9665XXXXXXXX', errorText: _error),
+            ),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+        ElevatedButton(onPressed: _isSaving ? null : _save, child: const Text('حفظ')),
+      ],
     );
   }
 }

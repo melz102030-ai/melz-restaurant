@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -20,46 +18,21 @@ String ordersCountLabel(int n) => switch (n) {
       _ => '$n طلباً',
     };
 
-/// ما ينتظر قراراً من الإدارة، أعلى الرئيسية: استرجاعات، ودفعات لم تتأكد، وتحويلات
-/// لم تُراجع. كل بند يفتح مكانه، ويختفي القسم إن لم يوجد شيء
-class NeedsActionSection extends ConsumerStatefulWidget {
+/// ما ينتظر قراراً من الإدارة، أعلى الرئيسية: استرجاعات، وفروقات المطابقة، وتحويلات لم
+/// تُراجع. كل بند يفتح مكانه، ويختفي القسم إن لم يوجد شيء. والدفعة التي لم تتأكد لها
+/// الشريط الأحمر أعلى كل الشاشات (PaymentAlertBanner)
+class NeedsActionSection extends ConsumerWidget {
   const NeedsActionSection({super.key});
 
   @override
-  ConsumerState<NeedsActionSection> createState() => _NeedsActionSectionState();
-}
-
-class _NeedsActionSectionState extends ConsumerState<NeedsActionSection> {
-  Timer? _tick;
-
-  @override
-  void initState() {
-    super.initState();
-    // الدفعة المعلّقة تدخل القسم بمرور 5 دقائق، لا بتغيّر بياناتها
-    _tick = Timer.periodic(const Duration(seconds: 20), (_) {
-      if (mounted) setState(() {});
-    });
-  }
-
-  @override
-  void dispose() {
-    _tick?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(authProvider);
     if (user == null || !user.hasPermission(Perm.orders)) return const SizedBox.shrink();
 
     const none = <OrderModel>[];
-    final now = DateTime.now();
     final allRefunds = ref.watch(pendingRefundsProvider).valueOrNull ?? none;
     final refunds = allRefunds.where((o) => !o.refundByHand).toList();
     final byHand = allRefunds.where((o) => o.refundByHand).toList();
-    final unconfirmed = (ref.watch(awaitingPaymentProvider).valueOrNull ?? none)
-        .where((o) => now.difference(o.createdAt) >= kPaymentAlertAfter)
-        .toList();
     final transfers = (ref.watch(recentOrdersProvider).valueOrNull ?? none)
         .where((o) => o.awaitsTransferReview)
         .toList();
@@ -69,7 +42,7 @@ class _NeedsActionSectionState extends ConsumerState<NeedsActionSection> {
             .where((r) => r.needsReview)
             .toList()
         : const <Reconciliation>[];
-    if (allRefunds.isEmpty && unconfirmed.isEmpty && transfers.isEmpty && mismatched.isEmpty) {
+    if (allRefunds.isEmpty && transfers.isEmpty && mismatched.isEmpty) {
       return const SizedBox.shrink();
     }
 
@@ -91,14 +64,6 @@ class _NeedsActionSectionState extends ConsumerState<NeedsActionSection> {
           title: 'مبالغ ترجعونها للعملاء بتحويل',
           detail: dueLabel(byHand),
           onTap: () => context.go('/admin/orders', extra: 'refunds'),
-        ),
-      if (unconfirmed.isNotEmpty)
-        _ActionRow(
-          icon: Icons.hourglass_bottom_rounded,
-          color: AppColors.error,
-          title: 'دفعات لم تتأكد',
-          detail: ordersCountLabel(unconfirmed.length),
-          onTap: () => context.go('/admin/orders'),
         ),
       if (mismatched.isNotEmpty)
         _ActionRow(

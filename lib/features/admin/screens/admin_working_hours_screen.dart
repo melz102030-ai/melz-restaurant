@@ -5,9 +5,7 @@ import '../../../core/models/settings_model.dart';
 import '../../../core/models/work_shift_model.dart';
 import '../../../core/services/settings_service.dart';
 import '../../../shared/widgets/app_button.dart';
-import '../../../shared/widgets/gradient_container.dart';
 import '../../../shared/widgets/loading_widget.dart';
-import '../widgets/maintenance_card.dart';
 
 Future<String?> _pickTimeString(BuildContext context, String initial) async {
   final parts = initial.split(':');
@@ -31,10 +29,6 @@ class AdminWorkingHoursScreen extends ConsumerStatefulWidget {
 
 class _AdminWorkingHoursScreenState extends ConsumerState<AdminWorkingHoursScreen> {
   final Map<String, List<WorkShift>> _hours = {for (final d in kWeekDays) d.$1: <WorkShift>[]};
-  bool _isOpen = true;
-  // يُضبط فقط عند تفاعل الأدمن فعلياً مع مفتاح هذه الشاشة — يمنع الحفظ من
-  // الكتابة فوق تبديل "فتح/إغلاق" حدث من لوحة التحكم أثناء فتح هذه الشاشة
-  bool _isOpenTouched = false;
   bool _isLoaded = false;
   bool _isSaving = false;
 
@@ -48,7 +42,6 @@ class _AdminWorkingHoursScreenState extends ConsumerState<AdminWorkingHoursScree
     final settings = await SettingsService.getSettings();
     if (!mounted) return;
     setState(() {
-      _isOpen = settings.isOpen;
       if (settings.hasDetailedHours) {
         for (final d in kWeekDays) {
           _hours[d.$1] = List<WorkShift>.from(settings.workingHours[d.$1] ?? const []);
@@ -121,10 +114,6 @@ class _AdminWorkingHoursScreenState extends ConsumerState<AdminWorkingHoursScree
     setState(() => _isSaving = true);
     try {
       final current = await SettingsService.getSettings();
-      // فتح المطعم وإغلاقه عبر الخادم وحده، فيصل تنبيهه باسم من فعله
-      if (_isOpenTouched && _isOpen != current.isOpen) {
-        await SettingsService.toggleRestaurantOpen(_isOpen);
-      }
       await SettingsService.updateSettings(
         current.copyWith(
           // مفتاح «قبول الطلبات» أزيل، فيبقى مفعّلاً دائماً ولا يعلق المطعم مغلقاً
@@ -160,52 +149,6 @@ class _AdminWorkingHoursScreenState extends ConsumerState<AdminWorkingHoursScree
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          const MaintenanceCard(),
-          const SizedBox(height: 16),
-          GlassMorphCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'التحكم بقبول الطلبات',
-                  style: TextStyle(
-                      color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 14),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  textDirection: TextDirection.rtl,
-                  children: [
-                    Icon(Icons.store, color: AppColors.textSecondary, size: 20),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('المطعم مفتوح', style: TextStyle(color: AppColors.textPrimary)),
-                          Text(
-                              'مفتاح يدوي يطغى على الجدول، أطفئه لإغلاق الطلبات فوراً بغض النظر عن الجدول',
-                              style: TextStyle(color: AppColors.textHint, fontSize: 12)),
-                        ],
-                      ),
-                    ),
-                    Switch(
-                      value: _isOpen,
-                      onChanged: (v) => setState(() {
-                        _isOpen = v;
-                        _isOpenTouched = true;
-                      }),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            'حدّد شفتاً واحداً أو أكثر لكل يوم (مثال: شفت ظهر + شفت مساء)، واليوم بلا شفتات يُعتبر عطلة',
-            style: TextStyle(color: AppColors.textHint, fontSize: 12),
-          ),
-          const SizedBox(height: 12),
           for (final d in kWeekDays)
             _DayCard(
               dayKey: d.$1,

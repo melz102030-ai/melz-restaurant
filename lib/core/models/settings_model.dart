@@ -9,16 +9,18 @@ import 'work_shift_model.dart';
 enum CashPaymentPolicy { disabled, both, deliveryOnly, pickupOnly }
 
 extension CashPaymentPolicyExt on CashPaymentPolicy {
+  bool get allowsPickup => this == CashPaymentPolicy.both || this == CashPaymentPolicy.pickupOnly;
+
   String get label {
     switch (this) {
       case CashPaymentPolicy.disabled:
-        return 'الدفع نقداً غير متاح';
+        return 'متوقف';
       case CashPaymentPolicy.both:
-        return 'الدفع نقداً متاح للتوصيل والاستلام';
+        return 'الكل';
       case CashPaymentPolicy.deliveryOnly:
-        return 'الدفع نقداً للتوصيل فقط';
+        return 'توصيل فقط';
       case CashPaymentPolicy.pickupOnly:
-        return 'الدفع نقداً للاستلام من المطعم فقط';
+        return 'استلام فقط';
     }
   }
 }
