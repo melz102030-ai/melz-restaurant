@@ -93,7 +93,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
     final minOrder = parseAmount(_minOrderCtrl.text);
     if (minOrder == null || minOrder < 0) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('الحد الأدنى للطلب رقم غير صحيح'),
+        content: Text('الحد الأدنى للدفع الإلكتروني رقم غير صحيح'),
         backgroundColor: AppColors.error,
       ));
       return;
@@ -208,7 +208,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
             _SectionTitle(title: 'الطلبات', icon: Icons.shopping_cart_outlined),
             _Field(
               controller: _minOrderCtrl,
-              label: 'الحد الأدنى للطلب',
+              label: 'الحد الأدنى للدفع الإلكتروني',
               hint: '30',
               suffix: AppStrings.sar,
               keyboardType: TextInputType.number,
