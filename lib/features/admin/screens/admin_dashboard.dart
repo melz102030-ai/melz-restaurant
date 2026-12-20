@@ -152,90 +152,25 @@ class AdminDashboard extends ConsumerWidget {
                       ),
                     );
                   }
-                  return Column(
-                    children: active.map((o) => _ActiveOrderTile(order: o)).toList(),
+                  return Material(
+                    color: AppColors.cardBackground,
+                    clipBehavior: Clip.antiAlias,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      side: BorderSide(color: AppColors.textPrimary.withValues(alpha: 0.07)),
+                    ),
+                    child: Column(
+                      children: [
+                        for (var i = 0; i < active.length; i++) ...[
+                          if (i > 0)
+                            Divider(height: 1, color: AppColors.textPrimary.withValues(alpha: 0.07)),
+                          _ActiveOrderRow(order: active[i]),
+                        ],
+                      ],
+                    ),
                   );
                 },
                 loading: () => const LoadingWidget(),
-                error: (_, __) => const SizedBox.shrink(),
-              ),
-
-              const SizedBox(height: 24),
-
-              // Top items
-              statsAsync.when(
-                data: (stats) {
-                  final topItems = stats['topItems'] as List;
-                  if (topItems.isEmpty) return const SizedBox.shrink();
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'الأكثر مبيعاً',
-                        style: TextStyle(
-                          color: AppColors.textPrimary,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 18,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      GlassMorphCard(
-                        child: Column(
-                          children: topItems.asMap().entries.map((e) {
-                            final rank = e.key + 1;
-                            final item = e.value as Map;
-                            return Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 8),
-                              child: Row(
-                                children: [
-                                  Container(
-                                    width: 28,
-                                    height: 28,
-                                    decoration: BoxDecoration(
-                                      color: rank == 1
-                                          ? const Color(0xFFFFD700)
-                                          : rank == 2
-                                              ? const Color(0xFFC0C0C0)
-                                              : rank == 3
-                                                  ? const Color(0xFFCD7F32)
-                                                  : AppColors.surfaceLight,
-                                      shape: BoxShape.circle,
-                                    ),
-                                    child: Center(
-                                      child: Text(
-                                        '#$rank',
-                                        style: TextStyle(
-                                          color: rank <= 3 ? Colors.black : AppColors.textHint,
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Text(
-                                      item['name'] as String,
-                                      style: TextStyle(color: AppColors.textPrimary),
-                                    ),
-                                  ),
-                                  Text(
-                                    '${item['count']} طلب',
-                                    style: TextStyle(
-                                      color: AppColors.purple,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            );
-                          }).toList(),
-                        ),
-                      ),
-                    ],
-                  );
-                },
-                loading: () => const SizedBox.shrink(),
                 error: (_, __) => const SizedBox.shrink(),
               ),
 
@@ -360,70 +295,38 @@ class _Metric extends StatelessWidget {
   }
 }
 
-class _ActiveOrderTile extends StatelessWidget {
+// سطر لكل طلب نشط، يفتح الطلب بتفاصيله
+class _ActiveOrderRow extends StatelessWidget {
   final OrderModel order;
-  const _ActiveOrderTile({required this.order});
+  const _ActiveOrderRow({required this.order});
 
   @override
   Widget build(BuildContext context) {
-    final statusColors = {
-      OrderStatus.pending: AppColors.statusPending,
-      OrderStatus.confirmed: AppColors.statusConfirmed,
-      OrderStatus.preparing: AppColors.statusPreparing,
-      OrderStatus.ready: AppColors.statusReady,
-      OrderStatus.outForDelivery: AppColors.statusOutForDelivery,
-    };
-    final color = statusColors[order.status] ?? AppColors.textHint;
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.cardBackground,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: color.withOpacity(0.3)),
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: color.withOpacity(0.1),
-              borderRadius: BorderRadius.circular(10),
+    return InkWell(
+      onTap: () => context.go('/admin/orders?order=${order.id}'),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+        child: Row(
+          children: [
+            Text('#${order.orderNumberLabel}',
+                style: TextStyle(
+                    color: AppColors.textPrimary, fontWeight: FontWeight.w700, fontSize: 13.5)),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(order.customerName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
             ),
-            child: Icon(Icons.receipt_long, color: color, size: 22),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  order.customerName,
-                  style: TextStyle(
-                    color: AppColors.textPrimary,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                Text(
-                  '${order.items.length} عنصر · ${order.total.toStringAsFixed(2)} ${AppStrings.sar}',
-                  style: TextStyle(color: AppColors.textHint, fontSize: 12),
-                ),
-              ],
-            ),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(
-              color: color.withOpacity(0.1),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Text(
-              order.status.label,
-              style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600),
-            ),
-          ),
-        ],
+            const SizedBox(width: 8),
+            Text('${order.total.toStringAsFixed(2)} ${AppStrings.sar}',
+                style: TextStyle(color: AppColors.textPrimary, fontSize: 12.5)),
+            const SizedBox(width: 10),
+            Text(order.status.label,
+                style: TextStyle(
+                    color: order.status.color, fontSize: 11.5, fontWeight: FontWeight.w700)),
+          ],
+        ),
       ),
     );
   }

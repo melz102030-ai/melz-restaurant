@@ -20,17 +20,13 @@ const _uuid = Uuid();
 
 // إدارة الإعلانات المنبثقة التي تظهر للعميل عند الدخول — صورة واحدة أو أكثر،
 // وصف اختياري، وربط بفئة/صنف/رابط خارجي
-class AdminPopupAdsScreen extends ConsumerWidget {
-  const AdminPopupAdsScreen({super.key});
+class AdminPopupAdsTab extends ConsumerWidget {
+  const AdminPopupAdsTab({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final adsAsync = ref.watch(adminPopupAdsProvider);
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('الإعلانات المنبثقة'),
-        automaticallyImplyLeading: false,
-      ),
       body: adsAsync.when(
         data: (ads) {
           if (ads.isEmpty) {
@@ -56,6 +52,7 @@ class AdminPopupAdsScreen extends ConsumerWidget {
         error: (e, _) => EmptyState(message: 'خطأ: $e', icon: Icons.error),
       ),
       floatingActionButton: FloatingActionButton(
+        heroTag: null,
         onPressed: () => showDialog(
           context: context,
           builder: (_) => const _PopupAdDialogEditor(),

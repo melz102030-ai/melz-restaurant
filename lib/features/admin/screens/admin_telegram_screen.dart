@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/services/order_service.dart';
 import '../../../shared/widgets/loading_widget.dart';
+import '../widgets/admin_nav_list.dart';
 
 /// ربط مجموعة تيليجرام للإدارة، واختيار التنبيهات التي تصلها
 class AdminTelegramScreen extends StatefulWidget {
@@ -23,7 +24,7 @@ const _alertLabels = {
   'refund': 'مبلغ يُسترجع للعميل',
   'support': 'طلب دعم جديد',
   'balance': 'قرب انتهاء رصيد الرسائل',
-  'reconciliation': 'فروقات المطابقة اليومية',
+  'reconciliation': 'نتيجة المطابقة اليومية',
   'reads': 'اقتراب حد قراءات قاعدة البيانات',
 };
 
@@ -89,7 +90,7 @@ class _AdminTelegramScreenState extends State<AdminTelegramScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('تنبيهات تيليجرام'),
-        automaticallyImplyLeading: false,
+        leading: const AdminBackButton('/admin/settings'),
         actions: [
           IconButton(
             tooltip: 'تحديث',

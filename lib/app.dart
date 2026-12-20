@@ -247,6 +247,10 @@ final _routerProvider = Provider<GoRouter>((ref) {
             builder: (_, __) => _adminPage(() => admin.AdminMoreScreen()),
           ),
           GoRoute(
+            path: '/admin/advanced',
+            builder: (_, __) => _adminPage(() => admin.AdminAdvancedScreen()),
+          ),
+          GoRoute(
             path: '/admin/menu',
             builder: (_, __) => _adminPage(() => admin.MenuManagementScreen()),
           ),
@@ -256,7 +260,9 @@ final _routerProvider = Provider<GoRouter>((ref) {
                 _adminPage(() => admin.AdminOrdersScreen(
                     // من الرئيسية، أو من زر تنبيه تيليجرام
                     openRefunds: state.extra == 'refunds' ||
-                        state.uri.queryParameters['tab'] == 'refunds')),
+                        state.uri.queryParameters['tab'] == 'refunds',
+                    // طلب نشط ضُغط في الرئيسية يُفتح بتفاصيله
+                    openOrderId: state.uri.queryParameters['order'])),
           ),
           GoRoute(
             path: '/admin/reports',
@@ -279,8 +285,12 @@ final _routerProvider = Provider<GoRouter>((ref) {
             builder: (_, __) => _adminPage(() => admin.AdminSettingsScreen()),
           ),
           GoRoute(
-            path: '/admin/drivers',
-            builder: (_, __) => _adminPage(() => admin.AdminDriversScreen()),
+            path: '/admin/settings/restaurant',
+            builder: (_, __) => _adminPage(() => admin.AdminRestaurantInfoScreen()),
+          ),
+          GoRoute(
+            path: '/admin/settings/orders',
+            builder: (_, __) => _adminPage(() => admin.AdminOrderSettingsScreen()),
           ),
           GoRoute(
             path: '/admin/delivery-zones',
@@ -295,20 +305,24 @@ final _routerProvider = Provider<GoRouter>((ref) {
             builder: (_, __) => _adminPage(() => admin.AdminAppearanceScreen()),
           ),
           GoRoute(
-            path: '/admin/popup-ads',
-            builder: (_, __) => _adminPage(() => admin.AdminPopupAdsScreen()),
+            path: '/admin/offers',
+            builder: (_, __) => _adminPage(() => admin.AdminOffersScreen()),
           ),
-          GoRoute(
-            path: '/admin/banners',
-            builder: (_, __) => _adminPage(() => admin.AdminBannersScreen()),
-          ),
+          // روابط قديمة محفوظة عند بعض الموظفين
+          GoRoute(path: '/admin/popup-ads', redirect: (_, __) => '/admin/offers'),
+          GoRoute(path: '/admin/banners', redirect: (_, __) => '/admin/offers'),
+          GoRoute(path: '/admin/drivers', redirect: (_, __) => '/admin/users'),
           GoRoute(
             path: '/admin/splash',
             builder: (_, __) => _adminPage(() => admin.AdminSplashScreen()),
           ),
           GoRoute(
-            path: '/admin/clear-history',
-            builder: (_, __) => _adminPage(() => admin.AdminClearHistoryScreen()),
+            path: '/admin/maintenance',
+            builder: (_, __) => _adminPage(() => admin.AdminMaintenanceScreen()),
+          ),
+          GoRoute(
+            path: '/admin/import',
+            builder: (_, __) => _adminPage(() => admin.AdminMenuImportScreen()),
           ),
           GoRoute(
             path: '/admin/support',
@@ -356,27 +370,26 @@ final _routerProvider = Provider<GoRouter>((ref) {
 const Map<String, String> _adminRoutePermissions = {
   '/admin/orders': Perm.orders,
   '/admin/working-hours': Perm.workHours,
+  '/admin/maintenance': Perm.workHours,
   '/admin/menu': Perm.menu,
-  '/admin/banners': Perm.content,
-  '/admin/popup-ads': Perm.content,
+  '/admin/import': Perm.menu,
+  '/admin/offers': Perm.content,
   '/admin/splash': Perm.content,
   '/admin/appearance': Perm.appearance,
   '/admin/users': Perm.users,
-  '/admin/drivers': Perm.users,
   '/admin/delivery-zones': Perm.delivery,
   '/admin/reports': Perm.reports,
   '/admin/reconciliation': Perm.orders,
   '/admin/telegram': Perm.settings,
   '/admin/support': Perm.support,
   '/admin/settings': Perm.settings,
-  '/admin/clear-history': Perm.clearHistory,
   '/admin/legal': Perm.settings,
   '/admin': Perm.dashboard,
 };
 
 String? _permissionForAdminRoute(String location) {
-  // صفحة «المزيد» تعرض لكل مستخدم ما تسمح به صلاحياته فقط
-  if (location == '/admin/more') return null;
+  // «المزيد» و«إعدادات متقدمة» تعرضان لكل مستخدم ما تسمح به صلاحياته فقط
+  if (location == '/admin/more' || location == '/admin/advanced') return null;
   for (final route in _adminRoutePermissions.entries) {
     if (location == route.key || location.startsWith('${route.key}/')) return route.value;
   }

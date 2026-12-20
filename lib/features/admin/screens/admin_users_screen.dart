@@ -4,13 +4,15 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:intl/intl.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_permissions.dart';
+import '../../../core/models/order_model.dart';
 import '../../../core/models/user_model.dart';
 import '../../../core/providers/auth_provider.dart';
+import '../../../core/providers/settings_provider.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../shared/utils/async_utils.dart';
-import '../../../shared/widgets/gradient_container.dart';
 import '../../../shared/widgets/loading_widget.dart';
 import '../providers/admin_provider.dart';
+import '../widgets/admin_nav_list.dart';
 
 class AdminUsersScreen extends ConsumerStatefulWidget {
   const AdminUsersScreen({super.key});
@@ -27,85 +29,92 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
     final usersAsync = ref.watch(allUsersProvider);
     final currentUser = ref.watch(authProvider);
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('المستخدمون'),
-        automaticallyImplyLeading: false,
-        actions: [
-          IconButton(
-            onPressed: () => _showAddStaffDialog(context),
-            icon: Icon(Icons.person_add),
-            tooltip: 'إضافة موظف',
-          ),
-        ],
-      ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: TextField(
-              style: TextStyle(color: AppColors.textPrimary),
-              decoration: const InputDecoration(
-                hintText: 'بحث بالاسم أو الجوال...',
-                prefixIcon: Icon(Icons.search),
+    // الطلبات التي مع كل مندوب الآن
+    final activeCounts = <String, int>{};
+    if ((usersAsync.valueOrNull ?? const []).any((u) => u.role == UserRole.driver)) {
+      for (final o in ref.watch(allOrdersProvider(null)).valueOrNull ?? const <OrderModel>[]) {
+        if (o.driverId == null) continue;
+        if (o.status == OrderStatus.ready || o.status == OrderStatus.outForDelivery) {
+          activeCounts[o.driverId!] = (activeCounts[o.driverId!] ?? 0) + 1;
+        }
+      }
+    }
+
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('الأعضاء'),
+          leading: const AdminBackButton('/admin/more'),
+          bottom: const TabBar(tabs: [Tab(text: 'الموظفون'), Tab(text: 'العملاء')]),
+          actions: [
+            IconButton(
+              onPressed: () => _showAddStaffDialog(context),
+              icon: Icon(Icons.person_add),
+              tooltip: 'إضافة موظف',
+            ),
+          ],
+        ),
+        body: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: TextField(
+                style: TextStyle(color: AppColors.textPrimary),
+                decoration: const InputDecoration(
+                  hintText: 'بحث بالاسم أو الجوال...',
+                  prefixIcon: Icon(Icons.search),
+                ),
+                onChanged: (v) => setState(() => _searchQuery = v.toLowerCase()),
               ),
-              onChanged: (v) => setState(() => _searchQuery = v.toLowerCase()),
             ),
-          ),
-          Expanded(
-            child: usersAsync.when(
-              data: (users) {
-                final filtered = _searchQuery.isEmpty
-                    ? users
-                    : users.where((u) =>
-                        u.name.toLowerCase().contains(_searchQuery) ||
-                        u.phone.contains(_searchQuery)).toList();
+            Expanded(
+              child: usersAsync.when(
+                data: (users) {
+                  final filtered = _searchQuery.isEmpty
+                      ? users
+                      : users.where((u) =>
+                          u.name.toLowerCase().contains(_searchQuery) ||
+                          u.phone.contains(_searchQuery)).toList();
 
-                if (filtered.isEmpty) {
-                  return const EmptyState(
-                    message: 'لا توجد نتائج',
-                    icon: Icons.person_off,
+                  Widget list(List<UserRole> roles, {required bool headers}) {
+                    final groups = [
+                      for (final r in roles) (r, filtered.where((u) => u.role == r).toList()),
+                    ].where((g) => g.$2.isNotEmpty);
+                    if (groups.isEmpty) {
+                      return const EmptyState(message: 'لا توجد نتائج', icon: Icons.person_off);
+                    }
+                    return ListView(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+                      children: [
+                        for (final (role, members) in groups) ...[
+                          if (headers) _RoleHeader(role: role, count: members.length),
+                          for (var i = 0; i < members.length; i++)
+                            _UserTile(
+                              user: members[i],
+                              index: i,
+                              isSelf: members[i].id == currentUser?.id,
+                              actor: currentUser,
+                              activeOrders: activeCounts[members[i].id] ?? 0,
+                            ),
+                        ],
+                      ],
+                    );
+                  }
+
+                  return TabBarView(
+                    children: [
+                      list(const [UserRole.admin, UserRole.kitchen, UserRole.driver], headers: true),
+                      list(const [UserRole.customer], headers: false),
+                    ],
                   );
-                }
-
-                // Group by role
-                final admins = filtered.where((u) => u.role == UserRole.admin).toList();
-                final kitchen = filtered.where((u) => u.role == UserRole.kitchen).toList();
-                final customers = filtered.where((u) => u.role == UserRole.customer).toList();
-
-                return ListView(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  children: [
-                    if (admins.isNotEmpty) ...[
-                      _RoleHeader(role: UserRole.admin, count: admins.length),
-                      ...admins.asMap().entries.map((e) => _UserTile(
-                          user: e.value, index: e.key,
-                          isSelf: e.value.id == currentUser?.id,
-                          actor: currentUser)),
-                    ],
-                    if (kitchen.isNotEmpty) ...[
-                      _RoleHeader(role: UserRole.kitchen, count: kitchen.length),
-                      ...kitchen.asMap().entries.map((e) => _UserTile(
-                          user: e.value, index: e.key,
-                          isSelf: e.value.id == currentUser?.id,
-                          actor: currentUser)),
-                    ],
-                    if (customers.isNotEmpty) ...[
-                      _RoleHeader(role: UserRole.customer, count: customers.length),
-                      ...customers.asMap().entries.map((e) => _UserTile(
-                          user: e.value, index: e.key,
-                          isSelf: e.value.id == currentUser?.id,
-                          actor: currentUser)),
-                    ],
-                    const SizedBox(height: 32),
-                  ],
-                );
-              },
-              loading: () => const LoadingWidget(),
-              error: (e, _) => EmptyState(message: 'خطأ: $e', icon: Icons.error),
+                },
+                loading: () => const LoadingWidget(),
+                error: (e, _) => EmptyState(message: 'خطأ: $e', icon: Icons.error),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -113,7 +122,10 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
   void _showAddStaffDialog(BuildContext context) {
     showDialog(
       context: context,
-      builder: (_) => _AddStaffDialog(actor: ref.read(authProvider)),
+      builder: (_) => _AddStaffDialog(
+        actor: ref.read(authProvider),
+        withDriver: ref.read(settingsProvider).deliveryEnabled,
+      ),
     );
   }
 }
@@ -128,11 +140,13 @@ class _RoleHeader extends StatelessWidget {
     final labels = {
       UserRole.admin: 'الإدارة',
       UserRole.kitchen: 'المطبخ',
+      UserRole.driver: 'المناديب',
       UserRole.customer: 'العملاء',
     };
     final colors = {
       UserRole.admin: AppColors.purple,
       UserRole.kitchen: AppColors.manjawi,
+      UserRole.driver: AppColors.info,
       UserRole.customer: AppColors.textSecondary,
     };
 
@@ -163,11 +177,14 @@ class _UserTile extends StatelessWidget {
   final int index;
   final bool isSelf;
   final UserModel? actor;
+  // طلبات المندوب الجارية
+  final int activeOrders;
   const _UserTile({
     required this.user,
     required this.index,
     required this.isSelf,
     this.actor,
+    this.activeOrders = 0,
   });
 
   @override
@@ -248,10 +265,27 @@ class _UserTile extends StatelessWidget {
                   user.phone,
                   style: TextStyle(color: AppColors.textHint, fontSize: 12),
                 ),
-                Text(
-                  'منذ ${DateFormat('dd/MM/yyyy').format(user.createdAt)}',
-                  style: TextStyle(color: AppColors.textHint, fontSize: 11),
-                ),
+                if (user.role == UserRole.driver)
+                  Text(
+                    !user.isAvailable
+                        ? 'غير متصل'
+                        : activeOrders > 0
+                            ? 'مشغول، $activeOrders طلب حالي'
+                            : 'متاح الآن',
+                    style: TextStyle(
+                        color: !user.isAvailable
+                            ? AppColors.textHint
+                            : activeOrders > 0
+                                ? AppColors.warning
+                                : AppColors.success,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600),
+                  )
+                else
+                  Text(
+                    'منذ ${DateFormat('dd/MM/yyyy').format(user.createdAt)}',
+                    style: TextStyle(color: AppColors.textHint, fontSize: 11),
+                  ),
               ],
             ),
           ),
@@ -305,6 +339,10 @@ class _UserTile extends StatelessWidget {
               icon: Icon(Icons.more_vert, color: AppColors.textHint, size: 20),
               onSelected: (action) {
                 if (action == 'edit') _showEditNameDialog(context);
+                if (action == 'availability') {
+                  runOrShowError(
+                      context, () => AuthService.setDriverAvailability(user.id, !user.isAvailable));
+                }
                 if (action == 'password') _showChangePasswordDialog(context);
                 if (action == 'kitchen_toggle') _toggleKitchenAccess(context);
                 if (action == 'permissions') _showPermissionsDialog(context);
@@ -313,6 +351,11 @@ class _UserTile extends StatelessWidget {
               },
               itemBuilder: (_) => [
                 const PopupMenuItem(value: 'edit', child: Text('تعديل الاسم')),
+                if (user.role == UserRole.driver)
+                  PopupMenuItem(
+                    value: 'availability',
+                    child: Text(user.isAvailable ? 'جعله غير متصل' : 'جعله متاحاً'),
+                  ),
                 if (user.role != UserRole.customer)
                   const PopupMenuItem(value: 'password', child: Text('تغيير كلمة المرور')),
                 if (user.role == UserRole.admin || user.role == UserRole.driver)
@@ -599,6 +642,8 @@ class _PermissionsDialogState extends ConsumerState<_PermissionsDialog> {
       ...Perm.defaultAdmin,
       ...widget.user.permissions,
     };
+    // شاشة المسح أزيلت، فتُسحب صلاحيتها القديمة عند أول حفظ من المدير الأعلى
+    if (_canGrantExplicit) _perms[Perm.clearHistory] = false;
   }
 
   Future<void> _save() async {
@@ -645,9 +690,7 @@ class _PermissionsDialogState extends ConsumerState<_PermissionsDialog> {
             Expanded(
               child: ListView(
                 shrinkWrap: true,
-                children: Perm.all
-                    .where((key) => !Perm.explicitOnly.contains(key) || _canGrantExplicit)
-                    .map((key) {
+                children: Perm.all.map((key) {
                   return SwitchListTile(
                     dense: true,
                     contentPadding: EdgeInsets.zero,
@@ -656,7 +699,7 @@ class _PermissionsDialogState extends ConsumerState<_PermissionsDialog> {
                       style: TextStyle(color: AppColors.textPrimary, fontSize: 13),
                     ),
                     value: _perms[key] ?? false,
-                    activeColor: Perm.explicitOnly.contains(key) ? AppColors.error : AppColors.purple,
+                    activeColor: AppColors.purple,
                     onChanged: (v) => setState(() => _perms[key] = v),
                   );
                 }).toList(),
@@ -671,7 +714,7 @@ class _PermissionsDialogState extends ConsumerState<_PermissionsDialog> {
                   TextButton(
                     onPressed: () => setState(() {
                       for (final k in Perm.all) {
-                        if (!Perm.explicitOnly.contains(k)) _perms[k] = true;
+                        _perms[k] = true;
                       }
                     }),
                     child: const Text('تفعيل الكل'),
@@ -1006,7 +1049,8 @@ class _PasswordField extends StatelessWidget {
 // الإدارة وتعدّله وحدها، والموظف لا يكتبه ولا يعدّله
 class _AddStaffDialog extends StatefulWidget {
   final UserModel? actor;
-  const _AddStaffDialog({this.actor});
+  final bool withDriver;
+  const _AddStaffDialog({this.actor, this.withDriver = false});
 
   @override
   State<_AddStaffDialog> createState() => _AddStaffDialogState();
@@ -1088,9 +1132,11 @@ class _AddStaffDialogState extends State<_AddStaffDialog> {
             dropdownColor: AppColors.surface,
             style: TextStyle(color: AppColors.textPrimary),
             decoration: const InputDecoration(labelText: 'الصلاحية'),
-            items: const [
-              DropdownMenuItem(value: UserRole.admin, child: Text('إدارة')),
-              DropdownMenuItem(value: UserRole.kitchen, child: Text('مطبخ')),
+            items: [
+              const DropdownMenuItem(value: UserRole.admin, child: Text('إدارة')),
+              const DropdownMenuItem(value: UserRole.kitchen, child: Text('مطبخ')),
+              if (widget.withDriver)
+                const DropdownMenuItem(value: UserRole.driver, child: Text('مندوب')),
             ],
             onChanged: (v) {
               if (v != null) setState(() => _selectedRole = v);

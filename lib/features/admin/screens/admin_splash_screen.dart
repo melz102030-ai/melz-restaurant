@@ -8,14 +8,13 @@ import '../../../core/services/cloudinary_service.dart';
 import '../../../core/services/settings_service.dart';
 import '../../../core/services/splash_image_service.dart';
 import '../../../shared/utils/async_utils.dart';
+import '../widgets/admin_nav_list.dart';
 
 final _adminSplashImagesProvider = StreamProvider<List<SplashImageModel>>((ref) {
   return SplashImageService.streamImages();
 });
 
-// صور الكولاج المتحركة خلف الشعار عند فتح التطبيق لأول مرة — كانت سابقاً
-// قسماً داخل شاشة المظهر، نُقلت لتكون وجهة مستقلة ضمن مجموعة "المحتوى
-// الترويجي" لأنها محتوى عرض بصري مماثل للبانرات والإعلانات المنبثقة
+// صور الكولاج المتحركة خلف الشعار عند فتح التطبيق لأول مرة
 class AdminSplashScreen extends ConsumerWidget {
   const AdminSplashScreen({super.key});
 
@@ -24,8 +23,8 @@ class AdminSplashScreen extends ConsumerWidget {
     final settings = ref.watch(settingsProvider);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('كولاج شاشة البداية'),
-        automaticallyImplyLeading: false,
+        title: const Text('صور شاشة البداية'),
+        leading: const AdminBackButton('/admin/advanced'),
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
@@ -43,7 +42,7 @@ class AdminSplashScreen extends ConsumerWidget {
                 children: [
                   Expanded(
                     child: Text(
-                      'عرض الكولاج في شاشة البداية',
+                      'عرض الصور في شاشة البداية',
                       style: TextStyle(
                           color: AppColors.textPrimary, fontWeight: FontWeight.w600, fontSize: 13.5),
                     ),
@@ -113,7 +112,7 @@ class _SplashImagesGridState extends ConsumerState<_SplashImagesGrid> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('حذف الصورة'),
-        content: const Text('هل تريد حذف هذه الصورة من كولاج شاشة البداية؟'),
+        content: const Text('هل تريد حذف هذه الصورة من شاشة البداية؟'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
           ElevatedButton(
