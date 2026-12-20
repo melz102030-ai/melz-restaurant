@@ -116,3 +116,72 @@ test("انتهاء «مشغول»: يعود الاستقبال وحده ويُب
   assert.equal(store.s.settings.busyUntil, null);
   assert.deepEqual(store.s.events.map((e) => e.text).slice(1), ["انتهت مدة «مشغول»، وعاد المطعم يستقبل الطلبات"]);
 });
+
+// D-046: ما حصل في 2026-12-20: آخر اتصال 4:05 ص، والفتح 4:00 م، وجهاز المطبخ فُتح 4:14 م
+const riyadh = (hhmm, day = 20) => new Date(`2026-12-${day}T${hhmm}:00+03:00`);
+const HOURS = Object.fromEntries(["sun", "mon", "tue", "wed", "thu", "fri", "sat"].map((d) => [d, [{ open: "16:00", close: "04:00" }]]));
+function afterNight() {
+  const store = memory();
+  store.s.settings.workingHours = HOURS;
+  store.s.presence = { lastSeen: riyadh("04:05"), by: "k1", byName: "خالد" };
+  return store;
+}
+async function minutes(store, from, to, day = 20) {
+  for (let t = riyadh(from, day).getTime(); t <= riyadh(to, day).getTime(); t += 60_000) await checkRestaurantState({ store, now: new Date(t) });
+}
+const beat = (store, now) => processKitchenHeartbeat({ uid: "k1", profile: KITCHEN }, { store, now });
+
+test("بداية الدوام: لا رسالة إن اتصل المطبخ خلال ربع ساعة، والعملاء يرون «مشغول» حتى يتصل", async () => {
+  const store = afterNight();
+  await minutes(store, "15:30", "16:14");
+  assert.equal(store.s.settings.kitchenOffline, true);
+  await beat(store, riyadh("16:14"));
+  assert.equal(store.s.settings.kitchenOffline, false);
+  await minutes(store, "16:15", "16:16");
+  assert.deepEqual(store.s.events, []);
+});
+
+test("بداية الدوام: المطبخ لم يتصل ربع ساعة: تنبيه واحد من وقت الفتح لا من الليل، ثم عودته", async () => {
+  const store = afterNight();
+  await minutes(store, "15:58", "16:40");
+  assert.deepEqual(store.s.events.map((e) => e.text), ["المطبخ لم يتصل منذ فتح المطعم قبل 15 دقيقة\nالمطعم يظهر «مشغول» للعملاء حتى يتصل"]);
+  await beat(store, riyadh("16:41"));
+  assert.match(store.s.events.at(-1).text, /عاد اتصال المطبخ/);
+  // انقطاع أثناء الدوام يبقى تنبيهه بعد 3 دقائق
+  await minutes(store, "16:42", "16:50");
+  assert.equal(store.s.events.length, 3);
+  assert.match(store.s.events.at(-1).text, /انقطع اتصال المطبخ منذ 3 دقائق/);
+});
+
+test("جهاز أُغلق قبل نهاية الدوام: لا يبقى معلّقاً، ولا رسالة عودة في اليوم التالي، والتنبيه يعمل", async () => {
+  const store = afterNight();
+  store.s.presence.lastSeen = riyadh("03:50");
+  await minutes(store, "03:51", "04:02");
+  assert.equal(store.s.events.length, 1);
+  assert.equal(store.s.settings.kitchenOffline, false);
+  const next = structuredClone({ settings: store.s.settings, presence: store.s.presence });
+  await minutes(store, "15:59", "16:05");
+  await beat(store, riyadh("16:05"));
+  assert.equal(store.s.events.length, 1);
+  // ولو لم يتصل في اليوم التالي يصل تنبيهه
+  const late = memory();
+  Object.assign(late.s, next);
+  await minutes(late, "15:59", "16:20");
+  assert.equal(late.s.events.length, 1);
+});
+
+test("فتح المطعم يدوياً أو إنهاء الصيانة والمطبخ غير متصل: المهلة من وقت الفتح", async () => {
+  const admin = { role: "admin", name: "سعد", permissions: { dashboard: true, workHours: true } };
+  for (const open of [
+    (store, now) => processRestaurantStatus({ uid: "a", profile: admin, state: "open" }, { store, now }),
+    (store, now) => processMaintenance({ uid: "a", profile: admin, on: false }, { store, now }),
+  ]) {
+    const store = afterNight();
+    await open(store, riyadh("20:00"));
+    await minutes(store, "20:01", "20:14");
+    assert.equal(store.s.events.length, 1);
+    await minutes(store, "20:15", "20:20");
+    assert.equal(store.s.events.length, 2);
+    assert.match(store.s.events.at(-1).text, /منذ فتح المطعم قبل 15 دقيقة/);
+  }
+});
