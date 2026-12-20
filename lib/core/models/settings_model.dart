@@ -161,6 +161,30 @@ class RestaurantSettings {
         if (bankTransferEnabled && hasBankTransferInfo) PaymentMethod.manualBankTransfer,
       ];
 
+  static bool _isOnline(PaymentMethod m) => m == PaymentMethod.mada || m == PaymentMethod.applePay;
+
+  // الحد الأدنى (minOrderAmount) للدفع الإلكتروني وحده، والنقد والتحويل بلا حد (D-044).
+  // يُحسب على الأصناف بلا رسوم التوصيل، كما في الخادم
+  bool isBelowMinimum(PaymentMethod method, double itemsTotal) =>
+      _isOnline(method) && (itemsTotal * 100).round() < (minOrderAmount * 100).round();
+
+  String minimumText(PaymentMethod method) {
+    final min = minOrderAmount.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
+    return 'الحد الأدنى للدفع عبر ${method == PaymentMethod.applePay ? 'Apple Pay' : 'مدى'} هو $min ريال';
+  }
+
+  // الطريقة المعتمدة في السلة: ما اختاره العميل إن بقي متاحاً لمبلغه، وإلا الأولى المتاحة له:
+  // الإلكتروني عند بلوغ الحد، وتحته النقد. وإن لم يتوفر إلا الإلكتروني بقي ظاهراً، ويُرفض عند الطلب
+  PaymentMethod? pickPaymentMethod(
+    List<PaymentMethod> methods, {
+    PaymentMethod? chosen,
+    required double itemsTotal,
+  }) {
+    final usable = methods.where((m) => !isBelowMinimum(m, itemsTotal));
+    if (usable.contains(chosen)) return chosen;
+    return usable.firstOrNull ?? methods.firstOrNull;
+  }
+
   bool get hasRestaurantLocation => restaurantLat != null && restaurantLng != null;
 
   bool get hasBankTransferInfo => (bankIban ?? '').trim().isNotEmpty;

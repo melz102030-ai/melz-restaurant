@@ -57,8 +57,8 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   String? _orderKey;
   String? _orderKeyFor;
   OrderType _orderType = OrderType.pickup;
-  // ما اختاره العميل بنفسه. المعتمد فعلاً هو _paymentMethodFor: اختياره إن بقي متاحاً،
-  // وإلا أول طريقة متاحة، وnull إن لم تتوفر أي طريقة
+  // ما اختاره العميل بنفسه. المعتمد فعلاً هو _paymentMethodFor: اختياره إن بقي متاحاً لمبلغ
+  // سلته، وإلا أول طريقة متاحة له (D-044)، وnull إن لم تتوفر أي طريقة
   PaymentMethod? _chosenMethod;
 
   List<PaymentMethod> _methodsFor(RestaurantSettings settings, bool isDelivery) {
@@ -70,9 +70,17 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     );
   }
 
-  PaymentMethod? _paymentMethodFor(RestaurantSettings settings, bool isDelivery) {
-    final methods = _methodsFor(settings, isDelivery);
-    return methods.contains(_chosenMethod) ? _chosenMethod : methods.firstOrNull;
+  PaymentMethod? _paymentMethodFor(RestaurantSettings settings, bool isDelivery, double itemsTotal) =>
+      settings.pickPaymentMethod(_methodsFor(settings, isDelivery),
+          chosen: _chosenMethod, itemsTotal: itemsTotal);
+
+  void _showMinimum(RestaurantSettings settings, PaymentMethod method) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(settings.minimumText(method)),
+        backgroundColor: AppColors.warning,
+      ));
   }
 
   double? _deliveryLat;
@@ -378,15 +386,6 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         return;
       }
 
-      if (cartTotal < settings.minOrderAmount) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(
-            'الحد الأدنى للطلب ${settings.minOrderAmount.toStringAsFixed(0)} ${AppStrings.sar}'),
-          backgroundColor: AppColors.warning,
-        ));
-        return;
-      }
-
       final isDelivery =
           settings.deliveryEnabled && _orderType == OrderType.delivery;
 
@@ -409,12 +408,16 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         return;
       }
 
-      final paymentMethod = _paymentMethodFor(settings, isDelivery);
+      final paymentMethod = _paymentMethodFor(settings, isDelivery, cartTotal);
       if (paymentMethod == null) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(_noPaymentMethodText(isDelivery)),
           backgroundColor: AppColors.error,
         ));
+        return;
+      }
+      if (settings.isBelowMinimum(paymentMethod, cartTotal)) {
+        _showMinimum(settings, paymentMethod);
         return;
       }
 
@@ -577,7 +580,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     // الموقع — الرسم الفعلي يعتمد على المسافة ولا يجوز تخمينه مسبقاً
     final pricePendingLocation = isDelivery && settings.useDeliveryZones && locationMissing;
     final methods = _methodsFor(settings, isDelivery);
-    final paymentMethod = _paymentMethodFor(settings, isDelivery);
+    final paymentMethod = _paymentMethodFor(settings, isDelivery, cartTotal);
     final isOpen = settings.openFor(tester: ref.watch(isMaintenanceTesterProvider));
 
     return Scaffold(
@@ -746,23 +749,6 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                               isBold: true,
                               valueColor: pricePendingLocation ? AppColors.textHint : AppColors.purple,
                             ),
-                            if (cartTotal < settings.minOrderAmount) ...[
-                              const SizedBox(height: 8),
-                              Container(
-                                padding: const EdgeInsets.all(8),
-                                decoration: BoxDecoration(
-                                  color: AppColors.warning.withOpacity(0.1),
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Text(
-                                  'الحد الأدنى للطلب ${settings.minOrderAmount.toStringAsFixed(0)} ${AppStrings.sar}',
-                                  style: TextStyle(
-                                    color: AppColors.warning,
-                                    fontSize: 13,
-                                  ),
-                                ),
-                              ),
-                            ],
                           ],
                         ),
                       ),
@@ -801,7 +787,9 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                     padding: const EdgeInsets.only(bottom: 10),
                     child: _PaymentMethodToggle(
                       method: paymentMethod,
-                      onChanged: (m) => setState(() => _chosenMethod = m),
+                      onChanged: (m) => settings.isBelowMinimum(m, cartTotal)
+                          ? _showMinimum(settings, m)
+                          : setState(() => _chosenMethod = m),
                       methods: methods,
                       cashLabel: (!settings.deliveryEnabled &&
                               !(settings.bankTransferEnabled && settings.hasBankTransferInfo))
