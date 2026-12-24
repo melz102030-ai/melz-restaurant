@@ -4,9 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../../core/config/tenant.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/models/order_model.dart';
+import '../../../core/models/settings_model.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../../../core/services/cloudinary_service.dart';
 import '../../../core/services/order_service.dart';
@@ -14,6 +16,7 @@ import '../../../core/services/receipt_print_service.dart';
 import '../../../shared/utils/async_utils.dart';
 import '../../../shared/widgets/loading_widget.dart';
 import '../providers/admin_provider.dart';
+import '../widgets/needs_action_section.dart' show ordersCountLabel;
 
 class AdminOrdersScreen extends ConsumerStatefulWidget {
   // يفتح تبويب «استرجاع» مباشرة (من «يحتاج إجراءك» في الرئيسية)
@@ -46,6 +49,57 @@ extension on _OrdersFilter {
       };
 }
 
+// تصفية الأيام بيوم العمل (طلب الساعة 1 ليلاً تابع لوردية الأمس)، كما في التقارير
+enum _Day { all, today, yesterday, week, custom }
+
+enum _Pay { all, cash, mada, applePay, transfer }
+
+extension on _Pay {
+  String get label => switch (this) {
+        _Pay.all => 'كل الطرق',
+        _Pay.cash => 'نقداً',
+        _Pay.mada => 'مدى',
+        _Pay.applePay => 'Apple Pay',
+        _Pay.transfer => 'تحويل',
+      };
+
+  bool matches(OrderModel o) => switch (this) {
+        _Pay.all => true,
+        _Pay.cash => o.paymentMethod == PaymentMethod.cash,
+        _Pay.mada => o.paymentMethod == PaymentMethod.mada,
+        _Pay.applePay => o.paymentMethod == PaymentMethod.applePay,
+        _Pay.transfer => o.paymentMethod == PaymentMethod.manualBankTransfer,
+      };
+}
+
+// طريقة الدفع مختصرة بلونها على كل طلب
+(String, Color) _payBadge(PaymentMethod m) => switch (m) {
+      PaymentMethod.cash => ('نقداً', AppColors.success),
+      PaymentMethod.mada => ('مدى', AppColors.purple),
+      PaymentMethod.applePay => ('Apple Pay', AppColors.purple),
+      PaymentMethod.card => ('بطاقة', AppColors.purple),
+      PaymentMethod.manualBankTransfer => ('تحويل', AppColors.info),
+    };
+
+String _digits(String s) => s.replaceAllMapped(
+    RegExp('[٠-٩]'), (m) => '${m[0]!.codeUnitAt(0) - 0x0660}');
+
+class _OrdersQuery {
+  final String text;
+  final _Pay pay;
+  final (DateTime, DateTime)? range;
+  const _OrdersQuery({this.text = '', this.pay = _Pay.all, this.range});
+
+  bool matches(OrderModel o) {
+    if (!pay.matches(o)) return false;
+    final q = _digits(text.trim());
+    if (q.isEmpty) return true;
+    return o.orderNumberLabel.contains(q) ||
+        _digits(o.customerPhone).contains(q) ||
+        o.customerName.contains(q);
+  }
+}
+
 // الطلب الذي بقي للعميل منه مبلغ يُرجع: دفع إلكتروني، أو تحويل بنكي مؤكد لطلب ملغى
 bool _needsRefund(OrderModel o) =>
     o.refundDue > 0 ||
@@ -56,6 +110,56 @@ bool _needsRefund(OrderModel o) =>
 class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
+  final _searchCtrl = TextEditingController();
+  _Day _day = _Day.all;
+  DateTimeRange? _customDays;
+  _Pay _pay = _Pay.all;
+
+  bool get _onRefunds => _tabController.index == _OrdersFilter.values.length;
+
+  // بداية يوم العمل لتاريخ بالتقويم
+  DateTime _dayStart(RestaurantSettings s, DateTime date) =>
+      DateTime.utc(date.year, date.month, date.day)
+          .add(Duration(minutes: s.businessDayStartMinutes))
+          .subtract(const Duration(hours: 3));
+
+  (DateTime, DateTime)? _range(RestaurantSettings s) {
+    const day = Duration(days: 1);
+    final today = s.currentBusinessDayStart;
+    return switch (_day) {
+      _Day.all => null,
+      _Day.today => (today, today.add(day)),
+      _Day.yesterday => (today.subtract(day), today),
+      _Day.week => (today.subtract(const Duration(days: 6)), today.add(day)),
+      _Day.custom => _customDays == null
+          ? null
+          : (_dayStart(s, _customDays!.start), _dayStart(s, _customDays!.end).add(day)),
+    };
+  }
+
+  Future<void> _pickDays() async {
+    final now = DateTime.now();
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2025),
+      lastDate: now,
+      initialDateRange: _customDays,
+      helpText: 'اختر الأيام',
+      saveText: 'تم',
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _customDays = picked;
+      _day = _Day.custom;
+    });
+  }
+
+  String get _customLabel {
+    final r = _customDays;
+    if (r == null) return 'تاريخ';
+    final f = DateFormat('d/M');
+    return DateUtils.isSameDay(r.start, r.end) ? f.format(r.start) : '${f.format(r.start)} - ${f.format(r.end)}';
+  }
 
   @override
   void initState() {
@@ -69,10 +173,14 @@ class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen>
               ? _OrdersFilter.active.index
               : 0,
     );
+    _tabController.addListener(() {
+      if (!_tabController.indexIsChanging) setState(() {});
+    });
   }
 
   @override
   void dispose() {
+    _searchCtrl.dispose();
     _tabController.dispose();
     super.dispose();
   }
@@ -80,9 +188,17 @@ class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen>
   @override
   Widget build(BuildContext context) {
     final refundsCount = ref.watch(pendingRefundsProvider).valueOrNull?.length ?? 0;
+    final query = _OrdersQuery(
+        text: _searchCtrl.text, pay: _pay, range: _range(ref.watch(settingsProvider)));
+    final pays = [
+      _Pay.all,
+      _Pay.cash,
+      if (Tenant.onlinePaymentsAvailable) ...[_Pay.mada, _Pay.applePay],
+      _Pay.transfer,
+    ];
     return Scaffold(
       appBar: AppBar(
-        title: const Text(AppStrings.orders),
+        title: const Text('الطلبات'),
         automaticallyImplyLeading: false,
         bottom: TabBar(
           controller: _tabController,
@@ -115,12 +231,77 @@ class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen>
           ],
         ),
       ),
-      body: TabBarView(
-        controller: _tabController,
+      body: Column(
         children: [
-          ..._OrdersFilter.values.map((f) => _OrdersList(
-              filter: f, openOrderId: f == _OrdersFilter.active ? widget.openOrderId : null)),
-          const _PendingRefundsList(),
+          if (!_onRefunds)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _searchCtrl,
+                      onChanged: (_) => setState(() {}),
+                      style: TextStyle(color: AppColors.textPrimary, fontSize: 14),
+                      decoration: InputDecoration(
+                        hintText: 'بحث',
+                        isDense: true,
+                        prefixIcon: const Icon(Icons.search, size: 20),
+                        suffixIcon: _searchCtrl.text.isEmpty
+                            ? null
+                            : IconButton(
+                                tooltip: 'مسح',
+                                icon: const Icon(Icons.close, size: 18),
+                                onPressed: () => setState(_searchCtrl.clear),
+                              ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  _FilterMenu<_Day>(
+                    icon: Icons.calendar_today_outlined,
+                    label: switch (_day) {
+                      _Day.all => 'الأيام',
+                      _Day.today => 'اليوم',
+                      _Day.yesterday => 'أمس',
+                      _Day.week => '7 أيام',
+                      _Day.custom => _customLabel,
+                    },
+                    active: _day != _Day.all,
+                    selected: _day,
+                    options: const [
+                      (_Day.all, 'كل الأيام'),
+                      (_Day.today, 'اليوم'),
+                      (_Day.yesterday, 'أمس'),
+                      (_Day.week, '7 أيام'),
+                      (_Day.custom, 'تاريخ محدد'),
+                    ],
+                    onSelected: (d) => d == _Day.custom ? _pickDays() : setState(() => _day = d),
+                  ),
+                  const SizedBox(width: 6),
+                  _FilterMenu<_Pay>(
+                    icon: Icons.payments_outlined,
+                    label: _pay == _Pay.all ? 'الدفع' : _pay.label,
+                    active: _pay != _Pay.all,
+                    selected: _pay,
+                    options: [for (final p in pays) (p, p.label)],
+                    onSelected: (p) => setState(() => _pay = p),
+                  ),
+                ],
+              ),
+            ),
+          Expanded(
+            child: TabBarView(
+              controller: _tabController,
+              children: [
+                ..._OrdersFilter.values.map((f) => _OrdersList(
+                    filter: f,
+                    query: query,
+                    openOrderId: f == _OrdersFilter.active ? widget.openOrderId : null)),
+                const _PendingRefundsList(),
+              ],
+            ),
+          ),
         ],
       ),
     );
@@ -148,26 +329,106 @@ class _PendingRefundsList extends ConsumerWidget {
   }
 }
 
+// زر صغير بجانب البحث يفتح خياراته، ويتلوّن إن اختير غير الافتراضي
+class _FilterMenu<T> extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool active;
+  final T selected;
+  final List<(T, String)> options;
+  final ValueChanged<T> onSelected;
+  const _FilterMenu({
+    required this.icon,
+    required this.label,
+    required this.active,
+    required this.selected,
+    required this.options,
+    required this.onSelected,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = active ? AppColors.purple : AppColors.textSecondary;
+    return PopupMenuButton<T>(
+      tooltip: '',
+      position: PopupMenuPosition.under,
+      onSelected: onSelected,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      itemBuilder: (_) => [
+        for (final (value, text) in options)
+          PopupMenuItem<T>(
+            value: value,
+            height: 44,
+            child: Row(
+              children: [
+                Expanded(child: Text(text)),
+                if (value == selected) Icon(Icons.check, size: 18, color: AppColors.purple),
+              ],
+            ),
+          ),
+      ],
+      child: Container(
+        height: 44,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          color: active ? AppColors.purple.withValues(alpha: 0.12) : AppColors.surfaceLight,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 16, color: fg),
+            const SizedBox(width: 5),
+            Text(label,
+                style: TextStyle(color: fg, fontSize: 13, fontWeight: active ? FontWeight.w700 : FontWeight.w500)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _OrdersList extends ConsumerWidget {
   final _OrdersFilter filter;
+  final _OrdersQuery query;
   final String? openOrderId;
-  const _OrdersList({required this.filter, this.openOrderId});
+  const _OrdersList({required this.filter, required this.query, this.openOrderId});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final ordersAsync = ref.watch(allOrdersProvider(null));
+    final range = query.range;
+    final ordersAsync =
+        range == null ? ref.watch(allOrdersProvider(null)) : ref.watch(ordersInRangeProvider(range));
     final limit = ref.watch(recentOrdersLimitProvider);
-    final mayHaveOlder = (ref.watch(recentOrdersProvider).valueOrNull?.length ?? 0) >= limit;
+    final mayHaveOlder =
+        range == null && (ref.watch(recentOrdersProvider).valueOrNull?.length ?? 0) >= limit;
 
     void loadOlder() =>
         ref.read(recentOrdersLimitProvider.notifier).state = limit + adminOrdersPageSize;
 
     return ordersAsync.when(
       data: (all) {
-        final orders = all.where(filter.matches).toList();
+        final orders = all.where((o) => filter.matches(o) && query.matches(o)).toList();
+        // المبلغ بلا الملغاة، إلا في تبويب الملغاة
+        final counted = filter == _OrdersFilter.cancelled
+            ? orders
+            : orders.where((o) => o.status != OrderStatus.cancelled);
+        final total = counted.fold(0.0, (sum, o) => sum + o.total);
+        final summary = Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+          child: Text(
+            '${ordersCountLabel(orders.length)} · ${total.toStringAsFixed(2)} ${AppStrings.sar}',
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 13, fontWeight: FontWeight.w600),
+          ),
+        );
         if (orders.isEmpty) {
           return Column(
             children: [
+              if (mayHaveOlder && query.text.isNotEmpty)
+                const Padding(
+                  padding: EdgeInsets.only(top: 12),
+                  child: Text('البحث في آخر الطلبات فقط. اختر الأيام أو اعرض الأقدم'),
+                ),
               const Expanded(
                 child: EmptyState(
                   message: 'لا توجد طلبات',
@@ -178,16 +439,24 @@ class _OrdersList extends ConsumerWidget {
             ],
           );
         }
-        return ListView.builder(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
-          itemCount: orders.length + (mayHaveOlder ? 1 : 0),
-          itemBuilder: (_, i) => i < orders.length
-              ? _AdminOrderCard(
-                  key: ValueKey(orders[i].id),
-                  order: orders[i],
-                  index: i,
-                  expanded: orders[i].id == openOrderId)
-              : _LoadOlderButton(onPressed: loadOlder),
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            summary,
+            Expanded(
+              child: ListView.builder(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
+                itemCount: orders.length + (mayHaveOlder ? 1 : 0),
+                itemBuilder: (_, i) => i < orders.length
+                    ? _AdminOrderCard(
+                        key: ValueKey(orders[i].id),
+                        order: orders[i],
+                        index: i,
+                        expanded: orders[i].id == openOrderId)
+                    : _LoadOlderButton(onPressed: loadOlder),
+              ),
+            ),
+          ],
         );
       },
       loading: () => const LoadingWidget(),
@@ -291,8 +560,19 @@ class _AdminOrderCardState extends State<_AdminOrderCard> {
                           ),
                         ),
                         const SizedBox(height: 2),
-                        Text(
-                          '${_timeLabel(order.createdAt)} · ${order.orderType.label}',
+                        Text.rich(
+                          TextSpan(
+                            text: '${_timeLabel(order.createdAt)} · ${order.orderType.label} · ',
+                            children: [
+                              TextSpan(
+                                text: _payBadge(order.paymentMethod).$1,
+                                style: TextStyle(
+                                    color: _payBadge(order.paymentMethod).$2, fontWeight: FontWeight.w700),
+                              ),
+                            ],
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(color: AppColors.textHint, fontSize: 11.5),
                         ),
                       ],
