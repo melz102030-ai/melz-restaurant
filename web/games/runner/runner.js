@@ -2,7 +2,7 @@
 // تحتاج three.min.js محمّلاً قبلها.
 (() => {
 const css = document.createElement('style');
-css.textContent = ".mr-stage *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}\n\n.mr-stage{position:absolute;inset:0;font-family:Tajawal,sans-serif;color:#fff;user-select:none;-webkit-user-select:none;overflow:hidden;touch-action:none}\n.mr-fx{position:absolute;inset:0;pointer-events:none;z-index:40}\n.mr-hud{position:absolute;top:10px;left:10px;right:10px;display:flex;justify-content:space-between;z-index:20;pointer-events:none}\n.mr-pill{display:flex;align-items:center;gap:6px;background:rgba(0,0,0,.35);backdrop-filter:blur(8px);border-radius:99px;padding:6px 14px;font-weight:800;font-variant-numeric:tabular-nums}\n.mr-pill i{font-style:normal;color:#ffc94a}\n.mr-float{position:absolute;pointer-events:none;z-index:45;font-family:Lalezar,sans-serif;font-size:26px;color:#fff;text-shadow:0 3px 0 rgba(0,0,0,.35),0 0 18px rgba(255,201,74,.7);animation:mr-flt 1s ease-out forwards;transform:translate(-50%,-50%)}\n@keyframes mr-flt{0%{opacity:0;transform:translate(-50%,-30%) scale(.6)}15%{opacity:1;transform:translate(-50%,-60%) scale(1.15)}100%{opacity:0;transform:translate(-50%,-160%)}}\n.mr-modal{position:absolute;inset:0;z-index:60;display:grid;place-items:center;background:rgba(10,4,20,.55);backdrop-filter:blur(6px);animation:mr-fade .25s}\n@keyframes mr-fade{from{opacity:0}}\n.mr-sheet{width:min(320px,84vw);background:linear-gradient(180deg,#3b2160,#25143d);border-radius:26px;padding:24px 20px 18px;text-align:center;box-shadow:0 30px 80px rgba(0,0,0,.5);animation:mr-pop .45s cubic-bezier(.2,1.4,.4,1)}\n@keyframes mr-pop{from{transform:scale(.6);opacity:0}}\n.mr-sheet h2{font-family:Lalezar,sans-serif;font-weight:400;font-size:32px;margin:0 0 4px}\n.mr-sheet p{color:#c9b8e0;margin:0 0 6px}\n.mr-big{font-family:Lalezar,sans-serif;font-size:52px;color:#ffc94a;line-height:1.1}\n.mr-sheet button{margin-top:14px;width:100%;height:50px;border:0;border-radius:16px;font:800 18px Tajawal,sans-serif;color:#2a1300;background:linear-gradient(180deg,#ffd76a,#ffab2e);cursor:pointer}\n";
+css.textContent = ".mr-stage *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}\n\n.mr-stage{position:absolute;inset:0;direction:rtl;font-family:Tajawal,sans-serif;color:#fff;user-select:none;-webkit-user-select:none;overflow:hidden;touch-action:none}\n.mr-fx{position:absolute;inset:0;pointer-events:none;z-index:40}\n.mr-hud{position:absolute;top:calc(10px + env(safe-area-inset-top,0px));left:max(10px,env(safe-area-inset-left,0px));right:max(10px,env(safe-area-inset-right,0px));display:flex;justify-content:space-between;align-items:flex-start;gap:8px;z-index:50;pointer-events:none}\n.mr-btn{pointer-events:auto;border:0;width:42px;height:42px;border-radius:14px;background:rgba(0,0,0,.35);backdrop-filter:blur(8px);color:#fff;font:700 20px Tajawal,sans-serif;cursor:pointer}\n.mr-col{display:flex;flex-direction:column;gap:6px;align-items:flex-end}\n.mr-status{flex:1;max-width:220px;margin:0 auto;display:flex;flex-direction:column;align-items:center;gap:5px;background:rgba(0,0,0,.35);backdrop-filter:blur(8px);border-radius:16px;padding:6px 12px 8px}\n.mr-status b{font:400 15px Lalezar,sans-serif;letter-spacing:.2px}\n.mr-status span{display:flex;gap:5px}\n.mr-status i{width:18px;height:5px;border-radius:9px;background:rgba(255,255,255,.25)}\n.mr-status i.d{background:#7bd96a}\n.mr-status i.c{background:#ffc94a;animation:mr-blink 1s ease-in-out infinite}\n@keyframes mr-blink{50%{opacity:.4}}\n.mr-status.bump{animation:mr-bump .6s cubic-bezier(.2,1.6,.4,1)}\n@keyframes mr-bump{40%{transform:scale(1.18)}}\n.mr-pill{display:flex;align-items:center;gap:6px;background:rgba(0,0,0,.35);backdrop-filter:blur(8px);border-radius:99px;padding:6px 14px;font-weight:800;font-variant-numeric:tabular-nums}\n.mr-pill i{font-style:normal;color:#ffc94a}\n.mr-float{position:absolute;pointer-events:none;z-index:45;font-family:Lalezar,sans-serif;font-size:26px;color:#fff;text-shadow:0 3px 0 rgba(0,0,0,.35),0 0 18px rgba(255,201,74,.7);animation:mr-flt 1s ease-out forwards;transform:translate(-50%,-50%)}\n@keyframes mr-flt{0%{opacity:0;transform:translate(-50%,-30%) scale(.6)}15%{opacity:1;transform:translate(-50%,-60%) scale(1.15)}100%{opacity:0;transform:translate(-50%,-160%)}}\n.mr-modal{position:absolute;inset:0;z-index:60;display:grid;place-items:center;background:rgba(10,4,20,.55);backdrop-filter:blur(6px);animation:mr-fade .25s}\n@keyframes mr-fade{from{opacity:0}}\n.mr-sheet{width:min(320px,84vw);background:linear-gradient(180deg,#3b2160,#25143d);border-radius:26px;padding:24px 20px 18px;text-align:center;box-shadow:0 30px 80px rgba(0,0,0,.5);animation:mr-pop .45s cubic-bezier(.2,1.4,.4,1)}\n@keyframes mr-pop{from{transform:scale(.6);opacity:0}}\n.mr-sheet h2{font-family:Lalezar,sans-serif;font-weight:400;font-size:32px;margin:0 0 4px}\n.mr-sheet p{color:#c9b8e0;margin:0 0 6px}\n.mr-big{font-family:Lalezar,sans-serif;font-size:52px;color:#ffc94a;line-height:1.1}\n.mr-sheet button{margin-top:14px;width:100%;height:50px;border:0;border-radius:16px;font:800 18px Tajawal,sans-serif;color:#2a1300;background:linear-gradient(180deg,#ffd76a,#ffab2e);cursor:pointer}\n";
 document.head.appendChild(css);
 if (!document.querySelector('link[data-mr-font]')) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=Lalezar&family=Tajawal:wght@500;800&display=swap'; l.dataset.mrFont = '1'; document.head.appendChild(l); }
 // لعبة مندوب التوصيل: صفحة مستقلة تُفتح داخل التطبيق.
@@ -13,13 +13,24 @@ const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const store = { get(k, d) { try { const v = localStorage.getItem('runner_' + k); return v == null ? d : JSON.parse(v); } catch { return d; } }, set(k, v) { try { localStorage.setItem('runner_' + k, JSON.stringify(v)); } catch {} } };
 const buzz = (ms) => { try { navigator.vibrate && navigator.vibrate(ms); } catch {} };
-let BRAND = 'توصيل', URLS = [];
+let BRAND = 'توصيل', URLS = [], LOGO = null, lastStep = null;
+// حالة الطلب داخل اللعبة: التطبيق يضع data-steps (أسماء مفصولة بـ |) وdata-step (رقم الحالية)
+function renderStatus(first) {
+  if (!stage) return; const box = stage.querySelector('.mr-status'); if (!box) return;
+  const steps = (stage.dataset.steps || '').split('|').filter(Boolean), cur = +(stage.dataset.step ?? -1);
+  if (!steps.length) { box.hidden = true; return; } box.hidden = false;
+  if (cur < 0) { box.innerHTML = '<b>' + steps[0] + '</b>'; return; }
+  box.innerHTML = '<b>' + (steps[cur] || '') + '</b><span>' + steps.map((_, i) => '<i class="' + (i < cur ? 'd' : i === cur ? 'c' : '') + '"></i>').join('') + '</span>';
+  if (!first && lastStep !== null && cur !== lastStep) { box.classList.remove('bump'); void box.offsetWidth; box.classList.add('bump'); SFX.coin(); buzz([20, 40, 20]); if (/جاهز|تسليم/.test(steps[cur] || '')) api.float(stage.clientWidth / 2, stage.clientHeight * 0.35, 'طلبك ' + steps[cur] + '!', '#7bd96a'); }
+  lastStep = cur;
+}
+addEventListener('melz-runner-status', () => renderStatus(false));
 let IMG = {}, DISTINCT = [];
 // صورة بديلة إن لم تصل صور الأصناف: كيس طلب مرسوم
 function fallbackImg() { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'); g.fillStyle = '#efe2c8'; g.beginPath(); g.roundRect ? g.roundRect(24, 30, 80, 86, 10) : g.rect(24, 30, 80, 86); g.fill(); g.fillStyle = '#7a3cff'; g.fillRect(24, 86, 80, 30); g.strokeStyle = '#7a3cff'; g.lineWidth = 7; g.beginPath(); g.arc(64, 32, 18, Math.PI, 0); g.stroke(); return c; }
 function loadImages() {
   IMG = {}; DISTINCT.length = 0;
-  return Promise.all(URLS.map((u, k) => new Promise((res) => { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => { IMG['p' + k] = im; DISTINCT.push({ id: 'p' + k, c: COLORS[k % COLORS.length] }); res(); }; im.onerror = () => res(); im.src = u; setTimeout(res, 6000); })))
+  return Promise.all(URLS.map((u, k) => new Promise((res) => { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => { IMG['p' + k] = im; const fb = DISTINCT.findIndex((d) => d.id === 'fb'); if (fb >= 0) DISTINCT.splice(fb, 1); DISTINCT.push({ id: 'p' + k, c: COLORS[k % COLORS.length] }); res(); }; im.onerror = () => res(); im.src = u; setTimeout(res, 6000); })))
     .then(() => { if (!DISTINCT.length) { IMG.fb = fallbackImg(); DISTINCT.push({ id: 'fb', c: '#ffc94a' }); } });
 }
 const SFX = (() => {
@@ -27,7 +38,7 @@ const SFX = (() => {
   const ensure = () => { if (!ctx) { try { ctx = new (window.AudioContext || window.webkitAudioContext)(); master = ctx.createGain(); master.gain.value = 0.5; master.connect(ctx.destination); } catch { return null; } } if (ctx.state === 'suspended') ctx.resume(); return ctx; };
   const tone = (f, d = 0.12, type = 'sine', v = 0.3, t0 = 0, slide = 0) => { if (!ensure()) return; const t = ctx.currentTime + t0, o = ctx.createOscillator(), g = ctx.createGain(); o.type = type; o.frequency.setValueAtTime(f, t); if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, f + slide), t + d); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + d); o.connect(g); g.connect(master); o.start(t); o.stop(t + d + 0.02); };
   const noise = (d = 0.15, v = 0.2, hp = 800) => { if (!ensure()) return; const n = ctx.sampleRate * d, b = ctx.createBuffer(1, n, ctx.sampleRate), a = b.getChannelData(0); for (let i = 0; i < n; i++) a[i] = (Math.random() * 2 - 1) * (1 - i / n); const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(); f.type = 'highpass'; f.frequency.value = hp; g.gain.value = v; s.buffer = b; s.connect(f); f.connect(g); g.connect(master); s.start(); };
-  return { unlock: ensure, pick() { tone(660, 0.06, 'triangle', 0.2); }, bad() { tone(180, 0.2, 'square', 0.12, 0, -60); }, coin() { tone(988, 0.07, 'square', 0.1); tone(1319, 0.18, 'square', 0.1, 0.07); }, whoosh() { noise(0.25, 0.15, 500); }, thud() { tone(110, 0.18, 'sine', 0.4, 0, -50); noise(0.06, 0.1, 200); }, lose() { [392, 330, 262].forEach((f, i) => tone(f, 0.3, 'sawtooth', 0.08, i * 0.16)); }, win() { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.25, 'triangle', 0.22, i * 0.11)); } };
+  return { unlock: ensure, pick() { tone(660, 0.06, 'triangle', 0.2); }, bad() { tone(180, 0.2, 'square', 0.12, 0, -60); }, coin() { tone(988, 0.07, 'square', 0.1); tone(1319, 0.18, 'square', 0.1, 0.07); }, screech() { if (!ensure()) return; const t = ctx.currentTime, d = 0.32, n = ctx.sampleRate * d, b = ctx.createBuffer(1, n, ctx.sampleRate), a = b.getChannelData(0); for (let i = 0; i < n; i++) a[i] = (Math.random() * 2 - 1); const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(); f.type = 'bandpass'; f.Q.value = 9; f.frequency.setValueAtTime(3200, t); f.frequency.exponentialRampToValueAtTime(1900, t + d); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5, t + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + d); s.buffer = b; s.connect(f); f.connect(g); g.connect(master); s.start(t); tone(1500, d, 'sawtooth', 0.025, 0, -500); }, whoosh() { noise(0.25, 0.15, 500); }, thud() { tone(110, 0.18, 'sine', 0.4, 0, -50); noise(0.06, 0.1, 200); }, lose() { [392, 330, 262].forEach((f, i) => tone(f, 0.3, 'sawtooth', 0.08, i * 0.16)); }, win() { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.25, 'triangle', 0.22, i * 0.11)); } };
 })();
 const FX = (() => {
   let cv, cx; let W = 0, H = 0, dpr = 1, parts = [], raf = 0;
@@ -86,7 +97,9 @@ function game(api) {
       // الدراجة والمندوب
       const bike = new THREE.Group(); const M = (c, r = 0.5, m = 0) => new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: m });
       const body = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.5, 1.6), M('#7a3cff', 0.35, 0.2)); body.position.y = 0.65; bike.add(body);
-      const box = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.85, 0.85), [M('#ffb020'), M('#ffb020'), M('#ffc94a'), M('#ffb020'), new THREE.MeshStandardMaterial({ map: canvasTex(128, 128, (g) => { g.fillStyle = '#ffb020'; g.fillRect(0, 0, 128, 128); g.fillStyle = '#4b1c8c'; g.textAlign = 'center'; g.textBaseline = 'middle'; let fs = 44; do { g.font = 'bold ' + fs + 'px Lalezar, sans-serif'; fs -= 2; } while (g.measureText(BRAND).width > 116 && fs > 14); g.fillText(BRAND, 64, 66); }) }), M('#ffb020')]);
+      const face = () => LOGO ? new THREE.MeshStandardMaterial({ map: canvasTex(256, 256, (g) => { g.fillStyle = '#ffb020'; g.fillRect(0, 0, 256, 256); const r = Math.min(232 / LOGO.width, 232 / LOGO.height); const w = LOGO.width * r, h = LOGO.height * r; g.save(); g.beginPath(); g.roundRect ? g.roundRect((256 - w) / 2, (256 - h) / 2, w, h, 28) : g.rect((256 - w) / 2, (256 - h) / 2, w, h); g.clip(); g.drawImage(LOGO, (256 - w) / 2, (256 - h) / 2, w, h); g.restore(); }), roughness: 0.5 })
+        : new THREE.MeshStandardMaterial({ map: canvasTex(128, 128, (g) => { g.fillStyle = '#ffb020'; g.fillRect(0, 0, 128, 128); g.fillStyle = '#4b1c8c'; g.textAlign = 'center'; g.textBaseline = 'middle'; let fs = 44; do { g.font = 'bold ' + fs + 'px Lalezar, sans-serif'; fs -= 2; } while (g.measureText(BRAND).width > 116 && fs > 14); g.fillText(BRAND, 64, 66); }) });
+      const box = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.85, 0.85), [face(), face(), M('#ffc94a'), M('#ffb020'), face(), M('#ffb020')]);
       box.position.set(0, 1.35, 0.45); bike.add(box);
       const rider = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.32, 0.9, 14), M('#4b1c8c')); rider.position.set(0, 1.35, -0.25); bike.add(rider);
       const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.27, 16, 12), M('#ffffff', 0.2)); helmet.position.set(0, 1.95, -0.25); bike.add(helmet);
@@ -104,7 +117,7 @@ function game(api) {
       const glowTex = canvasTex(64, 64, (g) => { const r = g.createRadialGradient(32, 32, 2, 32, 32, 32); r.addColorStop(0, 'rgba(255,220,120,.9)'); r.addColorStop(1, 'rgba(255,200,80,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); });
       function food() { const f = pick(DISTINCT); const g = new THREE.Group(); const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, depthWrite: false, transparent: true })); glow.scale.set(2.2, 2.2, 1); const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: foodTex[f.id], transparent: true })); s.scale.set(1.5, 1.5, 1); g.add(glow, s); g.position.y = 1.1; g.userData = { food: f }; return g; }
 
-      let objs = [], lane = 1, x = 0, jumpV = 0, by = 0, speed, dist, nextSpawn, over, raf, combo, foods, roll = 0;
+      let lean = 0, objs = [], lane = 1, x = 0, jumpV = 0, by = 0, speed, dist, nextSpawn, over, raf, combo, foods, roll = 0;
       function reset() { objs.forEach((o) => scene.remove(o)); objs = []; lane = 1; x = 0; by = 0; jumpV = 0; speed = 16; dist = 0; nextSpawn = 30; over = false; combo = 0; foods = 0; bike.rotation.set(0, 0, 0); api.setScore(0); api.extra('🛍 0'); }
       function spawnRow(z) {
         const free = [0, 1, 2]; shuffle(free); const nObs = dist < 200 ? 1 : pick([1, 1, 2, 2]);
@@ -119,7 +132,8 @@ function game(api) {
           roadTex.offset.y -= dz / 25; objs.forEach((o) => (o.position.z += dz)); blds.forEach((b) => { b.position.z += dz; if (b.position.z > 12) { b.position.z -= 26 * 7.5; } });
           nextSpawn -= dz; if (nextSpawn <= 0) { spawnRow(-70); nextSpawn = rnd(13, 20) - Math.min(5, dist / 400); }
           // الانتقال بين المسارات والقفز
-          const tx = (lane - 1) * LANE; x += (tx - x) * Math.min(1, dt * 14); bike.position.x = x; bike.rotation.z = (x - tx) * 0.18; bike.rotation.y = (x - tx) * 0.12;
+          const tx = (lane - 1) * LANE; const px = x; x += (tx - x) * Math.min(1, dt * 9); bike.position.x = x; const lat = (x - px) / Math.max(dt, 0.001);
+          lean += (clamp(-lat * 0.075, -0.6, 0.6) - lean) * Math.min(1, dt * 10); bike.rotation.z = lean; bike.rotation.y = -lean * 0.35; rider.rotation.z = lean * 0.6; helmet.position.x = -lean * 0.35;
           if (by > 0 || jumpV > 0) { jumpV -= dt * 32; by = Math.max(0, by + jumpV * dt); if (by === 0) { jumpV = 0; SFX.thud(); } } bike.position.y = by; bike.rotation.x = by > 0 ? -0.12 : Math.sin(t * 30) * 0.008;
           wheels.forEach((w) => (w.rotation.x -= dz * 2.5));
           // الاصطدام والالتقاط
@@ -138,34 +152,40 @@ function game(api) {
         ren.render(scene, cam); raf = requestAnimationFrame(loop);
       }
       function crash() { if (over) return; over = true; SFX.thud(); SFX.bad(); buzz([40, 40, 80]); root.animate([{ transform: 'translateX(-8px)' }, { transform: 'translateX(8px)' }, { transform: 'none' }], { duration: 250 }); setTimeout(() => api.end({ title: 'اصطدام!', note: Math.floor(dist) + ' متر · ' + foods + ' طلب' }), 900); }
-      const go = (d) => { if (over) return; const n = clamp(lane + d, 0, 2); if (n !== lane) { lane = n; SFX.whoosh(); } };
+      const go = (d) => { if (over) return; const n = clamp(lane + d, 0, 2); if (n !== lane) { lane = n; SFX.screech(); buzz(12); } };
       const jump = () => { if (over || by > 0) return; jumpV = 11; SFX.pick(); };
-      let sx0 = null, sy0 = null;
-      const onDown = (e) => { if (e.target.closest?.('.modal')) return; sx0 = e.clientX; sy0 = e.clientY; };
-      const onUp = (e) => { if (sx0 == null) return; const dx = e.clientX - sx0, dy = e.clientY - sy0; sx0 = null; if (Math.max(Math.abs(dx), Math.abs(dy)) < 25) { const r = root.getBoundingClientRect(); go(e.clientX - r.left < r.width / 2 ? -1 : 1); return; } if (Math.abs(dx) > Math.abs(dy)) go(dx > 0 ? 1 : -1); else if (dy < 0) jump(); };
+      let sx0 = null, sy0 = null, moved = false;
+      const STEP = () => Math.max(28, W() * 0.09);
+      const onDown = (e) => { if (e.target.closest?.('.mr-modal, .mr-btn')) return; sx0 = e.clientX; sy0 = e.clientY; moved = false; try { root.setPointerCapture(e.pointerId); } catch {} };
+      const onMove = (e) => { if (sx0 == null || over) return; const dx = e.clientX - sx0, dy = e.clientY - sy0;
+        if (Math.abs(dx) >= STEP() && Math.abs(dx) > Math.abs(dy) * 0.8) { go(dx > 0 ? 1 : -1); sx0 = e.clientX; sy0 = e.clientY; moved = true; }
+        else if (dy <= -STEP() && Math.abs(dy) > Math.abs(dx)) { jump(); sx0 = e.clientX; sy0 = e.clientY; moved = true; } };
+      const onUp = (e) => { if (sx0 == null) return; const dx = e.clientX - sx0, dy = e.clientY - sy0; sx0 = null; if (moved || Math.max(Math.abs(dx), Math.abs(dy)) >= 12) return; const r = root.getBoundingClientRect(); go(e.clientX - r.left < r.width / 2 ? -1 : 1); };
       const onKey = (e) => { if (e.key === 'ArrowLeft') go(-1); if (e.key === 'ArrowRight') go(1); if (e.key === 'ArrowUp' || e.code === 'Space') { e.preventDefault(); jump(); } };
-      root.addEventListener('pointerdown', onDown); root.addEventListener('pointerup', onUp); addEventListener('keydown', onKey);
+      root.addEventListener('pointerdown', onDown); root.addEventListener('pointermove', onMove); root.addEventListener('pointerup', onUp); root.addEventListener('pointercancel', onUp); addEventListener('keydown', onKey);
       const onR = () => { ren.setSize(W(), H()); cam.aspect = W() / H(); cam.updateProjectionMatrix(); }; addEventListener('resize', onR);
       const hint = document.createElement('div'); hint.style.cssText = 'position:absolute;inset:auto 0 calc(26px + env(safe-area-inset-bottom,0px));text-align:center;font:400 20px Lalezar,sans-serif;color:#fff;pointer-events:none;text-shadow:0 2px 8px rgba(0,0,0,.5);transition:opacity .6s'; hint.textContent = 'اسحب يميناً ويساراً، وللأعلى للقفز'; hint.dataset.g = 1; root.appendChild(hint); setTimeout(() => (hint.style.opacity = 0), 3500);
       reset(); loop();
-      return { stop() { cancelAnimationFrame(raf); root.removeEventListener('pointerdown', onDown); root.removeEventListener('pointerup', onUp); removeEventListener('keydown', onKey); removeEventListener('resize', onR); ren.dispose(); ren.forceContextLoss?.(); } };
+      return { stop() { cancelAnimationFrame(raf); root.removeEventListener('pointerdown', onDown); root.removeEventListener('pointerup', onUp); root.removeEventListener('pointermove', onMove); root.removeEventListener('pointercancel', onUp); removeEventListener('keydown', onKey); removeEventListener('resize', onR); ren.dispose(); ren.forceContextLoss?.(); } };
     }
 // التركيب: التطبيق يضع عنصراً فيه data-melz-runner (الاسم) وdata-images (روابط مفصولة بـ |)
 // ثم يطلق الحدث melz-runner-mount، والحدث melz-runner-stop عند الخروج.
 function mount(el) {
   stop(); stage = el; el.dataset.mounted = '1'; el.classList.add('mr-stage');
   BRAND = (el.dataset.melzRunner || '').trim() || 'توصيل';
+  LOGO = null; const lu = el.dataset.logo || ''; if (lu) { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => { LOGO = im; }; im.src = lu; }
   URLS = (el.dataset.images || '').split('|').filter((u) => /^https:\/\//.test(u)).slice(0, 8);
-  el.innerHTML = '<canvas class="mr-fx"></canvas><div class="mr-hud"><div class="mr-pill"><i>★</i><span class="mr-score">0</span></div><div class="mr-pill mr-extra"></div></div>';
+  el.innerHTML = '<canvas class="mr-fx"></canvas><div class="mr-hud"><button class="mr-btn mr-back" aria-label="رجوع">→</button><div class="mr-status"></div><div class="mr-col"><div class="mr-pill"><i>★</i><span class="mr-score">0</span></div><div class="mr-pill mr-extra"></div></div></div>';
+  el.querySelector('.mr-back').onclick = () => dispatchEvent(new CustomEvent('melz-runner-back'));
+  renderStatus(true);
   FX.attach(el.querySelector('.mr-fx'));
   const mine = stage;
-  loadImages().then(() => {
-    if (stage !== mine) return;
-    const m = document.createElement('div'); m.className = 'mr-modal';
-    m.innerHTML = '<div class="mr-sheet"><h2>وصّل الطلبات</h2><p>اسحب يميناً ويساراً، وللأعلى للقفز</p><button>ابدأ</button></div>';
-    m.querySelector('button').onclick = () => { SFX.unlock(); m.remove(); start(); };
-    stage.appendChild(m);
-  });
+  // شاشة البداية تظهر فوراً، والصور تُحمَّل في الخلفية وتنتظرها اللعبة عند الضغط فقط
+  const ready = loadImages();
+  const m = document.createElement('div'); m.className = 'mr-modal';
+  m.innerHTML = '<div class="mr-sheet"><h2>وصّل الطلبات</h2><p>اسحب يميناً ويساراً، وللأعلى للقفز</p><button>ابدأ</button></div>';
+  m.querySelector('button').onclick = () => { SFX.unlock(); m.querySelector('button').textContent = '...'; ready.then(() => { if (stage !== mine) return; m.remove(); start(); }); };
+  stage.appendChild(m);
 }
 function stop() { if (inst && inst.stop) inst.stop(); inst = null; if (stage) { stage.innerHTML = ''; delete stage.dataset.mounted; } stage = null; }
 function tryMount(tries = 0) {
