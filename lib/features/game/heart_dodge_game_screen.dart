@@ -189,7 +189,7 @@ class _HeartDodgeGameScreenState extends ConsumerState<HeartDodgeGameScreen>
       body: SafeArea(
         child: Column(
           children: [
-            _OrderStatusStrip(order: orderAsync.valueOrNull),
+            OrderStatusStrip(order: orderAsync.valueOrNull),
             const SizedBox(height: 10),
             _ScoreRow(score: _score, best: _bestScore),
             const SizedBox(height: 10),
@@ -349,9 +349,9 @@ class _ObstacleWidget extends StatelessWidget {
 
 // ── شريط حالة الطلب — أنيق ومصغّر أعلى اللعبة ─────────────────────────────
 
-class _OrderStatusStrip extends StatelessWidget {
+class OrderStatusStrip extends StatelessWidget {
   final OrderModel? order;
-  const _OrderStatusStrip({required this.order});
+  const OrderStatusStrip({required this.order});
 
   List<({OrderStatus status, IconData icon, String label})> get _steps => [
     (status: OrderStatus.pending, icon: Icons.hourglass_empty, label: 'انتظار'),

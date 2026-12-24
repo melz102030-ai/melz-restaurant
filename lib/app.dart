@@ -28,7 +28,7 @@ import 'features/admin/admin_screens.dart' deferred as admin;
 import 'features/driver/screens/driver_screen.dart' deferred as driver;
 import 'shared/utils/hosts.dart';
 import 'shared/utils/kitchen_redirect.dart';
-import 'features/game/heart_dodge_game_screen.dart' deferred as game;
+import 'features/game/runner_game_screen.dart' deferred as game;
 import 'features/legal/screens/legal_screen.dart';
 
 final _rootKey = GlobalKey<NavigatorState>();
@@ -225,7 +225,7 @@ final _routerProvider = Provider<GoRouter>((ref) {
         builder: (_, state) => _DeferredPage(
           id: 'game',
           load: game.loadLibrary,
-          builder: () => game.HeartDodgeGameScreen(orderId: state.pathParameters['orderId']!),
+          builder: () => game.RunnerGameScreen(orderId: state.pathParameters['orderId']!),
         ),
       ),
       GoRoute(
