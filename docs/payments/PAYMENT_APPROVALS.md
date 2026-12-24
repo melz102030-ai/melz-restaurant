@@ -48,15 +48,15 @@
 APPROVED: PHASE-0 | 2026-12-08 | المالك
 APPROVED: PHASE-1 | 2026-12-08 | المالك
 APPROVED: PHASE-2 | 2026-12-18 | المالك
-EXCEPTION: cloudflare/lean-payments/** | until 2026-12-25 | نسخة الدفع الحقيقي
-EXCEPTION: lib/core/services/online_payment.dart | until 2026-12-25 | نسخة الدفع الحقيقي
-EXCEPTION: .github/workflows/build-web.yml | until 2026-12-25 | نسخة الدفع الحقيقي
+EXCEPTION: cloudflare/lean-payments/** | until 2027-01-03 | نسخة الدفع الحقيقي
+EXCEPTION: lib/core/services/online_payment.dart | until 2027-01-03 | نسخة الدفع الحقيقي
+EXCEPTION: .github/workflows/build-web.yml | until 2027-01-03 | نسخة الدفع الحقيقي
 APPROVED: PHASE-3 | 2026-12-18 | المالك
-EXCEPTION: tenants/melz/tenant.json | until 2026-12-25 | عناوين مستقلة للإدارة والمطبخ
-EXCEPTION: firestore.rules | until 2026-12-25 | إصلاحات المراجعة الأمنية 2 و3 و5 و6
-EXCEPTION: lib/core/services/auth_service.dart | until 2026-12-25 | أول دخول للموظف برمز تحقق وكلمة مرور يختارها
+EXCEPTION: tenants/melz/tenant.json | until 2027-01-03 | عناوين مستقلة للإدارة والمطبخ
+EXCEPTION: firestore.rules | until 2027-01-03 | إصلاحات المراجعة الأمنية 2 و3 و5 و6
+EXCEPTION: lib/core/services/auth_service.dart | until 2027-01-03 | أول دخول للموظف برمز تحقق وكلمة مرور يختارها
 EXCEPTION: vercel.json | until 2026-12-21 | إيقاف معاينات الفروع لتوفير حد النشر
-EXCEPTION: .github/workflows/tests.yml | until 2026-12-25 | المراجعة المستقلة 2026-12-19: تشغيل كل اختبارات الخادم في GitHub
-EXCEPTION: lib/core/services/order_service.dart | until 2026-12-25 | المراجعة المستقلة 2026-12-19: تسجيل من ألغى الطلب
-EXCEPTION: lib/core/models/order_model.dart | until 2026-12-25 | المراجعة المستقلة 2026-12-19: تسجيل من ألغى الطلب
-EXCEPTION: lib/features/customer/screens/cart_screen.dart | until 2026-12-25 | الحد الأدنى للدفع الإلكتروني وحده
+EXCEPTION: .github/workflows/tests.yml | until 2027-01-03 | المراجعة المستقلة 2026-12-19: تشغيل كل اختبارات الخادم في GitHub
+EXCEPTION: lib/core/services/order_service.dart | until 2027-01-03 | المراجعة المستقلة 2026-12-19: تسجيل من ألغى الطلب
+EXCEPTION: lib/core/models/order_model.dart | until 2027-01-03 | المراجعة المستقلة 2026-12-19: تسجيل من ألغى الطلب
+EXCEPTION: lib/features/customer/screens/cart_screen.dart | until 2027-01-03 | الحد الأدنى للدفع الإلكتروني وحده
