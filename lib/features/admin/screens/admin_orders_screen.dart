@@ -158,7 +158,7 @@ class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen>
     final r = _customDays;
     if (r == null) return 'تاريخ';
     final f = DateFormat('d/M');
-    return DateUtils.isSameDay(r.start, r.end) ? f.format(r.start) : '${f.format(r.start)} إلى ${f.format(r.end)}';
+    return DateUtils.isSameDay(r.start, r.end) ? f.format(r.start) : '${f.format(r.start)} - ${f.format(r.end)}';
   }
 
   @override
@@ -236,57 +236,56 @@ class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen>
           if (!_onRefunds)
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
-              child: Column(
+              child: Row(
                 children: [
-                  TextField(
-                    controller: _searchCtrl,
-                    onChanged: (_) => setState(() {}),
-                    style: TextStyle(color: AppColors.textPrimary, fontSize: 14),
-                    decoration: InputDecoration(
-                      hintText: 'رقم الطلب أو الجوال أو الاسم',
-                      isDense: true,
-                      prefixIcon: const Icon(Icons.search, size: 20),
-                      suffixIcon: _searchCtrl.text.isEmpty
-                          ? null
-                          : IconButton(
-                              tooltip: 'مسح',
-                              icon: const Icon(Icons.close, size: 18),
-                              onPressed: () => setState(_searchCtrl.clear),
-                            ),
+                  Expanded(
+                    child: TextField(
+                      controller: _searchCtrl,
+                      onChanged: (_) => setState(() {}),
+                      style: TextStyle(color: AppColors.textPrimary, fontSize: 14),
+                      decoration: InputDecoration(
+                        hintText: 'بحث',
+                        isDense: true,
+                        prefixIcon: const Icon(Icons.search, size: 20),
+                        suffixIcon: _searchCtrl.text.isEmpty
+                            ? null
+                            : IconButton(
+                                tooltip: 'مسح',
+                                icon: const Icon(Icons.close, size: 18),
+                                onPressed: () => setState(_searchCtrl.clear),
+                              ),
+                      ),
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: Wrap(
-                      runSpacing: 6,
-                      children: [
-                        for (final (d, label) in [
-                          (_Day.all, 'كل الأيام'),
-                          (_Day.today, 'اليوم'),
-                          (_Day.yesterday, 'أمس'),
-                          (_Day.week, '7 أيام'),
-                        ])
-                          _Pill(label: label, selected: _day == d, onTap: () => setState(() => _day = d)),
-                        _Pill(
-                          label: _day == _Day.custom ? _customLabel : 'تاريخ',
-                          icon: Icons.calendar_today_outlined,
-                          selected: _day == _Day.custom,
-                          onTap: _pickDays,
-                        ),
-                      ],
-                    ),
+                  const SizedBox(width: 6),
+                  _FilterMenu<_Day>(
+                    icon: Icons.calendar_today_outlined,
+                    label: switch (_day) {
+                      _Day.all => 'الأيام',
+                      _Day.today => 'اليوم',
+                      _Day.yesterday => 'أمس',
+                      _Day.week => '7 أيام',
+                      _Day.custom => _customLabel,
+                    },
+                    active: _day != _Day.all,
+                    selected: _day,
+                    options: const [
+                      (_Day.all, 'كل الأيام'),
+                      (_Day.today, 'اليوم'),
+                      (_Day.yesterday, 'أمس'),
+                      (_Day.week, '7 أيام'),
+                      (_Day.custom, 'تاريخ محدد'),
+                    ],
+                    onSelected: (d) => d == _Day.custom ? _pickDays() : setState(() => _day = d),
                   ),
-                  const SizedBox(height: 6),
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: Wrap(
-                      runSpacing: 6,
-                      children: [
-                        for (final p in pays)
-                          _Pill(label: p.label, selected: _pay == p, onTap: () => setState(() => _pay = p)),
-                      ],
-                    ),
+                  const SizedBox(width: 6),
+                  _FilterMenu<_Pay>(
+                    icon: Icons.payments_outlined,
+                    label: _pay == _Pay.all ? 'الدفع' : _pay.label,
+                    active: _pay != _Pay.all,
+                    selected: _pay,
+                    options: [for (final p in pays) (p, p.label)],
+                    onSelected: (p) => setState(() => _pay = p),
                   ),
                 ],
               ),
@@ -330,37 +329,59 @@ class _PendingRefundsList extends ConsumerWidget {
   }
 }
 
-class _Pill extends StatelessWidget {
+// زر صغير بجانب البحث يفتح خياراته، ويتلوّن إن اختير غير الافتراضي
+class _FilterMenu<T> extends StatelessWidget {
+  final IconData icon;
   final String label;
-  final IconData? icon;
-  final bool selected;
-  final VoidCallback onTap;
-  const _Pill({required this.label, this.icon, required this.selected, required this.onTap});
+  final bool active;
+  final T selected;
+  final List<(T, String)> options;
+  final ValueChanged<T> onSelected;
+  const _FilterMenu({
+    required this.icon,
+    required this.label,
+    required this.active,
+    required this.selected,
+    required this.options,
+    required this.onSelected,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final fg = selected ? AppColors.purple : AppColors.textSecondary;
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(end: 6),
-      child: Material(
-        color: selected ? AppColors.purple.withValues(alpha: 0.12) : AppColors.cardBackground,
-        shape: StadiumBorder(
-            side: BorderSide(color: selected ? Colors.transparent : Colors.black.withValues(alpha: 0.06))),
-        child: InkWell(
-          customBorder: const StadiumBorder(),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+    final fg = active ? AppColors.purple : AppColors.textSecondary;
+    return PopupMenuButton<T>(
+      tooltip: '',
+      position: PopupMenuPosition.under,
+      onSelected: onSelected,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      itemBuilder: (_) => [
+        for (final (value, text) in options)
+          PopupMenuItem<T>(
+            value: value,
+            height: 44,
             child: Row(
-              mainAxisSize: MainAxisSize.min,
               children: [
-                if (icon != null) ...[Icon(icon, size: 14, color: fg), const SizedBox(width: 5)],
-                Text(label,
-                    style: TextStyle(
-                        color: fg, fontSize: 13, fontWeight: selected ? FontWeight.w700 : FontWeight.w500)),
+                Expanded(child: Text(text)),
+                if (value == selected) Icon(Icons.check, size: 18, color: AppColors.purple),
               ],
             ),
           ),
+      ],
+      child: Container(
+        height: 44,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          color: active ? AppColors.purple.withValues(alpha: 0.12) : AppColors.surfaceLight,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 16, color: fg),
+            const SizedBox(width: 5),
+            Text(label,
+                style: TextStyle(color: fg, fontSize: 13, fontWeight: active ? FontWeight.w700 : FontWeight.w500)),
+          ],
         ),
       ),
     );
