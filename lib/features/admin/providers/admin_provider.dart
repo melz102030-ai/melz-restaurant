@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/models/closing_report.dart';
 import '../../../core/models/order_model.dart';
@@ -22,6 +23,21 @@ final allOrdersProvider = Provider.family<AsyncValue<List<OrderModel>>, OrderSta
   return ref.watch(recentOrdersProvider).whenData(
         (orders) => status == null ? orders : orders.where((o) => o.status == status).toList(),
       );
+});
+
+// طلبات أيام محددة لتصفية شاشة الطلبات، من بداية يوم العمل الأول إلى بداية ما بعد الأخير.
+// يُغلق اتصالها بترك التصفية
+const int adminOrdersRangeCap = 1000;
+final ordersInRangeProvider =
+    StreamProvider.autoDispose.family<List<OrderModel>, (DateTime, DateTime)>((ref, range) {
+  return FirebaseFirestore.instance
+      .collection('orders')
+      .where('createdAt', isGreaterThanOrEqualTo: Timestamp.fromDate(range.$1))
+      .where('createdAt', isLessThan: Timestamp.fromDate(range.$2))
+      .orderBy('createdAt', descending: true)
+      .limit(adminOrdersRangeCap)
+      .snapshots()
+      .map((snap) => snap.docs.map((d) => OrderModel.fromMap(d.data(), d.id)).toList());
 });
 
 final awaitingPaymentProvider = StreamProvider<List<OrderModel>>((ref) {
