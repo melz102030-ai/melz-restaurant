@@ -35,14 +35,32 @@ function loadImages() {
 }
 const SFX = (() => {
   let ctx = null, master;
-  const ensure = () => { if (!ctx) { try { ctx = new (window.AudioContext || window.webkitAudioContext)(); master = ctx.createGain(); master.gain.value = 0.5; master.connect(ctx.destination); } catch { return null; } } if (ctx.state === 'suspended') ctx.resume(); return ctx; };
+  // صوت التفحيط من ملف قصير بجانب السكربت، يُفك ترميزه عند أول تفاعل
+  const BASE = (document.currentScript && document.currentScript.src || '').replace(/[^/]*$/, '') || 'games/runner/';
+  const driftRaw = fetch(BASE + 'drift.wav').then((r) => r.ok ? r.arrayBuffer() : null).catch(() => null);
+  let drift = null, dG = null, dStart = 0, dEnd = 0;
+  const decodeDrift = () => driftRaw.then((raw) => { if (!raw || drift) return; ctx.decodeAudioData(raw.slice(0), (b) => { drift = b; }, () => {}); });
+  const ensure = () => { if (!ctx) { try { ctx = new (window.AudioContext || window.webkitAudioContext)(); master = ctx.createGain(); master.gain.value = 0.5; master.connect(ctx.destination); decodeDrift(); } catch { return null; } } if (ctx.state === 'suspended') ctx.resume(); return ctx; };
+  const DRIFT_ONE = 0.42, DRIFT_FADE = 0.12, DRIFT_VOL = 1.1;
+  const fadeAt = (end) => { dG.gain.setValueAtTime(DRIFT_VOL, end - DRIFT_FADE); dG.gain.exponentialRampToValueAtTime(0.0001, end); };
+  // لفّة واحدة = تفحيطة قصيرة. لفّة ثانية أثناءها = نفس الصوت يطول بدل صوتين متداخلين
+  const driftPlay = () => {
+    const t = ctx.currentTime;
+    if (dG && t < dEnd - 0.06) {
+      const end = Math.min(dStart + drift.duration - 0.02, t + DRIFT_ONE);
+      if (end > dEnd) { dG.gain.cancelScheduledValues(t); dG.gain.setValueAtTime(DRIFT_VOL, t); fadeAt(end); dEnd = end; }
+      return;
+    }
+    const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = drift; g.gain.setValueAtTime(DRIFT_VOL, t); s.connect(g); g.connect(master);
+    dG = g; dStart = t; dEnd = t + DRIFT_ONE; fadeAt(dEnd); s.start(t); s.stop(t + drift.duration);
+  };
   const tone = (f, d = 0.12, type = 'sine', v = 0.3, t0 = 0, slide = 0) => { if (!ensure()) return; const t = ctx.currentTime + t0, o = ctx.createOscillator(), g = ctx.createGain(); o.type = type; o.frequency.setValueAtTime(f, t); if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, f + slide), t + d); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + d); o.connect(g); g.connect(master); o.start(t); o.stop(t + d + 0.02); };
   const noise = (d = 0.15, v = 0.2, hp = 800) => { if (!ensure()) return; const n = ctx.sampleRate * d, b = ctx.createBuffer(1, n, ctx.sampleRate), a = b.getChannelData(0); for (let i = 0; i < n; i++) a[i] = (Math.random() * 2 - 1) * (1 - i / n); const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(); f.type = 'highpass'; f.frequency.value = hp; g.gain.value = v; s.buffer = b; s.connect(f); f.connect(g); g.connect(master); s.start(); };
-  return { unlock: ensure, pick() { tone(660, 0.06, 'triangle', 0.2); }, bad() { tone(180, 0.2, 'square', 0.12, 0, -60); }, coin() { tone(988, 0.07, 'square', 0.1); tone(1319, 0.18, 'square', 0.1, 0.07); }, screech() { if (!ensure()) return; const t = ctx.currentTime, d = 0.32, n = ctx.sampleRate * d, b = ctx.createBuffer(1, n, ctx.sampleRate), a = b.getChannelData(0); for (let i = 0; i < n; i++) a[i] = (Math.random() * 2 - 1); const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(); f.type = 'bandpass'; f.Q.value = 9; f.frequency.setValueAtTime(3200, t); f.frequency.exponentialRampToValueAtTime(1900, t + d); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5, t + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + d); s.buffer = b; s.connect(f); f.connect(g); g.connect(master); s.start(t); tone(1500, d, 'sawtooth', 0.025, 0, -500); }, whoosh() { noise(0.25, 0.15, 500); }, thud() { tone(110, 0.18, 'sine', 0.4, 0, -50); noise(0.06, 0.1, 200); }, lose() { [392, 330, 262].forEach((f, i) => tone(f, 0.3, 'sawtooth', 0.08, i * 0.16)); }, win() { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.25, 'triangle', 0.22, i * 0.11)); } };
+  return { unlock: ensure, pick() { tone(660, 0.06, 'triangle', 0.2); }, bad() { tone(180, 0.2, 'square', 0.12, 0, -60); }, coin() { tone(988, 0.07, 'square', 0.1); tone(1319, 0.18, 'square', 0.1, 0.07); }, screech() { if (!ensure()) return; if (drift) { driftPlay(); return; } const t = ctx.currentTime, d = 0.32, n = ctx.sampleRate * d, b = ctx.createBuffer(1, n, ctx.sampleRate), a = b.getChannelData(0); for (let i = 0; i < n; i++) a[i] = (Math.random() * 2 - 1); const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(); f.type = 'bandpass'; f.Q.value = 9; f.frequency.setValueAtTime(3200, t); f.frequency.exponentialRampToValueAtTime(1900, t + d); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5, t + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + d); s.buffer = b; s.connect(f); f.connect(g); g.connect(master); s.start(t); tone(1500, d, 'sawtooth', 0.025, 0, -500); }, whoosh() { noise(0.25, 0.15, 500); }, thud() { tone(110, 0.18, 'sine', 0.4, 0, -50); noise(0.06, 0.1, 200); }, lose() { [392, 330, 262].forEach((f, i) => tone(f, 0.3, 'sawtooth', 0.08, i * 0.16)); }, win() { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.25, 'triangle', 0.22, i * 0.11)); } };
 })();
 const FX = (() => {
   let cv, cx; let W = 0, H = 0, dpr = 1, parts = [], raf = 0;
-  const fit = () => { if (!cv) return; dpr = Math.min(2, devicePixelRatio || 1); W = cv.parentElement.clientWidth; H = cv.parentElement.clientHeight; cv.width = W * dpr; cv.height = H * dpr; cv.style.width = W + 'px'; cv.style.height = H + 'px'; };
+  const fit = () => { if (!cv || !cv.parentElement) return; dpr = Math.min(2, devicePixelRatio || 1); W = cv.parentElement.clientWidth; H = cv.parentElement.clientHeight; cv.width = W * dpr; cv.height = H * dpr; cv.style.width = W + 'px'; cv.style.height = H + 'px'; };
   addEventListener('resize', fit);
   const loop = () => { cx.setTransform(dpr, 0, 0, dpr, 0, 0); cx.clearRect(0, 0, W, H); parts = parts.filter((p) => (p.life -= 1 / 60) > 0); for (const p of parts) { p.vy += p.g; p.x += p.vx; p.y += p.vy; p.r += p.spin; cx.save(); cx.globalAlpha = Math.min(1, p.life * 1.6); cx.translate(p.x, p.y); cx.rotate(p.r); cx.fillStyle = p.c; cx.fillRect(-p.s / 2, -p.s / 4, p.s, p.s / 2); cx.restore(); } raf = parts.length ? requestAnimationFrame(loop) : 0; };
   return { attach(c) { cv = c; cx = c.getContext('2d'); parts = []; fit(); }, burst(x, y, color = '#ffc94a', n = 18, power = 6) { for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, v = rnd(power * 0.4, power); parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 2, g: 0.22, r: rnd(0, 6), spin: rnd(-0.3, 0.3), s: rnd(5, 11), c: pick([color, '#fff', '#ffc94a']), life: 0.9 }); } if (!raf) raf = requestAnimationFrame(loop); } };
