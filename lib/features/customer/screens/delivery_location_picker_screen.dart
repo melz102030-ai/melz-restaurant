@@ -326,7 +326,6 @@ class _DeliveryLocationPickerScreenState
                     ),
                     const RichAttributionWidget(
                       attributions: [
-                        TextSourceAttribution('CARTO'),
                         TextSourceAttribution('OpenStreetMap contributors'),
                       ],
                     ),
