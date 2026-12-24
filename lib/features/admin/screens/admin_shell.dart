@@ -163,8 +163,10 @@ class _AdminShellState extends ConsumerState<AdminShell> {
   static final List<AdminNavItem> _moreItems = [
     (icon: Icons.campaign_outlined,      label: 'العروض',           route: '/admin/offers',         perm: Perm.content),
     (icon: Icons.people_outline,         label: 'الأعضاء',          route: '/admin/users',          perm: Perm.users),
-    if (Tenant.onlinePaymentsAvailable)
+    if (Tenant.onlinePaymentsAvailable) ...[
+      (icon: Icons.credit_card_outlined, label: 'الدفعات',          route: '/admin/transactions',   perm: Perm.orders),
       (icon: Icons.fact_check_outlined,  label: 'مطابقة المدفوعات', route: '/admin/reconciliation', perm: Perm.orders),
+    ],
     (icon: Icons.support_agent_outlined, label: 'الدعم الفني',      route: '/admin/support',        perm: Perm.support),
     (icon: Icons.settings_outlined,      label: 'الإعدادات',        route: '/admin/settings',       perm: Perm.settings),
   ];

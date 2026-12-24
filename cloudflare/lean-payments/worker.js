@@ -25,6 +25,7 @@ import {
   toHalalas,
 } from "./payments.js";
 import { nightlyReconciliation, processReconciliation } from "./reconcile.js";
+import { processTransactions } from "./transactions.js";
 import {
   checkRestaurantState, processItemsAvailability, processKitchenHeartbeat, processMaintenance, processRestaurantStatus,
 } from "./staff-actions.js";
@@ -974,6 +975,30 @@ async function handleReconciliation(request, env) {
   }
 }
 
+// صفحة الدفعات (D-047): قراءة فقط
+async function handleTransactions(request, env) {
+  if (!onlinePaymentsMode(env)) return onlineDisabled();
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: "invalid-body" }, 400);
+  }
+  const caller = await verifiedCustomer(request, env);
+  if (caller.error) return caller.error;
+  try {
+    const store = firestoreStore(env, () => getFirestoreAdminToken(env));
+    const { status, body: out } = await processTransactions(
+      { profile: caller.staffProfile, day: body?.day },
+      { env, store, moyasar: moyasarClient(env) },
+    );
+    return json(out, status);
+  } catch (e) {
+    console.error("transactions-failed", String(e).slice(0, 300));
+    return json({ error: "transactions-failed", message: "تعذّر تحميل الدفعات، حاول بعد قليل" }, 502);
+  }
+}
+
 async function runNightlyReconciliation(env) {
   try {
     // التوكن يُطلب عند أول قراءة فقط: الدالة تنتهي فوراً خارج وقتها
@@ -1883,6 +1908,7 @@ export default {
     if (url.pathname === "/orders/refund") return handleRefund(request, env);
     if (url.pathname === "/orders/refund/manual") return handleRefund(request, env, processManualRefund);
     if (url.pathname === "/payments/reconciliation") return handleReconciliation(request, env);
+    if (url.pathname === "/payments/day") return handleTransactions(request, env);
     if (url.pathname === "/telegram/settings") return handleTelegramSettings(request, env);
     if (url.pathname === "/telegram/webhook") return handleTelegramWebhook(request, env);
     if (url.pathname === "/payments/moyasar/webhook") return handleMoyasarWebhook(request, env);
