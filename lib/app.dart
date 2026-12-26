@@ -220,6 +220,15 @@ final _routerProvider = Provider<GoRouter>((ref) {
           ),
         ),
       ),
+      // تجربة الأدمن للعبة الانتظار بملء الشاشة، خارج إطار الإدارة. الصلاحية من «/admin/settings»
+      GoRoute(
+        path: '/admin/settings/game',
+        builder: (_, __) => _DeferredPage(
+          id: 'game',
+          load: game.loadLibrary,
+          builder: () => game.RunnerGameScreen.demo(),
+        ),
+      ),
       GoRoute(
         path: '/game/:orderId',
         builder: (_, state) => _DeferredPage(
