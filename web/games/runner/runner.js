@@ -46,8 +46,8 @@ const SFX = (() => {
   let eSrc = null, eG = null, engineWanted = false, eRate = 0;
   function engineOn() {
     if (eSrc || !clips.bike) return;
-    const t = ctx.currentTime; eSrc = ctx.createBufferSource(); eSrc.buffer = clips.bike; eSrc.loop = true; eSrc.playbackRate.value = eRate = 0.85;
-    eG = ctx.createGain(); eG.gain.setValueAtTime(0.0001, t); eG.gain.exponentialRampToValueAtTime(ENGINE_VOL, t + 0.6);
+    const t = ctx.currentTime; eSrc = ctx.createBufferSource(); eSrc.buffer = clips.bike; eSrc.loop = true; eSrc.playbackRate.value = eRate = 0.6;
+    eG = ctx.createGain(); eG.gain.setValueAtTime(0.0001, t); eG.gain.exponentialRampToValueAtTime(ENGINE_VOL, t + 1.4);
     eSrc.connect(eG); eG.connect(master); eSrc.start(t);
   }
   function engineOff(fade) {
@@ -80,7 +80,7 @@ const SFX = (() => {
   };
   const tone = (f, d = 0.12, type = 'sine', v = 0.3, t0 = 0, slide = 0) => { if (!ensure()) return; const t = ctx.currentTime + t0, o = ctx.createOscillator(), g = ctx.createGain(); o.type = type; o.frequency.setValueAtTime(f, t); if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, f + slide), t + d); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + d); o.connect(g); g.connect(master); o.start(t); o.stop(t + d + 0.02); };
   const noise = (d = 0.15, v = 0.2, hp = 800) => { if (!ensure()) return; const n = ctx.sampleRate * d, b = ctx.createBuffer(1, n, ctx.sampleRate), a = b.getChannelData(0); for (let i = 0; i < n; i++) a[i] = (Math.random() * 2 - 1) * (1 - i / n); const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(); f.type = 'highpass'; f.frequency.value = hp; g.gain.value = v; s.buffer = b; s.connect(f); f.connect(g); g.connect(master); s.start(); };
-  return { unlock: ensure, pick() { tone(660, 0.06, 'triangle', 0.2); }, bad() { tone(180, 0.2, 'square', 0.12, 0, -60); }, coin() { tone(988, 0.07, 'square', 0.1); tone(1319, 0.18, 'square', 0.1, 0.07); }, screech() { if (!ensure()) return; if (clips.drift) { driftPlay(); return; } const t = ctx.currentTime, d = 0.32, n = ctx.sampleRate * d, b = ctx.createBuffer(1, n, ctx.sampleRate), a = b.getChannelData(0); for (let i = 0; i < n; i++) a[i] = (Math.random() * 2 - 1); const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(); f.type = 'bandpass'; f.Q.value = 9; f.frequency.setValueAtTime(3200, t); f.frequency.exponentialRampToValueAtTime(1900, t + d); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5, t + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + d); s.buffer = b; s.connect(f); f.connect(g); g.connect(master); s.start(t); tone(1500, d, 'sawtooth', 0.025, 0, -500); }, engineStart() { if (!ensure()) return; engineWanted = true; engineOn(); }, engineStop() { if (ctx) engineOff(0.15); }, engineSpeed(k) { if (!eSrc) return; const r = 0.85 + 0.35 * clamp(k, 0, 1); if (Math.abs(r - eRate) < 0.01) return; eRate = r; eSrc.playbackRate.setTargetAtTime(r, ctx.currentTime, 0.25); }, crash() { if (!ensure()) return; engineOff(0.08); if (clips.crash) { crashPlay(); return; } this.thud(); this.bad(); }, whoosh() { noise(0.25, 0.15, 500); }, thud() { tone(110, 0.18, 'sine', 0.4, 0, -50); noise(0.06, 0.1, 200); }, lose() { [392, 330, 262].forEach((f, i) => tone(f, 0.3, 'sawtooth', 0.08, i * 0.16)); }, win() { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.25, 'triangle', 0.22, i * 0.11)); } };
+  return { unlock: ensure, pick() { tone(660, 0.06, 'triangle', 0.2); }, bad() { tone(180, 0.2, 'square', 0.12, 0, -60); }, coin() { tone(988, 0.07, 'square', 0.1); tone(1319, 0.18, 'square', 0.1, 0.07); }, screech() { if (!ensure()) return; if (clips.drift) { driftPlay(); return; } const t = ctx.currentTime, d = 0.32, n = ctx.sampleRate * d, b = ctx.createBuffer(1, n, ctx.sampleRate), a = b.getChannelData(0); for (let i = 0; i < n; i++) a[i] = (Math.random() * 2 - 1); const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(); f.type = 'bandpass'; f.Q.value = 9; f.frequency.setValueAtTime(3200, t); f.frequency.exponentialRampToValueAtTime(1900, t + d); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5, t + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + d); s.buffer = b; s.connect(f); f.connect(g); g.connect(master); s.start(t); tone(1500, d, 'sawtooth', 0.025, 0, -500); }, engineStart() { if (!ensure()) return; engineWanted = true; engineOn(); }, engineStop() { if (ctx) engineOff(0.15); }, engineSpeed(k) { if (!eSrc) return; const r = 0.6 + 0.6 * clamp(k, 0, 1); if (Math.abs(r - eRate) < 0.01) return; eRate = r; eSrc.playbackRate.setTargetAtTime(r, ctx.currentTime, 0.25); }, crash() { if (!ensure()) return; engineOff(0.08); if (clips.crash) { crashPlay(); return; } this.thud(); this.bad(); }, whoosh() { noise(0.25, 0.15, 500); }, thud() { tone(110, 0.18, 'sine', 0.4, 0, -50); noise(0.06, 0.1, 200); }, lose() { [392, 330, 262].forEach((f, i) => tone(f, 0.3, 'sawtooth', 0.08, i * 0.16)); }, win() { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.25, 'triangle', 0.22, i * 0.11)); } };
 })();
 const FX = (() => {
   let cv, cx; let W = 0, H = 0, dpr = 1, parts = [], raf = 0;
@@ -151,8 +151,7 @@ function game(api) {
       bike.traverse((o) => { if (o.isMesh) o.castShadow = true; }); scene.add(bike);
 
       // العوائق والطلبات
-      const coneM = M('#ff6a1a', 0.5), whiteM = M('#ffffff', 0.4), carCols = ['#e64a4a', '#3d8bff', '#2ec27e', '#f6c343', '#e8e8f0'];
-      function cone() { const g = new THREE.Group(); const c = new THREE.Mesh(new THREE.ConeGeometry(0.62, 1.55, 20), coneM); c.position.y = 0.8; const s = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.45, 0.22, 20), whiteM); s.position.y = 0.72; const s2 = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.27, 0.18, 20), whiteM); s2.position.y = 1.12; const b = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.1, 1.3), coneM); b.position.y = 0.05; g.add(c, s, s2, b); g.userData = { h: 1.45, jump: true }; return g; }
+      const whiteM = M('#ffffff', 0.4), carCols = ['#e64a4a', '#3d8bff', '#2ec27e', '#f6c343', '#e8e8f0'];
       function barrier() { const g = new THREE.Group(); const t = canvasTex(128, 32, (x) => { for (let i = 0; i < 8; i++) { x.fillStyle = i % 2 ? '#fff' : '#e8312a'; x.beginPath(); x.moveTo(i * 20 - 10, 32); x.lineTo(i * 20 + 6, 0); x.lineTo(i * 20 + 26, 0); x.lineTo(i * 20 + 10, 32); x.fill(); } }); const p = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.4, 0.15), new THREE.MeshStandardMaterial({ map: t })); p.position.y = 0.75; g.add(p); [-0.8, 0.8].forEach((x) => { const l = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.8, 0.1), whiteM); l.position.set(x, 0.4, 0); g.add(l); }); g.userData = { h: 0.95, jump: true }; return g; }
       function car() { const g = new THREE.Group(); const m = M(pick(carCols), 0.3, 0.3); const b = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.7, 3.4), m); b.position.y = 0.6; const top = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.6, 1.8), [m, m, m, m, M('#7fb6ff', 0.05, 0.6), M('#7fb6ff', 0.05, 0.6)]); top.position.set(0, 1.2, 0.2); g.add(b, top); [[-0.85, -1.1], [0.85, -1.1], [-0.85, 1.1], [0.85, 1.1]].forEach(([x, z]) => { const w = new THREE.Mesh(wheelG, M('#111')); w.rotation.z = Math.PI / 2; w.position.set(x, 0.33, z); g.add(w); }); const tl = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.15, 0.05), new THREE.MeshBasicMaterial({ color: '#ff3030' })); tl.position.set(0, 0.75, 1.72); g.add(tl); g.userData = { h: 2, len: 3.4, jump: false }; g.traverse((o) => o.isMesh && (o.castShadow = true)); return g; }
       const foodTex = {}; DISTINCT.forEach((f) => { const t = new THREE.Texture(IMG[f.id]); t.needsUpdate = true; t.encoding = THREE.sRGBEncoding; foodTex[f.id] = t; });
@@ -163,14 +162,14 @@ function game(api) {
       function reset() { objs.forEach((o) => scene.remove(o)); objs = []; lane = 1; x = 0; by = 0; jumpV = 0; speed = 16; dist = 0; nextSpawn = 30; over = false; combo = 0; foods = 0; bike.rotation.set(0, 0, 0); api.setScore(0); api.extra('🛍 0'); }
       function spawnRow(z) {
         const free = [0, 1, 2]; shuffle(free); const nObs = dist < 200 ? 1 : pick([1, 1, 2, 2]);
-        for (let i = 0; i < nObs; i++) { const l = free.pop(); const kind = Math.random(); const o = kind < 0.4 ? cone() : kind < 0.7 ? barrier() : car(); o.position.set((l - 1) * LANE, 0, z); o.userData.lane = l; if (o.userData.len) o.position.z -= o.userData.len / 2; scene.add(o); objs.push(o); }
+        for (let i = 0; i < nObs; i++) { const l = free.pop(); const kind = Math.random(); const o = kind < 0.5 ? barrier() : car(); o.position.set((l - 1) * LANE, 0, z); o.userData.lane = l; if (o.userData.len) o.position.z -= o.userData.len / 2; scene.add(o); objs.push(o); }
         const l = free.pop(); const n = ri(3, 6); for (let k = 0; k < n; k++) { const f = food(); f.position.set((l - 1) * LANE, 1.1, z - k * 2.2); f.userData.lane = l; scene.add(f); objs.push(f); }
       }
-      const clock = new THREE.Clock(); let t = 0;
+      const clock = new THREE.Clock(); let t = 0, K = null;
       function loop() {
         const dt = Math.min(0.033, clock.getDelta()); t += dt;
         if (!over) {
-          speed = Math.min(42, 16 + dist / 60); SFX.engineSpeed((speed - 16) / 26); const dz = speed * dt; dist += dz; api.setScore(Math.floor(dist) + foods * 25);
+          const go0 = Math.min(1, t / 1.6), launch = go0 * go0 * (3 - 2 * go0); speed = Math.min(42, 16 + dist / 60) * launch; SFX.engineSpeed(speed / 42); const dz = speed * dt; dist += dz; api.setScore(Math.floor(dist) + foods * 25);
           roadTex.offset.y -= dz / 25; objs.forEach((o) => (o.position.z += dz)); blds.forEach((b) => { b.position.z += dz; if (b.position.z > 12) { b.position.z -= 26 * 7.5; } });
           nextSpawn -= dz; if (nextSpawn <= 0) { spawnRow(-70); nextSpawn = rnd(13, 20) - Math.min(5, dist / 400); }
           // الانتقال بين المسارات والقفز
@@ -189,11 +188,41 @@ function game(api) {
             if (near && Math.abs(o.position.z) < half + 0.6 && !(o.userData.jump && by > o.userData.h - 0.2)) crash();
             return true;
           });
-        } else { bike.rotation.z += (1.3 - bike.rotation.z) * 0.08; bike.position.y = Math.max(0, bike.position.y - dt * 2); }
-        cam.position.set(x * 0.6, 4.6 + by * 0.3, 7.2); cam.lookAt(x * 0.8, 1.2, -6); sun.position.set(x - 6, 12, 6); sun.target.position.set(x, 0, -4);
+        } else if (K) {
+          // الاصطدام: تصوير بطيء أول 0.45 ثانية ثم يرجع للطبيعي
+          K.t += dt; const d = dt * (K.t < 0.45 ? 0.3 : Math.min(1, 0.3 + (K.t - 0.45) * 2));
+          // الطريق يتوقف خلال ربع ثانية تقريباً
+          K.roll *= Math.exp(-d * 18); const dz = K.roll * d; roadTex.offset.y -= dz / 25; objs.forEach((o) => (o.position.z += dz)); blds.forEach((b) => (b.position.z += dz));
+          // الدباب: يرتفع من الضربة وينقلب على جنبه ويرتد ثم ينزلق وهو يلف
+          const v = K.bv, bp = bike.position; v.y -= 24 * d; bp.addScaledVector(v, d);
+          if (bp.y <= 0) { bp.y = 0; if (v.y < -1.5 && K.bounces < 2) { v.y = -v.y * 0.32; K.bounces++; } else v.y = 0; const fr = Math.exp(-d * 2.6); v.x *= fr; v.z *= fr; K.wy *= Math.exp(-d * 2.2); }
+          K.wz += ((-K.side * 1.45 - bike.rotation.z) * 90 - K.wz * 9) * d; bike.rotation.z += K.wz * d; bike.rotation.y += K.wy * d; bike.rotation.x = 0;
+          K.spin *= Math.exp(-d * 1.5); wheels.forEach((w) => (w.rotation.x -= K.spin * d));
+          // المندوب يطير للأمام بقوس ثم يتدحرج وينبطح
+          const fl = K.flyer, fv = K.fv; fv.y -= 24 * d; fl.position.addScaledVector(fv, d);
+          if (fl.position.y <= 0.3) { fl.position.y = 0.3; fv.y = fv.y < -2 ? -fv.y * 0.3 : 0; const fr = Math.exp(-d * 3); fv.x *= fr; fv.z *= fr; K.fw *= Math.exp(-d * 2.5); fl.rotation.z += (Math.PI / 2 - fl.rotation.z) * Math.min(1, d * 8); }
+          fl.rotation.x += K.fw * d;
+          // الأكل المتطاير من الصندوق يرتد على الإسفلت ويستقر
+          K.bits.forEach((b) => { if (b.rest) return; b.v.y -= 20 * d; b.o.position.addScaledVector(b.v, d);
+            if (b.o.position.y <= 0.35) { b.o.position.y = 0.35; b.v.y = b.v.y < -2 ? -b.v.y * 0.35 : 0; b.v.x *= 0.7; b.v.z *= 0.7; if (!b.v.y && b.v.lengthSq() < 0.05) b.rest = true; } });
+          K.shake *= Math.exp(-dt * 6);
+        }
+        // الكاميرا تتبع الدباب، وعند الاصطدام تقترب قليلاً وتهتز
+        const fx = K ? bike.position.x : x, sh = K ? K.shake : 0, zoom = K ? 1.3 * Math.min(1, K.t / 0.6) : 0;
+        cam.position.set(fx * 0.6 + rnd(-1, 1) * sh, 4.6 + by * 0.3 + rnd(-1, 1) * sh * 0.6 - zoom * 0.5, 7.2 - zoom); cam.lookAt(fx * 0.8, 1.2, -6); sun.position.set(x - 6, 12, 6); sun.target.position.set(x, 0, -4);
         ren.render(scene, cam); raf = requestAnimationFrame(loop);
       }
-      function crash() { if (over) return; over = true; SFX.crash(); buzz([40, 40, 80]); root.animate([{ transform: 'translateX(-8px)' }, { transform: 'translateX(8px)' }, { transform: 'none' }], { duration: 250 }); setTimeout(() => api.end({ title: 'اصطدام!', note: Math.floor(dist) + ' متر · ' + foods + ' طلب' }), 900); }
+      function crash() { if (over) return; over = true; SFX.crash(); buzz([60, 30, 120]);
+        // ينقلب الدباب بعيداً عن حافة الطريق، وفي الوسط لأي جهة
+        const side = lane === 0 ? 1 : lane === 2 ? -1 : (Math.random() < 0.5 ? -1 : 1);
+        const flyer = new THREE.Group(); bike.remove(rider); bike.remove(helmet); rider.rotation.set(0, 0, 0); rider.position.set(0, 0, 0); helmet.position.set(0, 0.6, 0); flyer.add(rider, helmet);
+        flyer.position.set(x, bike.position.y + 1.35, -0.25); scene.add(flyer);
+        const bits = []; for (let i = 0; i < 5; i++) { const g = food(); g.remove(g.children[0]); g.scale.setScalar(0.4); g.position.set(x, bike.position.y + 1.6, 0.45); scene.add(g); bits.push({ o: g, v: new THREE.Vector3(rnd(-3, 3), rnd(4, 7), rnd(-6, -1.5)), rest: false }); }
+        K = { t: 0, roll: speed, side, bounces: 0, shake: 0.55, spin: speed * 2.5, bv: new THREE.Vector3(side * 2.2, 3.4, 1.2), wz: side * -9, wy: side * rnd(2, 4), flyer, fv: new THREE.Vector3(side * 0.8, 7.5, -7.5), fw: -9, bits };
+        // شرار ودخان من مقدمة الدباب
+        const p = new THREE.Vector3(x, bike.position.y + 0.7, -0.9).project(cam), sx = (p.x + 1) / 2 * W(), sy = (1 - p.y) / 2 * H();
+        FX.burst(sx, sy, '#ffb020', 26, 9); FX.burst(sx, sy, '#fff4d0', 14, 7); setTimeout(() => FX.burst(sx, sy + 20, '#bfb6cc', 12, 3), 120);
+        setTimeout(() => api.end({ title: 'اصطدام!', note: Math.floor(dist) + ' متر · ' + foods + ' طلب' }), 1250); }
       const go = (d) => { if (over) return; const n = clamp(lane + d, 0, 2); if (n !== lane) { lane = n; SFX.screech(); buzz(12); } };
       const jump = () => { if (over || by > 0) return; jumpV = 11; SFX.pick(); };
       let sx0 = null, sy0 = null, moved = false;
