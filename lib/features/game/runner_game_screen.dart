@@ -16,9 +16,16 @@ import '../customer/providers/orders_provider.dart';
 /// يمنع الإطارات). يأخذ من العنصر: اسم المطعم وشعاره (على صندوق التوصيل)، وصور
 /// أصناف المنيو (تُجمع في الطريق)، ومراحل الطلب الحالية (تظهر داخل اللعبة).
 /// زر الرجوع داخل اللعبة يطلق الحدث melz-runner-back.
+///
+/// [demo]: تجربة الأدمن من الإعدادات بطلب توصيل وهمي لا يُكتب في قاعدة البيانات، يتقدم
+/// خطوة كل دقيقة (انتظار، تحضير، جاهز، توصيل) ويبقى على التوصيل فلا يصل للتسليم.
 class RunnerGameScreen extends ConsumerStatefulWidget {
   final String orderId;
-  const RunnerGameScreen({super.key, required this.orderId});
+  final bool demo;
+  const RunnerGameScreen({super.key, required this.orderId}) : demo = false;
+  const RunnerGameScreen.demo({super.key})
+      : orderId = '',
+        demo = true;
 
   @override
   ConsumerState<RunnerGameScreen> createState() => _RunnerGameScreenState();
@@ -31,6 +38,14 @@ class _RunnerGameScreenState extends ConsumerState<RunnerGameScreen> {
   html.DivElement? _el;
   String _status = '';
   StreamSubscription<html.Event>? _backSub;
+  Timer? _demoTimer;
+  int _demoStep = 0;
+  static const _demoSteps = [
+    OrderStatus.pending,
+    OrderStatus.preparing,
+    OrderStatus.ready,
+    OrderStatus.outForDelivery,
+  ];
 
   // تحميل three.js ثم اللعبة مرة واحدة فقط، وعند أول فتح للعبة لا قبله
   static Future<void> _loadScripts() => _scripts ??= () async {
@@ -50,14 +65,22 @@ class _RunnerGameScreenState extends ConsumerState<RunnerGameScreen> {
       if (context.canPop()) {
         context.pop();
       } else {
-        context.go('/track/${widget.orderId}');
+        context.go(widget.demo ? '/admin/settings' : '/track/${widget.orderId}');
       }
     });
+    if (widget.demo) {
+      _demoTimer = Timer.periodic(const Duration(minutes: 1), (t) {
+        if (!mounted) return;
+        setState(() => _demoStep++);
+        if (_demoStep >= _demoSteps.length - 1) t.cancel();
+      });
+    }
   }
 
   @override
   void dispose() {
     _backSub?.cancel();
+    _demoTimer?.cancel();
     html.window.dispatchEvent(html.CustomEvent('melz-runner-stop'));
     super.dispose();
   }
@@ -81,12 +104,12 @@ class _RunnerGameScreenState extends ConsumerState<RunnerGameScreen> {
   }
 
   // مراحل الطلب كما في شريط التتبع: الاستلام بلا مرحلة توصيل
-  void _syncStatus(OrderModel? order) {
+  void _syncStatus(OrderStatus status, OrderType type) {
     final el = _el;
-    if (el == null || order == null) return;
+    if (el == null) return;
     String steps;
     int step;
-    if (order.status == OrderStatus.cancelled) {
+    if (status == OrderStatus.cancelled) {
       steps = 'تم إلغاء الطلب';
       step = -1;
     } else {
@@ -94,11 +117,11 @@ class _RunnerGameScreenState extends ConsumerState<RunnerGameScreen> {
         (OrderStatus.pending, 'انتظار'),
         (OrderStatus.preparing, 'تحضير'),
         (OrderStatus.ready, 'جاهز'),
-        if (order.orderType == OrderType.delivery) (OrderStatus.outForDelivery, 'توصيل'),
+        if (type == OrderType.delivery) (OrderStatus.outForDelivery, 'توصيل'),
         (OrderStatus.delivered, 'تسليم'),
       ];
       steps = list.map((e) => e.$2).join('|');
-      step = list.indexWhere((e) => e.$1.step == order.status.step);
+      step = list.indexWhere((e) => e.$1.step == status.step);
     }
     final key = '$steps#$step';
     if (key == _status) return;
@@ -110,7 +133,7 @@ class _RunnerGameScreenState extends ConsumerState<RunnerGameScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final order = ref.watch(trackOrderProvider(widget.orderId)).valueOrNull;
+    final order = widget.demo ? null : ref.watch(trackOrderProvider(widget.orderId)).valueOrNull;
     final settings = ref.watch(settingsProvider);
     final menu = ref.watch(menuItemsStreamProvider(null));
 
@@ -134,7 +157,11 @@ class _RunnerGameScreenState extends ConsumerState<RunnerGameScreen> {
               : logoUrl;
       _ensureView(brand, logo, images);
     }
-    _syncStatus(order);
+    if (widget.demo) {
+      _syncStatus(_demoSteps[_demoStep], OrderType.delivery);
+    } else if (order != null) {
+      _syncStatus(order.status, order.orderType);
+    }
 
     return Scaffold(
       backgroundColor: const Color(0xFF1A1030),
