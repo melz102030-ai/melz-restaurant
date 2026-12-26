@@ -42,7 +42,7 @@ const SFX = (() => {
   const decodeClips = () => Object.keys(raw).forEach((n) => raw[n].then((buf) => { if (buf && !clips[n]) ctx.decodeAudioData(buf.slice(0), (b) => { clips[n] = b; }, () => {}); }));
   let dG = null, dStart = 0, dEnd = 0;
   const ensure = () => { if (!ctx) { try { ctx = new (window.AudioContext || window.webkitAudioContext)(); master = ctx.createGain(); master.gain.value = 0.5; master.connect(ctx.destination); decodeClips(); } catch { return null; } } if (ctx.state === 'suspended') ctx.resume(); return ctx; };
-  const DRIFT_ONE = 0.42, DRIFT_FADE = 0.12, DRIFT_VOL = 1.1;
+  const DRIFT_ONE = 0.42, DRIFT_FADE = 0.12, DRIFT_VOL = 0.3;
   const fadeAt = (end) => { dG.gain.setValueAtTime(DRIFT_VOL, end - DRIFT_FADE); dG.gain.exponentialRampToValueAtTime(0.0001, end); };
   // لفّة واحدة = تفحيطة قصيرة. لفّة ثانية أثناءها = نفس الصوت يطول بدل صوتين متداخلين
   const driftPlay = () => {
@@ -56,7 +56,7 @@ const SFX = (() => {
     dG = g; dStart = t; dEnd = t + DRIFT_ONE; fadeAt(dEnd); s.start(t); s.stop(t + clips.drift.duration);
   };
   // الاصطدام: يقطع التفحيط فوراً ثم يشغّل صوت الضربة كاملاً
-  const CRASH_VOL = 1.0;
+  const CRASH_VOL = 0.4;
   const crashPlay = () => {
     const t = ctx.currentTime;
     if (dG && t < dEnd) { dG.gain.cancelScheduledValues(t); dG.gain.setValueAtTime(DRIFT_VOL, t); dG.gain.exponentialRampToValueAtTime(0.0001, t + 0.04); dEnd = t; }
