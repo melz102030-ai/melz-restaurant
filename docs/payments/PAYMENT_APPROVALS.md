@@ -60,3 +60,6 @@ EXCEPTION: .github/workflows/tests.yml | until 2027-01-03 | المراجعة ا�
 EXCEPTION: lib/core/services/order_service.dart | until 2027-01-03 | المراجعة المستقلة 2026-12-19: تسجيل من ألغى الطلب
 EXCEPTION: lib/core/models/order_model.dart | until 2027-01-03 | المراجعة المستقلة 2026-12-19: تسجيل من ألغى الطلب
 EXCEPTION: lib/features/customer/screens/cart_screen.dart | until 2027-01-03 | الحد الأدنى للدفع الإلكتروني وحده
+EXCEPTION: lib/core/constants/system_admins.dart | until 2027-01-03 | تصحيح رقم المدير العام إلى 0561131125
+EXCEPTION: cloudflare/receipts.js | until 2027-01-03 | تصحيح رقم المدير العام إلى 0561131125
+EXCEPTION: .github/scripts/bootstrap-tenant.mjs | until 2027-01-03 | تصحيح رقم المدير العام إلى 0561131125
