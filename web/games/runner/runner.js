@@ -42,7 +42,7 @@ const SFX = (() => {
   const decodeClips = () => Object.keys(raw).forEach((n) => raw[n].then((buf) => { if (buf && !clips[n]) ctx.decodeAudioData(buf.slice(0), (b) => { clips[n] = b; if (n === 'bike' && engineWanted) engineOn(); }, () => {}); }));
   let dG = null, dStart = 0, dEnd = 0;
   // الماطور: حلقة متصلة طول الجولة بصوت خافت، ونغمتها ترتفع مع السرعة. تبدأ متى ما جهز الملف
-  const ENGINE_VOL = 0.16;
+  const ENGINE_VOL = 0.07;
   let eSrc = null, eG = null, engineWanted = false, eRate = 0;
   function engineOn() {
     if (eSrc || !clips.bike) return;
@@ -58,7 +58,7 @@ const SFX = (() => {
   // التطبيق في الخلفية: كل الأصوات تتوقف، وترجع عند العودة
   document.addEventListener('visibilitychange', () => { if (!ctx) return; if (document.hidden) ctx.suspend(); else ctx.resume(); });
   const ensure = () => { if (!ctx) { try { ctx = new (window.AudioContext || window.webkitAudioContext)(); master = ctx.createGain(); master.gain.value = 0.5; master.connect(ctx.destination); decodeClips(); } catch { return null; } } if (ctx.state === 'suspended') ctx.resume(); return ctx; };
-  const DRIFT_ONE = 0.42, DRIFT_FADE = 0.12, DRIFT_VOL = 0.3;
+  const DRIFT_ONE = 0.42, DRIFT_FADE = 0.12, DRIFT_VOL = 0.22;
   const fadeAt = (end) => { dG.gain.setValueAtTime(DRIFT_VOL, end - DRIFT_FADE); dG.gain.exponentialRampToValueAtTime(0.0001, end); };
   // لفّة واحدة = تفحيطة قصيرة. لفّة ثانية أثناءها = نفس الصوت يطول بدل صوتين متداخلين
   const driftPlay = () => {
@@ -72,7 +72,7 @@ const SFX = (() => {
     dG = g; dStart = t; dEnd = t + DRIFT_ONE; fadeAt(dEnd); s.start(t); s.stop(t + clips.drift.duration);
   };
   // الاصطدام: يقطع التفحيط فوراً ثم يشغّل صوت الضربة كاملاً
-  const CRASH_VOL = 0.4;
+  const CRASH_VOL = 0.3;
   const crashPlay = () => {
     const t = ctx.currentTime;
     if (dG && t < dEnd) { dG.gain.cancelScheduledValues(t); dG.gain.setValueAtTime(DRIFT_VOL, t); dG.gain.exponentialRampToValueAtTime(0.0001, t + 0.04); dEnd = t; }
@@ -80,7 +80,7 @@ const SFX = (() => {
   };
   const tone = (f, d = 0.12, type = 'sine', v = 0.3, t0 = 0, slide = 0) => { if (!ensure()) return; const t = ctx.currentTime + t0, o = ctx.createOscillator(), g = ctx.createGain(); o.type = type; o.frequency.setValueAtTime(f, t); if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, f + slide), t + d); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + d); o.connect(g); g.connect(master); o.start(t); o.stop(t + d + 0.02); };
   const noise = (d = 0.15, v = 0.2, hp = 800) => { if (!ensure()) return; const n = ctx.sampleRate * d, b = ctx.createBuffer(1, n, ctx.sampleRate), a = b.getChannelData(0); for (let i = 0; i < n; i++) a[i] = (Math.random() * 2 - 1) * (1 - i / n); const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(); f.type = 'highpass'; f.frequency.value = hp; g.gain.value = v; s.buffer = b; s.connect(f); f.connect(g); g.connect(master); s.start(); };
-  return { unlock: ensure, pick() { tone(660, 0.06, 'triangle', 0.2); }, bad() { tone(180, 0.2, 'square', 0.12, 0, -60); }, coin() { tone(988, 0.07, 'square', 0.1); tone(1319, 0.18, 'square', 0.1, 0.07); }, screech() { if (!ensure()) return; if (clips.drift) { driftPlay(); return; } const t = ctx.currentTime, d = 0.32, n = ctx.sampleRate * d, b = ctx.createBuffer(1, n, ctx.sampleRate), a = b.getChannelData(0); for (let i = 0; i < n; i++) a[i] = (Math.random() * 2 - 1); const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(); f.type = 'bandpass'; f.Q.value = 9; f.frequency.setValueAtTime(3200, t); f.frequency.exponentialRampToValueAtTime(1900, t + d); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5, t + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + d); s.buffer = b; s.connect(f); f.connect(g); g.connect(master); s.start(t); tone(1500, d, 'sawtooth', 0.025, 0, -500); }, engineStart() { if (!ensure()) return; engineWanted = true; engineOn(); }, engineStop() { if (ctx) engineOff(0.15); }, engineSpeed(k) { if (!eSrc) return; const r = 0.6 + 0.6 * clamp(k, 0, 1); if (Math.abs(r - eRate) < 0.01) return; eRate = r; eSrc.playbackRate.setTargetAtTime(r, ctx.currentTime, 0.25); }, crash() { if (!ensure()) return; engineOff(0.08); if (clips.crash) { crashPlay(); return; } this.thud(); this.bad(); }, whoosh() { noise(0.25, 0.15, 500); }, thud() { tone(110, 0.18, 'sine', 0.4, 0, -50); noise(0.06, 0.1, 200); }, lose() { [392, 330, 262].forEach((f, i) => tone(f, 0.3, 'sawtooth', 0.08, i * 0.16)); }, win() { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.25, 'triangle', 0.22, i * 0.11)); } };
+  return { unlock: ensure, pick() { tone(660, 0.06, 'triangle', 0.2); }, bad() { tone(180, 0.2, 'square', 0.12, 0, -60); }, coin() { tone(988, 0.07, 'square', 0.07); tone(1319, 0.18, 'square', 0.07, 0.07); }, screech() { if (!ensure()) return; if (clips.drift) { driftPlay(); return; } const t = ctx.currentTime, d = 0.32, n = ctx.sampleRate * d, b = ctx.createBuffer(1, n, ctx.sampleRate), a = b.getChannelData(0); for (let i = 0; i < n; i++) a[i] = (Math.random() * 2 - 1); const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(); f.type = 'bandpass'; f.Q.value = 9; f.frequency.setValueAtTime(3200, t); f.frequency.exponentialRampToValueAtTime(1900, t + d); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5, t + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + d); s.buffer = b; s.connect(f); f.connect(g); g.connect(master); s.start(t); tone(1500, d, 'sawtooth', 0.025, 0, -500); }, engineStart() { if (!ensure()) return; engineWanted = true; engineOn(); }, engineStop() { if (ctx) engineOff(0.15); }, engineSpeed(k) { if (!eSrc) return; const r = 0.6 + 0.6 * clamp(k, 0, 1); if (Math.abs(r - eRate) < 0.01) return; eRate = r; eSrc.playbackRate.setTargetAtTime(r, ctx.currentTime, 0.25); }, crash() { if (!ensure()) return; engineOff(0.08); if (clips.crash) { crashPlay(); return; } this.thud(); this.bad(); }, whoosh() { noise(0.25, 0.15, 500); }, thud() { tone(110, 0.18, 'sine', 0.4, 0, -50); noise(0.06, 0.1, 200); }, lose() { [392, 330, 262].forEach((f, i) => tone(f, 0.3, 'sawtooth', 0.08, i * 0.16)); }, win() { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.25, 'triangle', 0.22, i * 0.11)); } };
 })();
 const FX = (() => {
   let cv, cx; let W = 0, H = 0, dpr = 1, parts = [], raf = 0;
@@ -143,8 +143,25 @@ function game(api) {
         : new THREE.MeshStandardMaterial({ map: canvasTex(128, 128, (g) => { g.fillStyle = '#ffb020'; g.fillRect(0, 0, 128, 128); g.fillStyle = '#4b1c8c'; g.textAlign = 'center'; g.textBaseline = 'middle'; let fs = 44; do { g.font = 'bold ' + fs + 'px Lalezar, sans-serif'; fs -= 2; } while (g.measureText(BRAND).width > 116 && fs > 14); g.fillText(BRAND, 64, 66); }) });
       const box = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.85, 0.85), [face(), face(), M('#ffc94a'), M('#ffb020'), face(), M('#ffb020')]);
       box.position.set(0, 1.35, 0.45); bike.add(box);
-      const rider = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.32, 0.9, 14), M('#4b1c8c')); rider.position.set(0, 1.35, -0.25); bike.add(rider);
-      const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.27, 16, 12), M('#ffffff', 0.2)); helmet.position.set(0, 1.95, -0.25); bike.add(helmet);
+      // المندوب: أصل المجموعة عند المقعد. مفاصل الكتف والكوع والورك والركبة مجموعات تدور
+      const suitM = M('#4b1c8c'), pantsM = M('#2c1650'), darkM = M('#1d1d26', 0.6);
+      const limb = (r1, r2, len, mat) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r1, r2, len, 10), mat); m.position.y = -len / 2; return m; };
+      const rider = new THREE.Group(); rider.position.set(0, 0.9, -0.25);
+      const pelvis = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.24, 0.36), pantsM); pelvis.position.y = 0.1;
+      const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.62, 12), suitM); torso.position.set(0, 0.5, -0.06); torso.rotation.x = -0.25;
+      const helmet = new THREE.Group(); helmet.position.set(0, 1.0, -0.16);
+      const shell = new THREE.Mesh(new THREE.SphereGeometry(0.25, 16, 12), M('#ffffff', 0.2)); const visor = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.12, 0.1), M('#22223a', 0.1, 0.4)); visor.position.set(0, 0.02, -0.21); helmet.add(shell, visor);
+      const joints = { arms: [], elbows: [], legs: [], knees: [] };
+      [-1, 1].forEach((sd) => {
+        const arm = new THREE.Group(); arm.position.set(sd * 0.29, 0.74, -0.12); arm.rotation.set(-1.05, 0, sd * 0.12); arm.add(limb(0.075, 0.065, 0.36, suitM));
+        const el = new THREE.Group(); el.position.y = -0.36; el.rotation.x = -0.55; el.add(limb(0.065, 0.055, 0.34, suitM)); const glove = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), darkM); glove.position.y = -0.36; el.add(glove); arm.add(el);
+        const leg = new THREE.Group(); leg.position.set(sd * 0.15, 0.04, 0); leg.rotation.set(-1.35, 0, sd * 0.18); leg.add(limb(0.1, 0.085, 0.44, pantsM));
+        const kn = new THREE.Group(); kn.position.y = -0.44; kn.rotation.x = 1.55; kn.add(limb(0.08, 0.07, 0.4, pantsM)); const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 0.24), darkM); shoe.position.set(0, -0.42, -0.06); kn.add(shoe); leg.add(kn);
+        rider.add(arm, leg); joints.arms.push(arm); joints.elbows.push(el); joints.legs.push(leg); joints.knees.push(kn);
+      });
+      rider.add(pelvis, torso, helmet); bike.add(rider);
+      // المقود قدام المندوب لتمسكه يداه
+      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.8, 8), darkM); bar.rotation.z = Math.PI / 2; bar.position.set(0, 1.25, -0.82); const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.5, 8), darkM); stem.position.set(0, 1.0, -0.78); bike.add(bar, stem);
       const wheelG = new THREE.CylinderGeometry(0.33, 0.33, 0.22, 20); const wheels = [];
       [-0.6, 0.6].forEach((z) => { const w = new THREE.Mesh(wheelG, M('#15151c', 0.6)); w.rotation.z = Math.PI / 2; w.position.set(0, 0.33, z); bike.add(w); wheels.push(w); });
       const lamp = new THREE.PointLight('#fff2c0', 0.8, 8); lamp.position.set(0, 1, -1.5); bike.add(lamp);
@@ -170,11 +187,11 @@ function game(api) {
         const dt = Math.min(0.033, clock.getDelta()); t += dt;
         if (!over) {
           const go0 = Math.min(1, t / 1.6), launch = go0 * go0 * (3 - 2 * go0); speed = Math.min(42, 16 + dist / 60) * launch; SFX.engineSpeed(speed / 42); const dz = speed * dt; dist += dz; api.setScore(Math.floor(dist) + foods * 25);
-          roadTex.offset.y -= dz / 25; objs.forEach((o) => (o.position.z += dz)); blds.forEach((b) => { b.position.z += dz; if (b.position.z > 12) { b.position.z -= 26 * 7.5; } });
+          roadTex.offset.y += dz / 25; objs.forEach((o) => (o.position.z += dz)); blds.forEach((b) => { b.position.z += dz; if (b.position.z > 12) { b.position.z -= 26 * 7.5; } });
           nextSpawn -= dz; if (nextSpawn <= 0) { spawnRow(-70); nextSpawn = rnd(13, 20) - Math.min(5, dist / 400); }
           // الانتقال بين المسارات والقفز
           const tx = (lane - 1) * LANE; const px = x; x += (tx - x) * Math.min(1, dt * 9); bike.position.x = x; const lat = (x - px) / Math.max(dt, 0.001);
-          lean += (clamp(-lat * 0.075, -0.6, 0.6) - lean) * Math.min(1, dt * 10); bike.rotation.z = lean; bike.rotation.y = -lean * 0.35; rider.rotation.z = lean * 0.6; helmet.position.x = -lean * 0.35;
+          lean += (clamp(-lat * 0.075, -0.6, 0.6) - lean) * Math.min(1, dt * 10); bike.rotation.z = lean; bike.rotation.y = -lean * 0.35; rider.rotation.z = lean * 0.6;
           if (by > 0 || jumpV > 0) { jumpV -= dt * 32; by = Math.max(0, by + jumpV * dt); if (by === 0) { jumpV = 0; SFX.thud(); } } bike.position.y = by; bike.rotation.x = by > 0 ? -0.12 : Math.sin(t * 30) * 0.008;
           wheels.forEach((w) => (w.rotation.x -= dz * 2.5));
           // الاصطدام والالتقاط
@@ -192,7 +209,7 @@ function game(api) {
           // الاصطدام: تصوير بطيء أول 0.45 ثانية ثم يرجع للطبيعي
           K.t += dt; const d = dt * (K.t < 0.45 ? 0.3 : Math.min(1, 0.3 + (K.t - 0.45) * 2));
           // الطريق يتوقف خلال ربع ثانية تقريباً
-          K.roll *= Math.exp(-d * 18); const dz = K.roll * d; roadTex.offset.y -= dz / 25; objs.forEach((o) => (o.position.z += dz)); blds.forEach((b) => (b.position.z += dz));
+          K.roll *= Math.exp(-d * 18); const dz = K.roll * d; roadTex.offset.y += dz / 25; objs.forEach((o) => (o.position.z += dz)); blds.forEach((b) => (b.position.z += dz));
           // الدباب: يرتفع من الضربة وينقلب على جنبه ويرتد ثم ينزلق وهو يلف
           const v = K.bv, bp = bike.position; v.y -= 24 * d; bp.addScaledVector(v, d);
           if (bp.y <= 0) { bp.y = 0; if (v.y < -1.5 && K.bounces < 2) { v.y = -v.y * 0.32; K.bounces++; } else v.y = 0; const fr = Math.exp(-d * 2.6); v.x *= fr; v.z *= fr; K.wy *= Math.exp(-d * 2.2); }
@@ -200,8 +217,20 @@ function game(api) {
           K.spin *= Math.exp(-d * 1.5); wheels.forEach((w) => (w.rotation.x -= K.spin * d));
           // المندوب يطير للأمام بقوس ثم يتدحرج وينبطح
           const fl = K.flyer, fv = K.fv; fv.y -= 24 * d; fl.position.addScaledVector(fv, d);
-          if (fl.position.y <= 0.3) { fl.position.y = 0.3; fv.y = fv.y < -2 ? -fv.y * 0.3 : 0; const fr = Math.exp(-d * 3); fv.x *= fr; fv.z *= fr; K.fw *= Math.exp(-d * 2.5); fl.rotation.z += (Math.PI / 2 - fl.rotation.z) * Math.min(1, d * 8); }
-          fl.rotation.x += K.fw * d;
+          const ease = (o, k, v) => { o.x += (v[0] - o.x) * k; o.y += (v[1] - o.y) * k; o.z += (v[2] - o.z) * k; };
+          if (fl.position.y <= 0.2) {
+            fl.position.y = 0.2; fv.y = fv.y < -2 ? -fv.y * 0.3 : 0; const fr = Math.exp(-d * 3); fv.x *= fr; fv.z *= fr; K.ground = true;
+            // ينبطح على ظهره ورأسه للأمام: أقرب زاوية لـ -90 درجة من حيث وصل بالدوران
+            const flat = -Math.PI / 2 + Math.round((fl.rotation.x + Math.PI / 2) / (Math.PI * 2)) * Math.PI * 2, k = Math.min(1, d * 7);
+            fl.rotation.x += (flat - fl.rotation.x) * k; fl.rotation.z *= 1 - k;
+            joints.arms.forEach((a, i) => ease(a.rotation, k, [-0.3, 0, (i ? 1 : -1) * 1.25])); joints.elbows.forEach((e) => ease(e.rotation, k, [-0.2, 0, 0]));
+            joints.legs.forEach((l, i) => ease(l.rotation, k, [-0.1, 0, (i ? 1 : -1) * 0.3])); joints.knees.forEach((n) => ease(n.rotation, k, [0.25, 0, 0]));
+          } else {
+            // في الهواء: يتشقلب، ويداه فوق ورجلاه تتحركان
+            fl.rotation.x += K.fw * d; const w = Math.sin(K.t * 14);
+            joints.arms.forEach((a, i) => ease(a.rotation, Math.min(1, d * 10), [-2.7 + w * 0.4 * (i ? 1 : -1), 0, (i ? 1 : -1) * 0.5]));
+            joints.legs.forEach((l, i) => ease(l.rotation, Math.min(1, d * 10), [-0.6 + w * 0.6 * (i ? -1 : 1), 0, (i ? 1 : -1) * 0.35])); joints.knees.forEach((n) => ease(n.rotation, Math.min(1, d * 10), [0.7, 0, 0]));
+          }
           // الأكل المتطاير من الصندوق يرتد على الإسفلت ويستقر
           K.bits.forEach((b) => { if (b.rest) return; b.v.y -= 20 * d; b.o.position.addScaledVector(b.v, d);
             if (b.o.position.y <= 0.35) { b.o.position.y = 0.35; b.v.y = b.v.y < -2 ? -b.v.y * 0.35 : 0; b.v.x *= 0.7; b.v.z *= 0.7; if (!b.v.y && b.v.lengthSq() < 0.05) b.rest = true; } });
@@ -215,14 +244,13 @@ function game(api) {
       function crash() { if (over) return; over = true; SFX.crash(); buzz([60, 30, 120]);
         // ينقلب الدباب بعيداً عن حافة الطريق، وفي الوسط لأي جهة
         const side = lane === 0 ? 1 : lane === 2 ? -1 : (Math.random() < 0.5 ? -1 : 1);
-        const flyer = new THREE.Group(); bike.remove(rider); bike.remove(helmet); rider.rotation.set(0, 0, 0); rider.position.set(0, 0, 0); helmet.position.set(0, 0.6, 0); flyer.add(rider, helmet);
-        flyer.position.set(x, bike.position.y + 1.35, -0.25); scene.add(flyer);
+        const flyer = rider; bike.remove(rider); rider.rotation.set(0, 0, 0); rider.position.set(x, bike.position.y + 0.9, -0.25); scene.add(rider);
         const bits = []; for (let i = 0; i < 5; i++) { const g = food(); g.remove(g.children[0]); g.scale.setScalar(0.4); g.position.set(x, bike.position.y + 1.6, 0.45); scene.add(g); bits.push({ o: g, v: new THREE.Vector3(rnd(-3, 3), rnd(4, 7), rnd(-6, -1.5)), rest: false }); }
-        K = { t: 0, roll: speed, side, bounces: 0, shake: 0.55, spin: speed * 2.5, bv: new THREE.Vector3(side * 2.2, 3.4, 1.2), wz: side * -9, wy: side * rnd(2, 4), flyer, fv: new THREE.Vector3(side * 0.8, 7.5, -7.5), fw: -9, bits };
+        K = { t: 0, roll: speed, side, bounces: 0, shake: 0.55, spin: speed * 2.5, bv: new THREE.Vector3(side * 2.2, 3.4, 1.2), wz: side * -9, wy: side * rnd(2, 4), flyer, fv: new THREE.Vector3(side * 0.8, 7.5, -7.5), fw: -7, bits };
         // شرار ودخان من مقدمة الدباب
         const p = new THREE.Vector3(x, bike.position.y + 0.7, -0.9).project(cam), sx = (p.x + 1) / 2 * W(), sy = (1 - p.y) / 2 * H();
         FX.burst(sx, sy, '#ffb020', 26, 9); FX.burst(sx, sy, '#fff4d0', 14, 7); setTimeout(() => FX.burst(sx, sy + 20, '#bfb6cc', 12, 3), 120);
-        setTimeout(() => api.end({ title: 'اصطدام!', note: Math.floor(dist) + ' متر · ' + foods + ' طلب' }), 1250); }
+        setTimeout(() => api.end({ title: 'اصطدام!', note: Math.floor(dist) + ' متر · ' + foods + ' طلب' }), 2000); }
       const go = (d) => { if (over) return; const n = clamp(lane + d, 0, 2); if (n !== lane) { lane = n; SFX.screech(); buzz(12); } };
       const jump = () => { if (over || by > 0) return; jumpV = 11; SFX.pick(); };
       let sx0 = null, sy0 = null, moved = false;
