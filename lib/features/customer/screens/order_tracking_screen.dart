@@ -1130,7 +1130,6 @@ class _DriverLiveMapCard extends StatelessWidget {
                   ),
                   const RichAttributionWidget(
                     attributions: [
-                      TextSourceAttribution('CARTO'),
                       TextSourceAttribution('OpenStreetMap contributors'),
                     ],
                   ),

@@ -254,7 +254,6 @@ class _ZonesMap extends StatelessWidget {
             ),
             const RichAttributionWidget(
               attributions: [
-                TextSourceAttribution('CARTO'),
                 TextSourceAttribution('OpenStreetMap contributors'),
               ],
             ),
