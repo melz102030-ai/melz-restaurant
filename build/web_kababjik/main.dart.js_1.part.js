@@ -645,8 +645,8 @@ D.aav=new A.a_(40,40,40,40)
 D.aI9=new A.aq("\u0627\u0644\u0639\u0628 \u0648\u0623\u0646\u062a \u062a\u0646\u062a\u0638\u0631",null,G.a0G,null,null,null,null,null,null,null,null)
 D.aD4=new A.R(!0,B.b_,null,null,null,null,11,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null)
 D.aJI=new A.aq("\u0627\u062d\u0645\u0650 \u0627\u0644\u0642\u0644\u0628 \u0645\u0646 \u0627\u0644\u0627\u0635\u0637\u062f\u0627\u0645 \u0648\u0633\u062c\u0651\u0644 \u0623\u0639\u0644\u0649 \u0646\u0642\u0627\u0637\u0643",null,D.aD4,null,null,null,null,null,null,null,null)
-D.ams=x([D.aI9,B.eK,D.aJI],y.p)
-D.a7F=new A.lv(B.P,B.h,B.i,B.F,null,B.l,null,0,D.ams,null)
+D.amr=x([D.aI9,B.eK,D.aJI],y.p)
+D.a7F=new A.lv(B.P,B.h,B.i,B.F,null,B.l,null,0,D.amr,null)
 D.afr=new A.iW(1,B.d0,D.a7F,null)
 D.aDs=new A.R(!0,B.r,null,null,null,null,16,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null)
 D.aHE=new A.aq("\u062a\u0645 \u0625\u0644\u063a\u0627\u0621 \u0647\u0630\u0627 \u0627\u0644\u0637\u0644\u0628",null,D.aDs,null,null,null,null,null,null,null,null)
@@ -674,4 +674,4 @@ D.aHU=new A.aq("\u0625\u0644\u063a\u0627\u0621 \u0627\u0644\u0637\u0644\u0628",n
 D.aIi=new A.aq("\u0627\u062e\u062a\u0631 \u0623\u0635\u0646\u0627\u0641\u0627\u064b \u0628\u062f\u064a\u0644\u0629",null,null,null,null,null,null,null,null,null,null)
 D.aIC=new A.aq("\u0627\u0644\u0645\u0637\u0628\u062e \u0623\u0641\u0627\u062f\u0646\u0627 \u0628\u0623\u0646 \u0627\u0644\u0623\u0635\u0646\u0627\u0641 \u0627\u0644\u062a\u0627\u0644\u064a\u0629 \u063a\u064a\u0631 \u0645\u062a\u0648\u0641\u0631\u0629 \u062d\u0627\u0644\u064a\u0627\u064b:",null,null,null,null,null,null,null,null,null,null)
 D.aJe=new A.aq("\u062a\u062a\u0628\u0639 \u0627\u0644\u0637\u0644\u0628",null,null,null,null,null,null,null,null,null,null)})()};
-(a=>{a["6oioSWaQK/nftwvxBBXAyrCxM8U="]=a.current})($__dart_deferred_initializers__);
+(a=>{a["BUifwQ6dfmmimDOuFenRBj3TZjg="]=a.current})($__dart_deferred_initializers__);

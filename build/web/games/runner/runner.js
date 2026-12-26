@@ -38,9 +38,25 @@ const SFX = (() => {
   // أصوات من ملفات قصيرة بجانب السكربت، تُحمَّل مبكراً ويُفك ترميزها عند أول تفاعل
   const BASE = (document.currentScript && document.currentScript.src || '').replace(/[^/]*$/, '') || 'games/runner/';
   const raw = {}, clips = {};
-  ['drift', 'crash'].forEach((n) => { raw[n] = fetch(BASE + n + '.wav').then((r) => r.ok ? r.arrayBuffer() : null).catch(() => null); });
-  const decodeClips = () => Object.keys(raw).forEach((n) => raw[n].then((buf) => { if (buf && !clips[n]) ctx.decodeAudioData(buf.slice(0), (b) => { clips[n] = b; }, () => {}); }));
+  ['drift', 'crash', 'bike'].forEach((n) => { raw[n] = fetch(BASE + n + '.wav').then((r) => r.ok ? r.arrayBuffer() : null).catch(() => null); });
+  const decodeClips = () => Object.keys(raw).forEach((n) => raw[n].then((buf) => { if (buf && !clips[n]) ctx.decodeAudioData(buf.slice(0), (b) => { clips[n] = b; if (n === 'bike' && engineWanted) engineOn(); }, () => {}); }));
   let dG = null, dStart = 0, dEnd = 0;
+  // الماطور: حلقة متصلة طول الجولة بصوت خافت، ونغمتها ترتفع مع السرعة. تبدأ متى ما جهز الملف
+  const ENGINE_VOL = 0.16;
+  let eSrc = null, eG = null, engineWanted = false, eRate = 0;
+  function engineOn() {
+    if (eSrc || !clips.bike) return;
+    const t = ctx.currentTime; eSrc = ctx.createBufferSource(); eSrc.buffer = clips.bike; eSrc.loop = true; eSrc.playbackRate.value = eRate = 0.85;
+    eG = ctx.createGain(); eG.gain.setValueAtTime(0.0001, t); eG.gain.exponentialRampToValueAtTime(ENGINE_VOL, t + 0.6);
+    eSrc.connect(eG); eG.connect(master); eSrc.start(t);
+  }
+  function engineOff(fade) {
+    engineWanted = false; if (!eSrc) return;
+    const t = ctx.currentTime; eG.gain.cancelScheduledValues(t); eG.gain.setValueAtTime(ENGINE_VOL, t); eG.gain.exponentialRampToValueAtTime(0.0001, t + fade);
+    eSrc.stop(t + fade + 0.02); eSrc = null; eG = null;
+  }
+  // التطبيق في الخلفية: كل الأصوات تتوقف، وترجع عند العودة
+  document.addEventListener('visibilitychange', () => { if (!ctx) return; if (document.hidden) ctx.suspend(); else ctx.resume(); });
   const ensure = () => { if (!ctx) { try { ctx = new (window.AudioContext || window.webkitAudioContext)(); master = ctx.createGain(); master.gain.value = 0.5; master.connect(ctx.destination); decodeClips(); } catch { return null; } } if (ctx.state === 'suspended') ctx.resume(); return ctx; };
   const DRIFT_ONE = 0.42, DRIFT_FADE = 0.12, DRIFT_VOL = 0.3;
   const fadeAt = (end) => { dG.gain.setValueAtTime(DRIFT_VOL, end - DRIFT_FADE); dG.gain.exponentialRampToValueAtTime(0.0001, end); };
@@ -64,7 +80,7 @@ const SFX = (() => {
   };
   const tone = (f, d = 0.12, type = 'sine', v = 0.3, t0 = 0, slide = 0) => { if (!ensure()) return; const t = ctx.currentTime + t0, o = ctx.createOscillator(), g = ctx.createGain(); o.type = type; o.frequency.setValueAtTime(f, t); if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, f + slide), t + d); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + d); o.connect(g); g.connect(master); o.start(t); o.stop(t + d + 0.02); };
   const noise = (d = 0.15, v = 0.2, hp = 800) => { if (!ensure()) return; const n = ctx.sampleRate * d, b = ctx.createBuffer(1, n, ctx.sampleRate), a = b.getChannelData(0); for (let i = 0; i < n; i++) a[i] = (Math.random() * 2 - 1) * (1 - i / n); const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(); f.type = 'highpass'; f.frequency.value = hp; g.gain.value = v; s.buffer = b; s.connect(f); f.connect(g); g.connect(master); s.start(); };
-  return { unlock: ensure, pick() { tone(660, 0.06, 'triangle', 0.2); }, bad() { tone(180, 0.2, 'square', 0.12, 0, -60); }, coin() { tone(988, 0.07, 'square', 0.1); tone(1319, 0.18, 'square', 0.1, 0.07); }, screech() { if (!ensure()) return; if (clips.drift) { driftPlay(); return; } const t = ctx.currentTime, d = 0.32, n = ctx.sampleRate * d, b = ctx.createBuffer(1, n, ctx.sampleRate), a = b.getChannelData(0); for (let i = 0; i < n; i++) a[i] = (Math.random() * 2 - 1); const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(); f.type = 'bandpass'; f.Q.value = 9; f.frequency.setValueAtTime(3200, t); f.frequency.exponentialRampToValueAtTime(1900, t + d); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5, t + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + d); s.buffer = b; s.connect(f); f.connect(g); g.connect(master); s.start(t); tone(1500, d, 'sawtooth', 0.025, 0, -500); }, crash() { if (!ensure()) return; if (clips.crash) { crashPlay(); return; } this.thud(); this.bad(); }, whoosh() { noise(0.25, 0.15, 500); }, thud() { tone(110, 0.18, 'sine', 0.4, 0, -50); noise(0.06, 0.1, 200); }, lose() { [392, 330, 262].forEach((f, i) => tone(f, 0.3, 'sawtooth', 0.08, i * 0.16)); }, win() { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.25, 'triangle', 0.22, i * 0.11)); } };
+  return { unlock: ensure, pick() { tone(660, 0.06, 'triangle', 0.2); }, bad() { tone(180, 0.2, 'square', 0.12, 0, -60); }, coin() { tone(988, 0.07, 'square', 0.1); tone(1319, 0.18, 'square', 0.1, 0.07); }, screech() { if (!ensure()) return; if (clips.drift) { driftPlay(); return; } const t = ctx.currentTime, d = 0.32, n = ctx.sampleRate * d, b = ctx.createBuffer(1, n, ctx.sampleRate), a = b.getChannelData(0); for (let i = 0; i < n; i++) a[i] = (Math.random() * 2 - 1); const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(); f.type = 'bandpass'; f.Q.value = 9; f.frequency.setValueAtTime(3200, t); f.frequency.exponentialRampToValueAtTime(1900, t + d); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5, t + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + d); s.buffer = b; s.connect(f); f.connect(g); g.connect(master); s.start(t); tone(1500, d, 'sawtooth', 0.025, 0, -500); }, engineStart() { if (!ensure()) return; engineWanted = true; engineOn(); }, engineStop() { if (ctx) engineOff(0.15); }, engineSpeed(k) { if (!eSrc) return; const r = 0.85 + 0.35 * clamp(k, 0, 1); if (Math.abs(r - eRate) < 0.01) return; eRate = r; eSrc.playbackRate.setTargetAtTime(r, ctx.currentTime, 0.25); }, crash() { if (!ensure()) return; engineOff(0.08); if (clips.crash) { crashPlay(); return; } this.thud(); this.bad(); }, whoosh() { noise(0.25, 0.15, 500); }, thud() { tone(110, 0.18, 'sine', 0.4, 0, -50); noise(0.06, 0.1, 200); }, lose() { [392, 330, 262].forEach((f, i) => tone(f, 0.3, 'sawtooth', 0.08, i * 0.16)); }, win() { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.25, 'triangle', 0.22, i * 0.11)); } };
 })();
 const FX = (() => {
   let cv, cx; let W = 0, H = 0, dpr = 1, parts = [], raf = 0;
@@ -154,7 +170,7 @@ function game(api) {
       function loop() {
         const dt = Math.min(0.033, clock.getDelta()); t += dt;
         if (!over) {
-          speed = Math.min(42, 16 + dist / 60); const dz = speed * dt; dist += dz; api.setScore(Math.floor(dist) + foods * 25);
+          speed = Math.min(42, 16 + dist / 60); SFX.engineSpeed((speed - 16) / 26); const dz = speed * dt; dist += dz; api.setScore(Math.floor(dist) + foods * 25);
           roadTex.offset.y -= dz / 25; objs.forEach((o) => (o.position.z += dz)); blds.forEach((b) => { b.position.z += dz; if (b.position.z > 12) { b.position.z -= 26 * 7.5; } });
           nextSpawn -= dz; if (nextSpawn <= 0) { spawnRow(-70); nextSpawn = rnd(13, 20) - Math.min(5, dist / 400); }
           // الانتقال بين المسارات والقفز
@@ -191,8 +207,8 @@ function game(api) {
       root.addEventListener('pointerdown', onDown); root.addEventListener('pointermove', onMove); root.addEventListener('pointerup', onUp); root.addEventListener('pointercancel', onUp); addEventListener('keydown', onKey);
       const onR = () => { ren.setSize(W(), H()); cam.aspect = W() / H(); cam.updateProjectionMatrix(); }; addEventListener('resize', onR);
       const hint = document.createElement('div'); hint.style.cssText = 'position:absolute;inset:auto 0 calc(26px + env(safe-area-inset-bottom,0px));text-align:center;font:400 20px Lalezar,sans-serif;color:#fff;pointer-events:none;text-shadow:0 2px 8px rgba(0,0,0,.5);transition:opacity .6s'; hint.textContent = 'اسحب يميناً ويساراً، وللأعلى للقفز'; hint.dataset.g = 1; root.appendChild(hint); setTimeout(() => (hint.style.opacity = 0), 3500);
-      reset(); loop();
-      return { stop() { cancelAnimationFrame(raf); root.removeEventListener('pointerdown', onDown); root.removeEventListener('pointerup', onUp); root.removeEventListener('pointermove', onMove); root.removeEventListener('pointercancel', onUp); removeEventListener('keydown', onKey); removeEventListener('resize', onR); ren.dispose(); ren.forceContextLoss?.(); } };
+      reset(); loop(); SFX.engineStart();
+      return { stop() { SFX.engineStop(); cancelAnimationFrame(raf); root.removeEventListener('pointerdown', onDown); root.removeEventListener('pointerup', onUp); root.removeEventListener('pointermove', onMove); root.removeEventListener('pointercancel', onUp); removeEventListener('keydown', onKey); removeEventListener('resize', onR); ren.dispose(); ren.forceContextLoss?.(); } };
     }
 // التركيب: التطبيق يضع عنصراً فيه data-melz-runner (الاسم) وdata-images (روابط مفصولة بـ |)
 // ثم يطلق الحدث melz-runner-mount، والحدث melz-runner-stop عند الخروج.

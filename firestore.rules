@@ -43,7 +43,7 @@ service cloud.firestore {
 
     // نفس أرقام مدراء النظام في lib/core/constants/system_admins.dart
     function isSuperPhone(phone) {
-      return phone in ['0531131125', '966531131125', '+966531131125', '00966531131125',
+      return phone in ['0561131125', '966561131125', '+966561131125', '00966561131125',
                        '0544174551', '966544174551', '+966544174551', '00966544174551'];
     }
 

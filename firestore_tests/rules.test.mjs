@@ -67,7 +67,7 @@ beforeEach(async () => {
   await env.clearFirestore();
   await seed(async (db) => {
     await setDoc(doc(db, "users/admin1"), { role: "admin", name: "مدير" });
-    await setDoc(doc(db, "users/super1"), { role: "admin", name: "الأعلى", phone: "0531131125" });
+    await setDoc(doc(db, "users/super1"), { role: "admin", name: "الأعلى", phone: "0561131125" });
     await setDoc(doc(db, "users/assistant1"), { role: "admin", name: "مساعد", phone: "0533333333", systemRole: "assistantAdmin" });
     await setDoc(doc(db, "users/ordersAdmin"), { role: "admin", name: "طلبات", phone: "0544444444", permissions: { orders: true } });
     await setDoc(doc(db, "users/usersAdmin"), { role: "admin", name: "أعضاء", phone: "0555555555", permissions: { users: true } });
@@ -139,7 +139,7 @@ test("صلاحيات المدراء: الإنشاء لا يمنح درجة مد�
   const users = staff("usersAdmin");
   await assertSucceeds(setDoc(doc(users, "users/new1"), newStaff()));
   await assertFails(setDoc(doc(users, "users/new2"), newStaff({ role: "admin", systemRole: "assistantAdmin" })));
-  await assertFails(setDoc(doc(users, "users/new3"), newStaff({ role: "admin", phone: "0531131125" })));
+  await assertFails(setDoc(doc(users, "users/new3"), newStaff({ role: "admin", phone: "0561131125" })));
   await assertFails(setDoc(doc(users, "users/new4"), newStaff({ role: "admin", phone: "+966544174551" })));
   await assertFails(setDoc(doc(staff("assistant1"), "users/new5"), newStaff({ role: "admin", systemRole: "assistantAdmin" })));
   await assertSucceeds(setDoc(doc(staff("super1"), "users/new6"), newStaff({ role: "admin", systemRole: "assistantAdmin" })));
@@ -557,7 +557,7 @@ test("صلاحيات المدراء: حماية المدير الأعلى ومس
   await assertFails(updateDoc(doc(users, "users/assistant1"), { name: "تعديل" }));
   await assertFails(updateDoc(doc(users, "users/guest2"), { systemRole: "assistantAdmin" }));
   await assertFails(updateDoc(doc(users, "users/usersAdmin"), { permissions: { users: true, menu: true } }));
-  await assertFails(updateDoc(doc(users, "users/guest2"), { phone: "0531131125" }));
+  await assertFails(updateDoc(doc(users, "users/guest2"), { phone: "0561131125" }));
 
   const assistant = staff("assistant1");
   await assertSucceeds(updateDoc(doc(assistant, "users/guest2"), { name: "تعديل" }));
@@ -583,7 +583,7 @@ test("لا أحد يغيّر رقمه بنفسه، موظفاً كان أو عم
   await assertFails(updateDoc(doc(guest("guest1"), "users/guest1"), { phone: "0522222222" }));
   await assertFails(updateDoc(doc(guest("guest1"), "users/guest1"), { phone: null }));
   await assertSucceeds(updateDoc(doc(guest("guest1"), "users/guest1"), { name: "اسم آخر" }));
-  await assertFails(updateDoc(doc(guest("guest1"), "users/guest1"), { phone: "0531131125" }));
+  await assertFails(updateDoc(doc(guest("guest1"), "users/guest1"), { phone: "0561131125" }));
 });
 
 test("الدعم: التذكرة الجديدة باسم العميل وبرسالته", async () => {
