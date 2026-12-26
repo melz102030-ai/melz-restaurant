@@ -165,7 +165,7 @@ function game(api) {
         for (let i = 0; i < nObs; i++) { const l = free.pop(); const kind = Math.random(); const o = kind < 0.5 ? barrier() : car(); o.position.set((l - 1) * LANE, 0, z); o.userData.lane = l; if (o.userData.len) o.position.z -= o.userData.len / 2; scene.add(o); objs.push(o); }
         const l = free.pop(); const n = ri(3, 6); for (let k = 0; k < n; k++) { const f = food(); f.position.set((l - 1) * LANE, 1.1, z - k * 2.2); f.userData.lane = l; scene.add(f); objs.push(f); }
       }
-      const clock = new THREE.Clock(); let t = 0;
+      const clock = new THREE.Clock(); let t = 0, K = null;
       function loop() {
         const dt = Math.min(0.033, clock.getDelta()); t += dt;
         if (!over) {
@@ -188,11 +188,41 @@ function game(api) {
             if (near && Math.abs(o.position.z) < half + 0.6 && !(o.userData.jump && by > o.userData.h - 0.2)) crash();
             return true;
           });
-        } else { bike.rotation.z += (1.3 - bike.rotation.z) * 0.08; bike.position.y = Math.max(0, bike.position.y - dt * 2); }
-        cam.position.set(x * 0.6, 4.6 + by * 0.3, 7.2); cam.lookAt(x * 0.8, 1.2, -6); sun.position.set(x - 6, 12, 6); sun.target.position.set(x, 0, -4);
+        } else if (K) {
+          // الاصطدام: تصوير بطيء أول 0.45 ثانية ثم يرجع للطبيعي
+          K.t += dt; const d = dt * (K.t < 0.45 ? 0.3 : Math.min(1, 0.3 + (K.t - 0.45) * 2));
+          // الطريق يتوقف خلال ربع ثانية تقريباً
+          K.roll *= Math.exp(-d * 18); const dz = K.roll * d; roadTex.offset.y -= dz / 25; objs.forEach((o) => (o.position.z += dz)); blds.forEach((b) => (b.position.z += dz));
+          // الدباب: يرتفع من الضربة وينقلب على جنبه ويرتد ثم ينزلق وهو يلف
+          const v = K.bv, bp = bike.position; v.y -= 24 * d; bp.addScaledVector(v, d);
+          if (bp.y <= 0) { bp.y = 0; if (v.y < -1.5 && K.bounces < 2) { v.y = -v.y * 0.32; K.bounces++; } else v.y = 0; const fr = Math.exp(-d * 2.6); v.x *= fr; v.z *= fr; K.wy *= Math.exp(-d * 2.2); }
+          K.wz += ((-K.side * 1.45 - bike.rotation.z) * 90 - K.wz * 9) * d; bike.rotation.z += K.wz * d; bike.rotation.y += K.wy * d; bike.rotation.x = 0;
+          K.spin *= Math.exp(-d * 1.5); wheels.forEach((w) => (w.rotation.x -= K.spin * d));
+          // المندوب يطير للأمام بقوس ثم يتدحرج وينبطح
+          const fl = K.flyer, fv = K.fv; fv.y -= 24 * d; fl.position.addScaledVector(fv, d);
+          if (fl.position.y <= 0.3) { fl.position.y = 0.3; fv.y = fv.y < -2 ? -fv.y * 0.3 : 0; const fr = Math.exp(-d * 3); fv.x *= fr; fv.z *= fr; K.fw *= Math.exp(-d * 2.5); fl.rotation.z += (Math.PI / 2 - fl.rotation.z) * Math.min(1, d * 8); }
+          fl.rotation.x += K.fw * d;
+          // الأكل المتطاير من الصندوق يرتد على الإسفلت ويستقر
+          K.bits.forEach((b) => { if (b.rest) return; b.v.y -= 20 * d; b.o.position.addScaledVector(b.v, d);
+            if (b.o.position.y <= 0.35) { b.o.position.y = 0.35; b.v.y = b.v.y < -2 ? -b.v.y * 0.35 : 0; b.v.x *= 0.7; b.v.z *= 0.7; if (!b.v.y && b.v.lengthSq() < 0.05) b.rest = true; } });
+          K.shake *= Math.exp(-dt * 6);
+        }
+        // الكاميرا تتبع الدباب، وعند الاصطدام تقترب قليلاً وتهتز
+        const fx = K ? bike.position.x : x, sh = K ? K.shake : 0, zoom = K ? 1.3 * Math.min(1, K.t / 0.6) : 0;
+        cam.position.set(fx * 0.6 + rnd(-1, 1) * sh, 4.6 + by * 0.3 + rnd(-1, 1) * sh * 0.6 - zoom * 0.5, 7.2 - zoom); cam.lookAt(fx * 0.8, 1.2, -6); sun.position.set(x - 6, 12, 6); sun.target.position.set(x, 0, -4);
         ren.render(scene, cam); raf = requestAnimationFrame(loop);
       }
-      function crash() { if (over) return; over = true; SFX.crash(); buzz([40, 40, 80]); root.animate([{ transform: 'translateX(-8px)' }, { transform: 'translateX(8px)' }, { transform: 'none' }], { duration: 250 }); setTimeout(() => api.end({ title: 'اصطدام!', note: Math.floor(dist) + ' متر · ' + foods + ' طلب' }), 900); }
+      function crash() { if (over) return; over = true; SFX.crash(); buzz([60, 30, 120]);
+        // ينقلب الدباب بعيداً عن حافة الطريق، وفي الوسط لأي جهة
+        const side = lane === 0 ? 1 : lane === 2 ? -1 : (Math.random() < 0.5 ? -1 : 1);
+        const flyer = new THREE.Group(); bike.remove(rider); bike.remove(helmet); rider.rotation.set(0, 0, 0); rider.position.set(0, 0, 0); helmet.position.set(0, 0.6, 0); flyer.add(rider, helmet);
+        flyer.position.set(x, bike.position.y + 1.35, -0.25); scene.add(flyer);
+        const bits = []; for (let i = 0; i < 5; i++) { const g = food(); g.remove(g.children[0]); g.scale.setScalar(0.4); g.position.set(x, bike.position.y + 1.6, 0.45); scene.add(g); bits.push({ o: g, v: new THREE.Vector3(rnd(-3, 3), rnd(4, 7), rnd(-6, -1.5)), rest: false }); }
+        K = { t: 0, roll: speed, side, bounces: 0, shake: 0.55, spin: speed * 2.5, bv: new THREE.Vector3(side * 2.2, 3.4, 1.2), wz: side * -9, wy: side * rnd(2, 4), flyer, fv: new THREE.Vector3(side * 0.8, 7.5, -7.5), fw: -9, bits };
+        // شرار ودخان من مقدمة الدباب
+        const p = new THREE.Vector3(x, bike.position.y + 0.7, -0.9).project(cam), sx = (p.x + 1) / 2 * W(), sy = (1 - p.y) / 2 * H();
+        FX.burst(sx, sy, '#ffb020', 26, 9); FX.burst(sx, sy, '#fff4d0', 14, 7); setTimeout(() => FX.burst(sx, sy + 20, '#bfb6cc', 12, 3), 120);
+        setTimeout(() => api.end({ title: 'اصطدام!', note: Math.floor(dist) + ' متر · ' + foods + ' طلب' }), 1250); }
       const go = (d) => { if (over) return; const n = clamp(lane + d, 0, 2); if (n !== lane) { lane = n; SFX.screech(); buzz(12); } };
       const jump = () => { if (over || by > 0) return; jumpV = 11; SFX.pick(); };
       let sx0 = null, sy0 = null, moved = false;
