@@ -22,7 +22,6 @@ import '../../../shared/widgets/loading_widget.dart';
 import '../providers/orders_provider.dart';
 import '../utils/order_to_cart.dart';
 import '../../../core/services/order_service.dart';
-import '../../game/demo_order.dart';
 import '../../game/play_banner.dart';
 
 class OrderTrackingScreen extends ConsumerWidget {
@@ -376,8 +375,7 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
           ],
 
           if (!isDelivered && !isCancelled && !isRefunded) ...[
-            // الشكل الجديد في المعاينة (/track/demo) فقط حتى يعتمده المالك للعملاء
-            if (order.id == kDemoOrderId) PlayBanner(orderId: order.id) else _PlayWhileWaitingCard(orderId: order.id),
+            PlayBanner(orderId: order.id),
             const SizedBox(height: 16),
           ],
 
@@ -850,68 +848,6 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
       case OrderStatus.cancelled:
         return Icons.cancel;
     }
-  }
-}
-
-class _PlayWhileWaitingCard extends StatelessWidget {
-  final String orderId;
-  const _PlayWhileWaitingCard({required this.orderId});
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: () => context.push('/game/$orderId'),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        decoration: BoxDecoration(
-          gradient: AppColors.heroGradient,
-          borderRadius: BorderRadius.circular(16),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.purple.withOpacity(0.3),
-              blurRadius: 12,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.15),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(Icons.videogame_asset, color: Colors.white, size: 24)
-                  .animate(onPlay: (c) => c.repeat())
-                  .scaleXY(end: 1.4, duration: 180.ms, curve: Curves.easeOut)
-                  .then()
-                  .shake(hz: 5, offset: const Offset(5, 0), duration: 500.ms)
-                  .then()
-                  .scaleXY(end: 1.0, duration: 180.ms, curve: Curves.easeIn)
-                  .then(delay: 1800.ms),
-            ),
-            const SizedBox(width: 12),
-            const Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('العب وأنت تنتظر',
-                      style: TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 14)),
-                  SizedBox(height: 2),
-                  Text('احمِ القلب من الاصطدام وسجّل أعلى نقاطك',
-                      style: TextStyle(color: Colors.white70, fontSize: 11)),
-                ],
-              ),
-            ),
-            Icon(Icons.chevron_left, color: Colors.white, size: 22),
-          ],
-        ),
-      ),
-    );
   }
 }
 
