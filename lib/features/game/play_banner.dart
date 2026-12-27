@@ -146,13 +146,17 @@ class _CityPainter extends CustomPainter {
       final p = Paint()..color = col;
       final wp = Paint()..color = const Color(0xFFFFD27A);
       for (double x0 = -off; x0 < w; x0 += tile) {
-        for (final r in rects) {
+        for (var ri = 0; ri < rects.length; ri++) {
+          final r = rects[ri];
           final x = x0 + r[0], y = top + r[1], rw = r[2].toDouble();
           canvas.drawRect(Rect.fromLTWH(x, y, rw, ground - y), p);
           if (windows) {
-            for (double wy = y + 10; wy < ground - 10; wy += 16) {
-              for (double wx = x + 6; wx < x + rw - 10; wx += 14) {
-                if (((wx * 7 + wy * 3).round() % 5) < 2) canvas.drawRect(Rect.fromLTWH(wx, wy, 6, 7), wp);
+            // النوافذ المضيئة ثابتة لكل عمارة (برقم صفها وعمودها)، لا تتغير وهي تتحرك
+            var row = 0;
+            for (double wy = y + 10; wy < ground - 10; wy += 16, row++) {
+              var col = 0;
+              for (double wx = x + 6; wx < x + rw - 10; wx += 14, col++) {
+                if ((ri * 7 + row * 3 + col * 5) % 5 < 2) canvas.drawRect(Rect.fromLTWH(wx, wy, 6, 7), wp);
               }
             }
           }
@@ -160,7 +164,7 @@ class _CityPainter extends CustomPainter {
       }
     }
 
-    layer(_far, 240, 90, 26, const Color(0xFF7A4B9C).withOpacity(0.6), false);
+    layer(_far, 240, 90, 240 * 4 / 36, const Color(0xFF7A4B9C).withOpacity(0.6), false);
     layer(_near, 300, 110, 75, const Color(0xFF3D1F63), true);
 
     // الشارع وخطوطه
@@ -172,7 +176,7 @@ class _CityPainter extends CustomPainter {
     }
 
     // الدباب في الوسط
-    final bob = math.sin(t * math.pi * 2 / 0.35) * 1.2;
+    final bob = math.sin(t * math.pi * 2 / 1.2) * 0.6;
     canvas.save();
     canvas.translate(w / 2 - 39, h - 18 - 52 + bob);
     _bike(canvas, t);
