@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:html' as html;
 import 'dart:math' as math;
@@ -21,18 +22,28 @@ class _PlayBannerState extends State<PlayBanner> with SingleTickerProviderStateM
   late final AnimationController _c =
       AnimationController(vsync: this, duration: const Duration(seconds: 36))..repeat();
   int _best = 0;
+  Timer? _poll;
 
   @override
   void initState() {
     super.initState();
+    _readBest();
+    _poll = Timer.periodic(const Duration(seconds: 1), (_) => _readBest());
+  }
+
+  // الصفحة تبقى تحت اللعبة أثناء اللعب فلا تُفتح من جديد عند الرجوع، لذا تُقرأ كل ثانية
+  void _readBest() {
+    var best = 0;
     try {
       final v = html.window.localStorage['runner_best'];
-      if (v != null) _best = (jsonDecode(v) as num).round();
+      if (v != null) best = (jsonDecode(v) as num).round();
     } catch (_) {}
+    if (best != _best && mounted) setState(() => _best = best);
   }
 
   @override
   void dispose() {
+    _poll?.cancel();
     _c.dispose();
     super.dispose();
   }
@@ -195,7 +206,15 @@ class _CityPainter extends CustomPainter {
       ..close();
     c.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(4, 8, 24, 20), const Radius.circular(3)), p(0xFFFFB020));
     c.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(8, 12, 16, 12), const Radius.circular(2)), p(0xFF5A2AA8));
-    c.drawCircle(const Offset(16, 18), 3.2, p(0xFFFF5A8A));
+    // قلب ميلز على الصندوق
+    final heart = Path()
+      ..moveTo(16, 22.6)
+      ..cubicTo(10.2, 19, 10.8, 13.6, 13.7, 13.6)
+      ..cubicTo(15, 13.6, 15.8, 14.6, 16, 15.6)
+      ..cubicTo(16.2, 14.6, 17, 13.6, 18.3, 13.6)
+      ..cubicTo(21.2, 13.6, 21.8, 19, 16, 22.6)
+      ..close();
+    c.drawPath(heart, p(0xFFFF5A8A));
     c.drawPath(body, p(0xFF8A4DFF));
     c.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(30, 16, 12, 15), const Radius.circular(5)), p(0xFF3D2470));
     c.drawLine(const Offset(44, 20), const Offset(56, 22),
