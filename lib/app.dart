@@ -72,6 +72,7 @@ final _routerProvider = Provider<GoRouter>((ref) {
           loc.startsWith('/orders') ||
           loc.startsWith('/support') ||
           loc.startsWith('/game') ||
+          loc == '/play' ||
           loc.startsWith('/legal') ||
           loc.startsWith('/payment-return') ||
           loc == '/order-type';
@@ -227,6 +228,15 @@ final _routerProvider = Provider<GoRouter>((ref) {
           id: 'game',
           load: game.loadLibrary,
           builder: () => game.RunnerGameScreen.demo(),
+        ),
+      ),
+      // رابط مباشر للعبة لأي زائر، بلا طلب ولا تسجيل دخول
+      GoRoute(
+        path: '/play',
+        builder: (_, __) => _DeferredPage(
+          id: 'game',
+          load: game.loadLibrary,
+          builder: () => game.RunnerGameScreen.free(),
         ),
       ),
       GoRoute(

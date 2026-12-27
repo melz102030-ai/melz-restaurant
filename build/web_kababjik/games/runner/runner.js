@@ -193,14 +193,6 @@ function game(api) {
         const frame = new THREE.Mesh(new THREE.BoxGeometry(bw + 0.16, bh + 0.16, 0.1), poleM); frame.position.set(0, y0, -0.07);
         const face = new THREE.Mesh(new THREE.PlaneGeometry(bw, bh), new THREE.MeshBasicMaterial({ map: bd.map })); face.position.y = y0;
         g.add(frame, face); g.position.set(sd * 6, 0, -20 - i * 32); g.rotation.y = -sd * 0.25; scene.add(g); props.push({ o: g, span: 6 * 32 }); }
-      // لافتات دائرية بالشعار على أعمدة، بين اللوحات
-      const discTex = canvasTex(256, 256, (g) => roundLogo(g, 128, 128, 124));
-      const discM = new THREE.MeshBasicMaterial({ map: discTex, transparent: true });
-      for (let i = 0; i < 6; i++) { const sd = i % 2 ? -1 : 1, g = new THREE.Group();
-        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.3, 8), poleM); pole.position.y = 1.15;
-        const back = new THREE.Mesh(new THREE.CircleGeometry(0.74, 32), poleM); back.position.set(0, 2.55, -0.03); back.rotation.y = Math.PI;
-        const disc = new THREE.Mesh(new THREE.CircleGeometry(0.72, 32), discM); disc.position.y = 2.55;
-        g.add(pole, back, disc); g.position.set(sd * 5, 0, -36 - i * 32); g.rotation.y = -sd * 0.3; scene.add(g); props.push({ o: g, span: 6 * 32 }); }
       // أعمدة إنارة: ضوؤها توهّج مرسوم يظهر تدريجياً مع الليل، لا مصابيح حقيقية
       const lampGlowM = new THREE.SpriteMaterial({ map: canvasTex(64, 64, (g) => { const r = g.createRadialGradient(32, 32, 1, 32, 32, 32); r.addColorStop(0, 'rgba(255,236,180,1)'); r.addColorStop(0.35, 'rgba(255,214,140,.55)'); r.addColorStop(1, 'rgba(255,200,120,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); }), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 });
       const lampHeadM = new THREE.MeshBasicMaterial({ color: '#3a3448' });

@@ -1,7 +1,7 @@
 ((a,b)=>{a[b]=a[b]||{}})(self,"$__dart_deferred_initializers__")
 $__dart_deferred_initializers__.current=function(a,b,c,$){var J,B,D,A={
 b9T(d,e,f){return new A.Xp(d,e,null,f.h("Xp<0>"))},
-ub:function ub(){},
+uc:function uc(){},
 a3D:function a3D(d){var _=this
 _.d=null
 _.e=$
@@ -21,7 +21,7 @@ _.e=d
 _.c=e
 _.a=f
 _.$ti=g},
-bX4(d,e){var x,w,v,u,t,s,r="createdAt",q="updatedAt",p=J.aa(d),o=p.i(d,"customerId")
+bX6(d,e){var x,w,v,u,t,s,r="createdAt",q="updatedAt",p=J.aa(d),o=p.i(d,"customerId")
 if(o==null)o=""
 x=p.i(d,"customerName")
 if(x==null)x=""
@@ -61,14 +61,14 @@ B=c[0]
 D=c[2]
 A=a.updateHolder(c[19],A)
 C=c[33]
-A.ub.prototype={
-U(){return new A.a3D(this.$ti.h("a3D<ub.T,ub.S>"))}}
+A.uc.prototype={
+U(){return new A.a3D(this.$ti.h("a3D<uc.T,uc.S>"))}}
 A.a3D.prototype={
 aq(){var x,w=this
 w.aA()
 x=w.a
 x.toString
-x=B.c0v(x.$ti.c)
+x=B.c0y(x.$ti.c)
 w.e=x
 w.CV()},
 aN(d){var x,w=this
@@ -154,20 +154,20 @@ $S:z+0}
 A.baz.prototype={
 $1(d){return d.eV()},
 $S:z+1};(function inheritance(){var x=a.inherit,w=a.inheritMany
-x(A.ub,B.K)
+x(A.uc,B.K)
 x(A.a3D,B.U)
 w(B.is,[A.bIo,A.bay,A.baz])
 w(B.kW,[A.bIn,A.bIl,A.bIp,A.bIm])
 x(A.bIq,B.kv)
-x(A.Xp,A.ub)
+x(A.Xp,A.uc)
 w(B.q_,[A.alc,A.ala])
 w(B.B,[A.pE,A.dO])})()
-B.nA(b.typeUniverse,JSON.parse('{"ub":{"K":[],"d":[]},"a3D":{"U":["ub<1,2>"]},"Xp":{"ub":["1","fK<1>"],"K":[],"d":[],"ub.T":"1","ub.S":"fK<1>"}}'))
+B.nA(b.typeUniverse,JSON.parse('{"uc":{"K":[],"d":[]},"a3D":{"U":["uc<1,2>"]},"Xp":{"uc":["1","fK<1>"],"K":[],"d":[],"uc.T":"1","uc.S":"fK<1>"}}'))
 var y={B:B.a7("a2<@,@>"),w:B.a7("c"),v:B.a7("pE"),F:B.a7("hi"),b:B.a7("@"),d:B.a7("n<@>?")};(function constants(){C.EP=new B.I2(2,"active")
 C.GA=new B.as(58737,"MaterialIcons",null,!0)
 C.wn=new A.ala(0,"customer")
 C.lf=new A.ala(1,"admin")
 C.ia=new A.alc(0,"open")
 C.nl=new A.alc(1,"closed")})();(function lazyInitializers(){var x=a.lazyFinal
-x($,"cE7","OY",()=>B.tk())})()};
-(a=>{a["6vgLfb+0PT9Lp6REsWROUpPIImM="]=a.current})($__dart_deferred_initializers__);
+x($,"cEa","OY",()=>B.tk())})()};
+(a=>{a["zt2zCoFmdc/Qg6xxNy8txe7kc8o="]=a.current})($__dart_deferred_initializers__);

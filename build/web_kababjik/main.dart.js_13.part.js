@@ -1,7 +1,7 @@
 ((a,b)=>{a[b]=a[b]||{}})(self,"$__dart_deferred_initializers__")
 $__dart_deferred_initializers__.current=function(a,b,c,$){var J,B,D,A={
 b9T(d,e,f){return new A.Xn(d,e,null,f.h("Xn<0>"))},
-ub:function ub(){},
+uc:function uc(){},
 a3B:function a3B(d){var _=this
 _.d=null
 _.e=$
@@ -21,7 +21,7 @@ _.e=d
 _.c=e
 _.a=f
 _.$ti=g},
-bX9(d,e){var x,w,v,u,t,s,r="createdAt",q="updatedAt",p=J.aa(d),o=p.i(d,"customerId")
+bXb(d,e){var x,w,v,u,t,s,r="createdAt",q="updatedAt",p=J.aa(d),o=p.i(d,"customerId")
 if(o==null)o=""
 x=p.i(d,"customerName")
 if(x==null)x=""
@@ -61,14 +61,14 @@ B=c[0]
 D=c[2]
 A=a.updateHolder(c[19],A)
 C=c[33]
-A.ub.prototype={
-U(){return new A.a3B(this.$ti.h("a3B<ub.T,ub.S>"))}}
+A.uc.prototype={
+U(){return new A.a3B(this.$ti.h("a3B<uc.T,uc.S>"))}}
 A.a3B.prototype={
 aq(){var x,w=this
 w.aA()
 x=w.a
 x.toString
-x=B.c0z(x.$ti.c)
+x=B.c0C(x.$ti.c)
 w.e=x
 w.CT()},
 aN(d){var x,w=this
@@ -126,7 +126,7 @@ $S:0}
 A.bIq.prototype={
 $2(d,e){var x=this.a
 x.u(new A.bIl(x,d,e))},
-$S:16}
+$S:15}
 A.bIl.prototype={
 $0(){var x=this.a,w=x.a
 w.toString
@@ -154,20 +154,20 @@ $S:z+0}
 A.baz.prototype={
 $1(d){return d.eV()},
 $S:z+1};(function inheritance(){var x=a.inherit,w=a.inheritMany
-x(A.ub,B.K)
+x(A.uc,B.K)
 x(A.a3B,B.U)
 w(B.is,[A.bIo,A.bay,A.baz])
 w(B.kW,[A.bIn,A.bIl,A.bIp,A.bIm])
 x(A.bIq,B.kw)
-x(A.Xn,A.ub)
+x(A.Xn,A.uc)
 w(B.q_,[A.alb,A.al9])
 w(B.B,[A.pE,A.dO])})()
-B.nA(b.typeUniverse,JSON.parse('{"ub":{"K":[],"d":[]},"a3B":{"U":["ub<1,2>"]},"Xn":{"ub":["1","fL<1>"],"K":[],"d":[],"ub.T":"1","ub.S":"fL<1>"}}'))
+B.nA(b.typeUniverse,JSON.parse('{"uc":{"K":[],"d":[]},"a3B":{"U":["uc<1,2>"]},"Xn":{"uc":["1","fL<1>"],"K":[],"d":[],"uc.T":"1","uc.S":"fL<1>"}}'))
 var y={B:B.a6("a2<@,@>"),w:B.a6("c"),v:B.a6("pE"),F:B.a6("hi"),b:B.a6("@"),d:B.a6("n<@>?")};(function constants(){C.EP=new B.I4(2,"active")
 C.GA=new B.as(58737,"MaterialIcons",null,!0)
 C.wn=new A.al9(0,"customer")
 C.le=new A.al9(1,"admin")
 C.ia=new A.alb(0,"open")
 C.nk=new A.alb(1,"closed")})();(function lazyInitializers(){var x=a.lazyFinal
-x($,"cEa","OX",()=>B.tk())})()};
-(a=>{a["RPWrPGtFTwZm+vzw2HJx52Z4LO0="]=a.current})($__dart_deferred_initializers__);
+x($,"cEd","OX",()=>B.tk())})()};
+(a=>{a["vflb807n1V7nTZG9PFQceZYi1QE="]=a.current})($__dart_deferred_initializers__);
