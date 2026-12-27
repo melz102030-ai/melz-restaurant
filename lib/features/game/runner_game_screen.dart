@@ -19,13 +19,24 @@ import '../customer/providers/orders_provider.dart';
 ///
 /// [demo]: تجربة الأدمن من الإعدادات بطلب توصيل وهمي لا يُكتب في قاعدة البيانات، يتقدم
 /// خطوة كل دقيقة (انتظار، تحضير، جاهز، توصيل) ويبقى على التوصيل فلا يصل للتسليم.
+///
+/// [free]: رابط مباشر للعبة (/play) لأي زائر بلا تسجيل دخول ولا طلب. لا شريط حالة،
+/// ولا يقرأ إلا البيانات العامة (المنيو والبنرات والإعدادات)، ولا يكتب شيئاً.
 class RunnerGameScreen extends ConsumerStatefulWidget {
   final String orderId;
   final bool demo;
-  const RunnerGameScreen({super.key, required this.orderId}) : demo = false;
+  final bool free;
+  const RunnerGameScreen({super.key, required this.orderId})
+      : demo = false,
+        free = false;
   const RunnerGameScreen.demo({super.key})
       : orderId = '',
-        demo = true;
+        demo = true,
+        free = false;
+  const RunnerGameScreen.free({super.key})
+      : orderId = '',
+        demo = false,
+        free = true;
 
   @override
   ConsumerState<RunnerGameScreen> createState() => _RunnerGameScreenState();
@@ -65,7 +76,11 @@ class _RunnerGameScreenState extends ConsumerState<RunnerGameScreen> {
       if (context.canPop()) {
         context.pop();
       } else {
-        context.go(widget.demo ? '/admin/settings' : '/track/${widget.orderId}');
+        context.go(widget.demo
+            ? '/admin/settings'
+            : widget.free
+                ? '/home'
+                : '/track/${widget.orderId}');
       }
     });
     if (widget.demo) {
@@ -134,7 +149,7 @@ class _RunnerGameScreenState extends ConsumerState<RunnerGameScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final order = widget.demo ? null : ref.watch(trackOrderProvider(widget.orderId)).valueOrNull;
+    final order = widget.demo || widget.free ? null : ref.watch(trackOrderProvider(widget.orderId)).valueOrNull;
     final settings = ref.watch(settingsProvider);
     final menu = ref.watch(menuItemsStreamProvider(null));
     // البنرات المفعّلة في الرئيسية تصير لوحات إعلانية في الشارع
