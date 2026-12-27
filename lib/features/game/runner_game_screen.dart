@@ -86,7 +86,7 @@ class _RunnerGameScreenState extends ConsumerState<RunnerGameScreen> {
   }
 
   // يُنشأ العنصر مرة واحدة بعد توفر المنيو، حتى لا تُعاد اللعبة مع كل تحديث للطلب
-  void _ensureView(String brand, String logo, List<String> images) {
+  void _ensureView(String brand, String logo, List<String> images, List<String> banners) {
     if (_viewType != null) return;
     final viewType = 'runner-game-${_seq++}';
     final el = html.DivElement()
@@ -97,6 +97,7 @@ class _RunnerGameScreenState extends ConsumerState<RunnerGameScreen> {
     el.dataset['melzRunner'] = brand;
     el.dataset['logo'] = logo;
     el.dataset['images'] = images.join('|');
+    el.dataset['banners'] = banners.join('|');
     _el = el;
     ui_web.platformViewRegistry.registerViewFactory(viewType, (int _) => el);
     _viewType = viewType;
@@ -136,8 +137,10 @@ class _RunnerGameScreenState extends ConsumerState<RunnerGameScreen> {
     final order = widget.demo ? null : ref.watch(trackOrderProvider(widget.orderId)).valueOrNull;
     final settings = ref.watch(settingsProvider);
     final menu = ref.watch(menuItemsStreamProvider(null));
+    // البنرات المفعّلة في الرئيسية تصير لوحات إعلانية في الشارع
+    final bannersAsync = ref.watch(activeBannersStreamProvider);
 
-    if (!menu.isLoading) {
+    if (!menu.isLoading && !bannersAsync.isLoading) {
       final images = (menu.valueOrNull ?? const [])
           .map((i) => i.imageUrl ?? '')
           .where((u) => u.startsWith('https://'))
@@ -155,7 +158,15 @@ class _RunnerGameScreenState extends ConsumerState<RunnerGameScreen> {
           : logoUrl.contains('res.cloudinary.com') && logoUrl.contains('/upload/')
               ? logoUrl.replaceFirst('/upload/', '/upload/w_256,f_png/')
               : logoUrl;
-      _ensureView(brand, logo, images);
+      final banners = (bannersAsync.valueOrNull ?? const [])
+          .map((b) => b.imageUrl)
+          .where((u) => u.startsWith('https://'))
+          .take(6)
+          .map((u) => u.contains('res.cloudinary.com') && u.contains('/upload/')
+              ? u.replaceFirst('/upload/', '/upload/w_768,c_limit,f_jpg,q_80/')
+              : u)
+          .toList();
+      _ensureView(brand, logo, images, banners);
     }
     if (widget.demo) {
       _syncStatus(_demoSteps[_demoStep], OrderType.delivery);

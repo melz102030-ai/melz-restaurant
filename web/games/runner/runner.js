@@ -13,7 +13,7 @@ const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const store = { get(k, d) { try { const v = localStorage.getItem('runner_' + k); return v == null ? d : JSON.parse(v); } catch { return d; } }, set(k, v) { try { localStorage.setItem('runner_' + k, JSON.stringify(v)); } catch {} } };
 const buzz = (ms) => { try { navigator.vibrate && navigator.vibrate(ms); } catch {} };
-let BRAND = 'توصيل', URLS = [], LOGO = null, lastStep = null;
+let BRAND = 'توصيل', URLS = [], LOGO = null, LOGO_URL = '', BURLS = [], BANNERS = [], lastStep = null;
 // حالة الطلب داخل اللعبة: التطبيق يضع data-steps (أسماء مفصولة بـ |) وdata-step (رقم الحالية)
 function renderStatus(first) {
   if (!stage) return; const box = stage.querySelector('.mr-status'); if (!box) return;
@@ -28,10 +28,11 @@ addEventListener('melz-runner-status', () => renderStatus(false));
 let IMG = {}, DISTINCT = [];
 // صورة بديلة إن لم تصل صور الأصناف: كيس طلب مرسوم
 function fallbackImg() { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'); g.fillStyle = '#efe2c8'; g.beginPath(); g.roundRect ? g.roundRect(24, 30, 80, 86, 10) : g.rect(24, 30, 80, 86); g.fill(); g.fillStyle = '#7a3cff'; g.fillRect(24, 86, 80, 30); g.strokeStyle = '#7a3cff'; g.lineWidth = 7; g.beginPath(); g.arc(64, 32, 18, Math.PI, 0); g.stroke(); return c; }
+const loadOne = (u) => new Promise((res) => { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => res(im); im.onerror = () => res(null); im.src = u; setTimeout(() => res(null), 6000); });
 function loadImages() {
-  IMG = {}; DISTINCT.length = 0;
-  return Promise.all(URLS.map((u, k) => new Promise((res) => { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => { IMG['p' + k] = im; const fb = DISTINCT.findIndex((d) => d.id === 'fb'); if (fb >= 0) DISTINCT.splice(fb, 1); DISTINCT.push({ id: 'p' + k, c: COLORS[k % COLORS.length] }); res(); }; im.onerror = () => res(); im.src = u; setTimeout(res, 6000); })))
-    .then(() => { if (!DISTINCT.length) { IMG.fb = fallbackImg(); DISTINCT.push({ id: 'fb', c: '#ffc94a' }); } });
+  IMG = {}; DISTINCT.length = 0; BANNERS = [];
+  const extra = Promise.all([LOGO_URL ? loadOne(LOGO_URL) : null, ...BURLS.map(loadOne)]).then(([lg, ...bs]) => { LOGO = lg || null; BANNERS = bs.filter((b) => b && b.width); });
+  return Promise.all([extra, ...URLS.map((u, k) => new Promise((res) => { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => { IMG['p' + k] = im; const fb = DISTINCT.findIndex((d) => d.id === 'fb'); if (fb >= 0) DISTINCT.splice(fb, 1); DISTINCT.push({ id: 'p' + k, c: COLORS[k % COLORS.length] }); res(); }; im.onerror = () => res(); im.src = u; setTimeout(res, 6000); }))]).then(() => { if (!DISTINCT.length) { IMG.fb = fallbackImg(); DISTINCT.push({ id: 'fb', c: '#ffc94a' }); } });
 }
 const SFX = (() => {
   let ctx = null, master;
@@ -107,7 +108,7 @@ const ICON = {
   on: svg('<path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor" stroke="none"/><path d="M16 9a4 4 0 0 1 0 6"/><path d="M18.5 6.5a8 8 0 0 1 0 11"/>'),
   off: svg('<path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor" stroke="none"/><path d="M16 9l5 6M21 9l-5 6"/>'),
   bag: svg('<path d="M5 8h14l-1 12H6L5 8z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/>'),
-  magnet: svg('<path d="M6 4v8a6 6 0 0 0 12 0V4"/><path d="M6 8h3M15 8h3" stroke-width="3"/>'),
+  magnet: svg('<g transform="rotate(-35 12 12)" stroke-linecap="butt"><path d="M6.5 4v8a5.5 5.5 0 0 0 11 0V4" stroke-width="4.5"/><path d="M6.5 4v3.2M17.5 4v3.2" stroke="#eef1f6" stroke-width="4.5"/></g>'),
   shield: svg('<path d="M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6l7-3z"/>'),
 };
 const api = {
@@ -150,33 +151,56 @@ function game(api) {
       roadTex.wrapT = THREE.RepeatWrapping; roadTex.repeat.set(1, 8);
       const road = new THREE.Mesh(new THREE.PlaneGeometry(LANE * 3 + 0.6, 200), new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.9 })); road.rotation.x = -Math.PI / 2; road.position.z = -80; road.receiveShadow = true; scene.add(road);
       const walkM = new THREE.MeshStandardMaterial({ color: '#c9b8a6', roughness: 1 });
-      [-1, 1].forEach((s) => { const w = new THREE.Mesh(new THREE.BoxGeometry(3, 0.3, 200), walkM); w.position.set(s * (LANE * 1.5 + 1.8), 0.15, -80); w.receiveShadow = true; scene.add(w); });
+      [-1, 1].forEach((s) => { const w = new THREE.Mesh(new THREE.BoxGeometry(8, 0.3, 200), walkM); w.position.set(s * (LANE * 1.5 + 4.3), 0.15, -80); w.receiveShadow = true; scene.add(w); });
 
       // مبانٍ بنوافذ مضيئة
       const winTex = () => canvasTex(64, 128, (g, w, h) => { g.fillStyle = '#000'; g.fillRect(0, 0, w, h); for (let y = 6; y < h; y += 14) for (let x = 6; x < w; x += 14) { g.fillStyle = Math.random() < 0.55 ? `hsl(${rnd(35, 50)},100%,${rnd(60, 75)}%)` : '#1a1a26'; g.fillRect(x, y, 8, 9); } });
       const wins = [winTex(), winTex(), winTex()];
       const blds = [];
+      // الشعار مقصوص دائرة، بإطار أبيض
+      const roundLogo = (g, cx, cy, r) => { g.fillStyle = '#fff'; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.fill(); const ir = r * 0.88; g.save(); g.beginPath(); g.arc(cx, cy, ir, 0, 7); g.clip();
+        if (LOGO && LOGO.width) { const k = Math.max(2 * ir / LOGO.width, 2 * ir / LOGO.height); g.drawImage(LOGO, cx - LOGO.width * k / 2, cy - LOGO.height * k / 2, LOGO.width * k, LOGO.height * k); }
+        else { g.fillStyle = '#5a2aa8'; g.fillRect(cx - ir, cy - ir, 2 * ir, 2 * ir); g.fillStyle = '#fff'; g.font = Math.round(ir * 0.55) + 'px Lalezar, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(BRAND, cx, cy + ir * 0.06); }
+        g.restore(); };
+      const purple = (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#6a2fd0'); gr.addColorStop(1, '#3e1785'); g.fillStyle = gr; g.fillRect(0, 0, w, h); };
+      const fasciaTex = canvasTex(512, 96, (g, w, h) => { purple(g, w, h); g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(0, h - 8, w, 8); [w * 0.2, w * 0.5, w * 0.8].forEach((x) => roundLogo(g, x, h / 2 - 2, 36)); });
+      const bladeTex = canvasTex(256, 256, (g, w, h) => { purple(g, w, h); roundLogo(g, w / 2, h / 2, 104); });
+      function shopSign(b, s, w, h) {
+        const depth = b.geometry.parameters.depth, fascia = new THREE.Mesh(new THREE.PlaneGeometry(depth * 0.9, depth * 0.9 * 96 / 512), new THREE.MeshBasicMaterial({ map: fasciaTex }));
+        fascia.rotation.y = -s * Math.PI / 2; fascia.position.set(-s * (w / 2 + 0.02), 2.6 - h / 2, 0); b.add(fascia);
+        const blade = new THREE.Group(); const bar = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.07, 0.07), new THREE.MeshBasicMaterial({ color: '#2a2438' })); bar.position.set(s * 0.15, 0.78, 0);
+        const plate = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.2), new THREE.MeshBasicMaterial({ map: bladeTex, side: THREE.DoubleSide }));
+        blade.add(bar, plate); blade.position.set(-s * (w / 2 + 0.8), Math.min(h - 1, 6.2) - h / 2, depth * 0.3); b.add(blade); }
       const bcols = ['#5b3f8c', '#3f5a8c', '#8c5b3f', '#6b2f5a', '#2f6b6b', '#7a4fa8'];
       for (let i = 0; i < 26; i++) { const s = i % 2 ? 1 : -1, h = rnd(5, 16), w = rnd(3, 5);
         const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, rnd(4, 7)), [0, 0, 0, 0, 0, 0].map((_, k) => new THREE.MeshStandardMaterial({ color: pick(bcols), roughness: 0.8, emissive: k < 2 || k > 3 ? '#ffffff' : '#000', emissiveMap: k < 2 || k > 3 ? pick(wins) : null, emissiveIntensity: 0.55 })));
-        b.position.set(s * rnd(8.5, 11), h / 2, -i * 7.5); b.castShadow = true; scene.add(b); blds.push(b); }
+        b.position.set(s * rnd(11, 13.5), h / 2, -i * 7.5); b.castShadow = true; scene.add(b); blds.push(b);
+        // فرع ميلز: لافتة محل بنفسجية على الواجهة، ولافتة بارزة فوقها
+        if (i % 3 === 0 && h >= 8) shopSign(b, s, w, h); }
 
-      // لوحات إعلانية بشعار المطعم وصور أصنافه. مواد بلا إضاءة فتبقى واضحة ليلاً وخفيفة
-      const boardTex = (k) => canvasTex(512, 256, (g, w, h) => {
-        const food = k ? IMG[DISTINCT[(k - 1) % DISTINCT.length].id] : null;
-        const gr = g.createLinearGradient(0, 0, w, h); gr.addColorStop(0, k ? '#ffb020' : '#4b1c8c'); gr.addColorStop(1, k ? '#ff7a3d' : '#7a3cff'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
-        const fit = (im, bx, by, bw, bh) => { if (!im || !im.width) return; const r = Math.min(bw / im.width, bh / im.height), iw = im.width * r, ih = im.height * r; g.drawImage(im, bx + (bw - iw) / 2, by + (bh - ih) / 2, iw, ih); };
-        if (k) { fit(food, 24, 14, 300, 228); fit(LOGO, 330, 48, 160, 160); }
-        else if (LOGO) fit(LOGO, 16, 16, w - 32, h - 32);
-        else { g.fillStyle = '#fff'; g.font = '120px Lalezar, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(BRAND, w / 2, h / 2 + 8); }
-      });
-      const boardTexs = [0, 1, 2, 3].map(boardTex), poleM = new THREE.MeshStandardMaterial({ color: '#2a2438', roughness: 0.7 });
+      // لوحات إعلانية: البنرات المفعّلة في الرئيسية بمقاسها الحقيقي، وإن لم توجد فصور الأصناف.
+      // مواد بلا إضاءة فتبقى واضحة ليلاً وخفيفة
+      const imgTex = (im) => { const t = new THREE.Texture(im); t.needsUpdate = true; t.encoding = THREE.sRGBEncoding; return t; };
+      const foodBoard = (k) => canvasTex(512, 256, (g, w, h) => { const gr = g.createLinearGradient(0, 0, w, h); gr.addColorStop(0, '#ffb020'); gr.addColorStop(1, '#ff7a3d'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+        const im = IMG[DISTINCT[k % DISTINCT.length].id]; if (im && im.width) { const r = Math.min(440 / im.width, 220 / im.height); g.drawImage(im, (w - im.width * r) / 2, (h - im.height * r) / 2, im.width * r, im.height * r); } });
+      const boards = BANNERS.length ? BANNERS.map((im) => ({ map: imgTex(im), a: im.width / im.height })) : [0, 1, 2].map((k) => ({ map: foodBoard(k), a: 2 }));
+      const poleM = new THREE.MeshStandardMaterial({ color: '#2a2438', roughness: 0.7 });
       const props = [];
-      for (let i = 0; i < 6; i++) { const sd = i % 2 ? 1 : -1, g = new THREE.Group();
-        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 2.4, 8), poleM); pole.position.y = 1.2;
-        const frame = new THREE.Mesh(new THREE.BoxGeometry(3.8, 2, 0.12), poleM); frame.position.set(0, 3.2, -0.07);
-        const face = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 1.8), new THREE.MeshBasicMaterial({ map: boardTexs[i % 4] })); face.position.y = 3.2;
-        g.add(pole, frame, face); g.position.set(sd * 6.3, 0, -20 - i * 32); g.rotation.y = -sd * 0.6; scene.add(g); props.push({ o: g, span: 6 * 32 }); }
+      for (let i = 0; i < 6; i++) { const sd = i % 2 ? 1 : -1, g = new THREE.Group(), bd = boards[i % boards.length];
+        let bw = 4, bh = bw / bd.a; if (bh > 2.4) { bh = 2.4; bw = bh * bd.a; } if (bh < 1.3) bh = 1.3;
+        const y0 = 2.1 + bh / 2;
+        [-1, 1].forEach((k) => { const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, y0, 8), poleM); leg.position.set(k * bw * 0.32, y0 / 2, -0.08); g.add(leg); });
+        const frame = new THREE.Mesh(new THREE.BoxGeometry(bw + 0.16, bh + 0.16, 0.1), poleM); frame.position.set(0, y0, -0.07);
+        const face = new THREE.Mesh(new THREE.PlaneGeometry(bw, bh), new THREE.MeshBasicMaterial({ map: bd.map })); face.position.y = y0;
+        g.add(frame, face); g.position.set(sd * 6, 0, -20 - i * 32); g.rotation.y = -sd * 0.25; scene.add(g); props.push({ o: g, span: 6 * 32 }); }
+      // لافتات دائرية بالشعار على أعمدة، بين اللوحات
+      const discTex = canvasTex(256, 256, (g) => roundLogo(g, 128, 128, 124));
+      const discM = new THREE.MeshBasicMaterial({ map: discTex, transparent: true });
+      for (let i = 0; i < 6; i++) { const sd = i % 2 ? -1 : 1, g = new THREE.Group();
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.3, 8), poleM); pole.position.y = 1.15;
+        const back = new THREE.Mesh(new THREE.CircleGeometry(0.74, 32), poleM); back.position.set(0, 2.55, -0.03); back.rotation.y = Math.PI;
+        const disc = new THREE.Mesh(new THREE.CircleGeometry(0.72, 32), discM); disc.position.y = 2.55;
+        g.add(pole, back, disc); g.position.set(sd * 5, 0, -36 - i * 32); g.rotation.y = -sd * 0.3; scene.add(g); props.push({ o: g, span: 6 * 32 }); }
       // أعمدة إنارة: ضوؤها توهّج مرسوم يظهر تدريجياً مع الليل، لا مصابيح حقيقية
       const lampGlowM = new THREE.SpriteMaterial({ map: canvasTex(64, 64, (g) => { const r = g.createRadialGradient(32, 32, 1, 32, 32, 32); r.addColorStop(0, 'rgba(255,236,180,1)'); r.addColorStop(0.35, 'rgba(255,214,140,.55)'); r.addColorStop(1, 'rgba(255,200,120,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); }), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 });
       const lampHeadM = new THREE.MeshBasicMaterial({ color: '#3a3448' });
@@ -185,7 +209,7 @@ function game(api) {
         const arm = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.08, 0.08), poleM); arm.position.set(-sd * 0.42, 4.15, 0);
         const head = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.12, 0.25), lampHeadM); head.position.set(-sd * 0.8, 4.1, 0);
         const glow = new THREE.Sprite(lampGlowM); glow.scale.set(2.6, 2.6, 1); glow.position.set(-sd * 0.8, 3.95, 0);
-        g.add(pole, arm, head, glow); g.position.set(sd * 4.0, 0, -8 - i * 20); scene.add(g); props.push({ o: g, span: 10 * 20 }); }
+        g.add(pole, arm, head, glow); g.position.set(sd * 3.8, 0, -8 - i * 20); scene.add(g); props.push({ o: g, span: 10 * 20 }); }
 
       // الدراجة والمندوب
       const bike = new THREE.Group(); const M = (c, r = 0.5, m = 0) => new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: m });
@@ -216,11 +240,13 @@ function game(api) {
       const wheelG = new THREE.CylinderGeometry(0.33, 0.33, 0.22, 20); const wheels = [];
       [-0.6, 0.6].forEach((z) => { const w = new THREE.Mesh(wheelG, M('#15151c', 0.6)); w.rotation.z = Math.PI / 2; w.position.set(0, 0.33, z); bike.add(w); wheels.push(w); });
       const lamp = new THREE.PointLight('#fff2c0', 0.8, 8); lamp.position.set(0, 1, -1.5); bike.add(lamp);
-      const beamM = new THREE.MeshBasicMaterial({ color: '#fff2c0', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
-      const beam = new THREE.Mesh(new THREE.ConeGeometry(1.7, 7, 20, 1, true), beamM); beam.rotation.x = Math.PI / 2; beam.position.set(0, 0.85, -4.6); bike.add(beam);
+      const poolM = new THREE.MeshBasicMaterial({ map: canvasTex(128, 256, (g, w, h) => { g.translate(w / 2, h * 0.92); g.scale(1, 2.6); const r = g.createRadialGradient(0, 0, 2, 0, 0, w / 2); r.addColorStop(0, 'rgba(255,240,200,.9)'); r.addColorStop(0.45, 'rgba(255,230,180,.35)'); r.addColorStop(1, 'rgba(255,225,170,0)'); g.fillStyle = r; g.beginPath(); g.arc(0, 0, w / 2, 0, 7); g.fill(); }), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+      const pool = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 7), poolM); pool.rotation.x = -Math.PI / 2; pool.position.set(0, 0.03, -4.4); scene.add(pool);
+      const headGlowM = new THREE.SpriteMaterial({ map: canvasTex(64, 64, (g) => { const r = g.createRadialGradient(32, 32, 1, 32, 32, 32); r.addColorStop(0, 'rgba(255,250,230,1)'); r.addColorStop(0.3, 'rgba(255,236,190,.6)'); r.addColorStop(1, 'rgba(255,230,180,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); }), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+      const headGlow = new THREE.Sprite(headGlowM); headGlow.scale.set(0.9, 0.9, 1); headGlow.position.set(0, 0.85, -0.85); bike.add(headGlow);
       // خوذة الحماية: فقاعة شفافة حول الدباب ما دامت فعّالة
       const bubble = new THREE.Mesh(new THREE.SphereGeometry(1.45, 20, 14), new THREE.MeshBasicMaterial({ color: '#5cc8ff', transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending })); bubble.position.y = 1.1; bubble.visible = false; bike.add(bubble);
-      bike.traverse((o) => { if (o.isMesh && o !== beam && o !== bubble) o.castShadow = true; }); scene.add(bike);
+      bike.traverse((o) => { if (o.isMesh && o !== bubble) o.castShadow = true; }); scene.add(bike);
 
       // العوائق والطلبات
       const whiteM = M('#ffffff', 0.4), carCols = ['#e64a4a', '#3d8bff', '#2ec27e', '#f6c343', '#e8e8f0'];
@@ -230,7 +256,12 @@ function game(api) {
       const glowTex = canvasTex(64, 64, (g) => { const r = g.createRadialGradient(32, 32, 2, 32, 32, 32); r.addColorStop(0, 'rgba(255,220,120,.9)'); r.addColorStop(1, 'rgba(255,200,80,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); });
       function food() { const f = pick(DISTINCT); const g = new THREE.Group(); const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, depthWrite: false, transparent: true })); glow.scale.set(2.2, 2.2, 1); const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: foodTex[f.id], transparent: true })); s.scale.set(1.5, 1.5, 1); g.add(glow, s); g.position.y = 1.1; g.userData = { food: f }; return g; }
 
-      const powTex = (kind) => canvasTex(128, 128, (g) => { g.fillStyle = kind === 'magnet' ? '#e8312a' : '#3d8bff'; g.beginPath(); g.arc(64, 64, 58, 0, 7); g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 6; g.stroke(); g.fillStyle = '#fff'; g.strokeStyle = '#fff'; g.lineCap = 'round';
+      const magnetTex = () => canvasTex(128, 128, (g) => { g.fillStyle = 'rgba(255,255,255,.95)'; g.beginPath(); g.arc(64, 64, 58, 0, 7); g.fill(); g.strokeStyle = '#e8312a'; g.lineWidth = 5; g.stroke();
+        g.translate(64, 64); g.rotate(-0.6); g.lineCap = 'butt';
+        const U = (lw, col) => { g.strokeStyle = col; g.lineWidth = lw; g.beginPath(); g.moveTo(-22, -26); g.lineTo(-22, 4); g.arc(0, 4, 22, Math.PI, 0, true); g.lineTo(22, -26); g.stroke(); };
+        U(30, '#7a0f0a'); U(22, '#e8312a'); g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 5; g.beginPath(); g.arc(0, 4, 22, Math.PI * 0.95, Math.PI * 0.55, true); g.stroke();
+        [-22, 22].forEach((x) => { g.fillStyle = '#7a0f0a'; g.fillRect(x - 15, -40, 30, 16); g.fillStyle = '#e3e7ee'; g.fillRect(x - 11, -38, 22, 13); g.fillStyle = '#fff'; g.fillRect(x - 11, -38, 6, 13); }); });
+      const powTex = (kind) => kind === 'magnet' ? magnetTex() : canvasTex(128, 128, (g) => { g.fillStyle = '#3d8bff'; g.beginPath(); g.arc(64, 64, 58, 0, 7); g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 6; g.stroke(); g.fillStyle = '#fff'; g.strokeStyle = '#fff'; g.lineCap = 'round';
         if (kind === 'magnet') { g.lineWidth = 18; g.beginPath(); g.arc(64, 58, 24, Math.PI, 0, true); g.stroke(); g.beginPath(); g.moveTo(40, 58); g.lineTo(40, 88); g.moveTo(88, 58); g.lineTo(88, 88); g.stroke(); g.fillStyle = '#ffd84a'; g.fillRect(31, 82, 18, 14); g.fillRect(79, 82, 18, 14); }
         else { g.beginPath(); g.arc(64, 70, 34, Math.PI, 0); g.lineTo(98, 78); g.lineTo(30, 78); g.closePath(); g.fill(); g.fillStyle = '#3d8bff'; g.fillRect(52, 60, 34, 10); } });
       const POW = { magnet: powTex('magnet'), shield: powTex('shield') };
@@ -239,7 +270,7 @@ function game(api) {
       const powEl = root.querySelector('.mr-pow');
       const paintPow = () => { const left = Math.ceil(magnetUntil - t), txt = (left > 0 ? '<i style="color:#ff8a7a">' + ICON.magnet + '</i>' + left : '') + (shield ? '<i style="color:#8fd8ff">' + ICON.shield + '</i>' : ''); if (txt === powShown) return; powShown = txt; powEl.innerHTML = txt; powEl.hidden = !txt; };
       let lean = 0, objs = [], lane = 1, x = 0, jumpV = 0, by = 0, speed, dist, nextSpawn, over, raf, combo, foods, roll = 0;
-      function reset() { objs.forEach((o) => scene.remove(o)); objs = []; lane = 1; x = 0; by = 0; jumpV = 0; speed = 16; dist = 0; nextSpawn = 30; over = false; combo = 0; foods = 0; bike.rotation.set(0, 0, 0); api.setScore(0); api.extra('<i>' + ICON.bag + '</i>0'); magnetUntil = 0; shield = false; safeUntil = 0; nextPowAt = 250; bubble.visible = false; }
+      function reset() { objs.forEach((o) => scene.remove(o)); objs = []; lane = 1; x = 0; by = 0; jumpV = 0; speed = 16; dist = 0; nextSpawn = 30; over = false; pool.visible = true; combo = 0; foods = 0; bike.rotation.set(0, 0, 0); api.setScore(0); api.extra('<i>' + ICON.bag + '</i>0'); magnetUntil = 0; shield = false; safeUntil = 0; nextPowAt = 250; bubble.visible = false; }
       function spawnRow(z) {
         const free = [0, 1, 2]; shuffle(free); const nObs = dist < 200 ? 1 : pick([1, 1, 2, 2]);
         for (let i = 0; i < nObs; i++) { const l = free.pop(); const kind = Math.random(); const o = kind < 0.5 ? barrier() : car(); o.position.set((l - 1) * LANE, 0, z); o.userData.lane = l; if (o.userData.len) o.position.z -= o.userData.len / 2; scene.add(o); objs.push(o); }
@@ -265,7 +296,7 @@ function game(api) {
       const onHide = () => { if (document.hidden) setPaused(true); }; document.addEventListener('visibilitychange', onHide);
       let nightP = -1;
       const night = (p) => { if (Math.abs(p - nightP) < 0.02) return; nightP = p; paintSky(p); scene.fog.color.copy(skyCol(2, p)); hemi.intensity = 0.8 - 0.4 * p; sun.intensity = 1 - 0.7 * p; sun.color.set('#fff0d8').lerp(new THREE.Color('#9fb0ff'), p);
-        blds.forEach((b) => [].concat(b.material).forEach((m) => (m.emissiveIntensity = 0.55 + 0.5 * p))); lampGlowM.opacity = p; lampHeadM.color.set('#3a3448').lerp(new THREE.Color('#fff1c4'), p); beamM.opacity = 0.16 * p; lamp.intensity = 0.8 + 1.2 * p; };
+        blds.forEach((b) => [].concat(b.material).forEach((m) => (m.emissiveIntensity = 0.55 + 0.5 * p))); lampGlowM.opacity = p; lampHeadM.color.set('#3a3448').lerp(new THREE.Color('#fff1c4'), p); poolM.opacity = 0.6 * p; headGlowM.opacity = p; lamp.intensity = 0.8 + 1.2 * p; };
       function loop() {
         const dt = Math.min(0.033, clock.getDelta()); t += dt; watchQ(performance.now());
         if (!over) {
@@ -274,7 +305,7 @@ function game(api) {
           roadTex.offset.y += dz / 25; objs.forEach((o) => (o.position.z += dz)); blds.forEach((b) => { b.position.z += dz; if (b.position.z > 12) { b.position.z -= 26 * 7.5; } }); props.forEach((p) => { p.o.position.z += dz; if (p.o.position.z > 12) p.o.position.z -= p.span; });
           nextSpawn -= dz; if (nextSpawn <= 0) { spawnRow(-70); nextSpawn = rnd(13, 20) - Math.min(5, dist / 400); }
           // الانتقال بين المسارات والقفز
-          const tx = (lane - 1) * LANE; const px = x; x += (tx - x) * Math.min(1, dt * 9); bike.position.x = x; const lat = (x - px) / Math.max(dt, 0.001);
+          const tx = (lane - 1) * LANE; const px = x; x += (tx - x) * Math.min(1, dt * 9); bike.position.x = x; pool.position.x = x; const lat = (x - px) / Math.max(dt, 0.001);
           lean += (clamp(-lat * 0.075, -0.6, 0.6) - lean) * Math.min(1, dt * 10); bike.rotation.z = lean; bike.rotation.y = -lean * 0.35; rider.rotation.z = lean * 0.6;
           if (by > 0 || jumpV > 0) { jumpV -= dt * 32; by = Math.max(0, by + jumpV * dt); if (by === 0) { jumpV = 0; SFX.thud(); } } bike.position.y = by; bike.rotation.x = by > 0 ? -0.12 : Math.sin(t * 30) * 0.008;
           wheels.forEach((w) => (w.rotation.x -= dz * 2.5)); bike.visible = t >= safeUntil || Math.floor(t * 14) % 2 === 0; if (shield) bubble.material.opacity = 0.18 + Math.sin(t * 6) * 0.06;
@@ -339,7 +370,7 @@ function game(api) {
         cam.position.set(fx * 0.6 + rnd(-1, 1) * sh, 4.6 + by * 0.3 + rnd(-1, 1) * sh * 0.6 - zoom * 0.5, 7.2 - zoom); cam.lookAt(fx * 0.8, 1.2, -6); sun.position.set(x - 6, 12, 6); sun.target.position.set(x, 0, -4);
         ren.render(scene, cam); raf = requestAnimationFrame(loop);
       }
-      function crash() { if (over) return; over = true; bike.visible = true; bubble.visible = false; pauseBtn.hidden = true; magnetUntil = 0; paintPow(); SFX.crash(); buzz([60, 30, 120]);
+      function crash() { if (over) return; over = true; pool.visible = false; bike.visible = true; bubble.visible = false; pauseBtn.hidden = true; magnetUntil = 0; paintPow(); SFX.crash(); buzz([60, 30, 120]);
         // ينقلب الدباب بعيداً عن حافة الطريق، وفي الوسط لأي جهة
         const side = lane === 0 ? 1 : lane === 2 ? -1 : (Math.random() < 0.5 ? -1 : 1);
         const flyer = rider; bike.remove(rider); rider.rotation.set(0, 0, 0); rider.position.set(x, bike.position.y + 0.9, -0.25); scene.add(rider);
@@ -370,7 +401,8 @@ function game(api) {
 function mount(el) {
   stop(); stage = el; el.dataset.mounted = '1'; el.classList.add('mr-stage');
   BRAND = (el.dataset.melzRunner || '').trim() || 'توصيل';
-  LOGO = null; const lu = el.dataset.logo || ''; if (lu) { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => { LOGO = im; }; im.src = lu; }
+  LOGO = null; LOGO_URL = el.dataset.logo || '';
+  BURLS = (el.dataset.banners || '').split('|').filter((u) => /^https:\/\//.test(u)).slice(0, 6);
   URLS = (el.dataset.images || '').split('|').filter((u) => /^https:\/\//.test(u)).slice(0, 8);
   el.innerHTML = '<canvas class="mr-fx"></canvas><div class="mr-hud"><div class="mr-tools"><button class="mr-btn mr-back" aria-label="رجوع">→</button><button class="mr-btn mr-pause" aria-label="إيقاف مؤقت" hidden>' + ICON.pause + '</button><button class="mr-btn mr-mute"></button></div><div class="mr-status"></div><div class="mr-col"><div class="mr-pill"><i>★</i><span class="mr-score">0</span></div><div class="mr-pill mr-extra"></div><div class="mr-pill mr-pow" hidden></div></div></div>';
   el.querySelector('.mr-back').onclick = () => dispatchEvent(new CustomEvent('melz-runner-back'));
