@@ -22,6 +22,8 @@ import '../../../shared/widgets/loading_widget.dart';
 import '../providers/orders_provider.dart';
 import '../utils/order_to_cart.dart';
 import '../../../core/services/order_service.dart';
+import '../../game/demo_order.dart';
+import '../../game/play_banner.dart';
 
 class OrderTrackingScreen extends ConsumerWidget {
   final String orderId;
@@ -374,7 +376,8 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
           ],
 
           if (!isDelivered && !isCancelled && !isRefunded) ...[
-            _PlayWhileWaitingCard(orderId: order.id),
+            // الشكل الجديد في المعاينة (/track/demo) فقط حتى يعتمده المالك للعملاء
+            if (order.id == kDemoOrderId) PlayBanner(orderId: order.id) else _PlayWhileWaitingCard(orderId: order.id),
             const SizedBox(height: 16),
           ],
 
