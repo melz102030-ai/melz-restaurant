@@ -29,6 +29,7 @@ import 'features/driver/screens/driver_screen.dart' deferred as driver;
 import 'shared/utils/hosts.dart';
 import 'shared/utils/kitchen_redirect.dart';
 import 'features/game/runner_game_screen.dart' deferred as game;
+import 'features/game/demo_order.dart';
 import 'features/legal/screens/legal_screen.dart';
 
 final _rootKey = GlobalKey<NavigatorState>();
@@ -174,11 +175,15 @@ final _routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/track/:orderId',
-        builder: (_, state) => CustomerDesignScope(
-          child: _DeferredPage(
-            id: 'tracking',
-            load: tracking.loadLibrary,
-            builder: () => tracking.OrderTrackingScreen(orderId: state.pathParameters['orderId']!),
+        // /track/demo: طلب وهمي في ذاكرة المتصفح لمعاينة التتبع واللعبة (demo_order.dart)
+        builder: (_, state) => demoOrderScope(
+          state.pathParameters['orderId']!,
+          CustomerDesignScope(
+            child: _DeferredPage(
+              id: 'tracking',
+              load: tracking.loadLibrary,
+              builder: () => tracking.OrderTrackingScreen(orderId: state.pathParameters['orderId']!),
+            ),
           ),
         ),
       ),
@@ -241,10 +246,13 @@ final _routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/game/:orderId',
-        builder: (_, state) => _DeferredPage(
-          id: 'game',
-          load: game.loadLibrary,
-          builder: () => game.RunnerGameScreen(orderId: state.pathParameters['orderId']!),
+        builder: (_, state) => demoOrderScope(
+          state.pathParameters['orderId']!,
+          _DeferredPage(
+            id: 'game',
+            load: game.loadLibrary,
+            builder: () => game.RunnerGameScreen(orderId: state.pathParameters['orderId']!),
+          ),
         ),
       ),
       GoRoute(
