@@ -24,6 +24,7 @@ class AdminSettingsScreen extends StatelessWidget {
     (icon: Icons.payments_outlined, label: 'طرق الدفع', route: '/admin/settings/orders', perm: Perm.settings),
     if (Tenant.onlinePaymentsAvailable)
       (icon: Icons.send_outlined, label: 'تنبيهات تيليجرام', route: '/admin/telegram', perm: Perm.settings),
+    (icon: Icons.delivery_dining_outlined, label: 'ربط التوصيل', route: '/admin/settings/delivery', perm: Perm.settings),
     (icon: Icons.sports_esports_outlined, label: 'لعبة الانتظار', route: '/admin/settings/game', perm: Perm.settings),
   ];
 

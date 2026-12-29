@@ -229,6 +229,21 @@
     font-size: 12px; font-weight: bold; padding: 7px 12px; border-radius: 10px; cursor: pointer; float: left;
   }
   .driver-status { padding: 7px 10px; border-radius: 10px; font-size: 12px; font-weight: bold; display: flex; align-items: center; gap: 7px; }
+  .delivery-chip {
+    --tone: var(--st-delivery);
+    display: flex; align-items: center; gap: 7px; margin-bottom: 6px; padding: 6px 10px; border-radius: 10px;
+    font-size: 12px; font-weight: bold; color: var(--tone); background: color-mix(in srgb, var(--tone) 10%, transparent);
+  }
+  .delivery-chip.good { --tone: var(--success); }
+  .delivery-chip.bad { --tone: var(--error); }
+  .delivery-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--tone); flex-shrink: 0; }
+  .delivery-label { flex: 1; min-width: 0; }
+  .delivery-driver { font-weight: normal; color: var(--text-secondary); }
+  .delivery-retry {
+    border: none; background: var(--tone); color: #fff; font-size: 11.5px; font-weight: bold;
+    padding: 5px 10px; border-radius: 8px; cursor: pointer; font-family: inherit;
+  }
+  .delivery-retry.loading { opacity: 0.6; pointer-events: none; }
 
   .order-expand { padding: 10px 14px 0; display: none; }
   .order-expand.open { display: block; }

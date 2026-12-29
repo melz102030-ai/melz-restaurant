@@ -1325,6 +1325,10 @@ function buildOrderCard(order, index) {
       .then(function () {
         var accepted = order.status === 'pending' && newStatus === 'preparing';
         if (accepted) printOrder(order);
+        // إخبار الخادم ليرسل الطلب لشركة التوصيل أو يلغيه عندهم. لا يوقف شيئاً إن فشل
+        if (order.orderType === 'delivery' && (newStatus === 'preparing' || newStatus === 'cancelled')) {
+          syncDelivery(order.id).catch(function () {});
+        }
         // بعد قبول الطلب يُطوى، ويُفتح الطلب الجديد التالي إن وُجد
         if (accepted && state.openOrderId === order.id) {
           var next = state.orders.filter(function (o) {
@@ -1463,8 +1467,45 @@ function copyToClipboard(text) {
   return Promise.resolve();
 }
 
+// ─── ربط التوصيل مع شركة المناديب (D-050) ────────────────────────────────────
+// الخادم يرسل طلب التوصيل عند قبوله، ويحدّث حالته من إشعاراتهم. الصفحة تخبره فوراً بعد
+// القبول والإلغاء، والفحص الدوري في الخادم احتياط إن لم يصله الإخبار
+function syncDelivery(orderId, manual) {
+  return staffPost('/delivery/sync', { orderId: orderId, manual: manual === true });
+}
+
+var DELIVERY_TONE = { failed: 'bad', unknown: 'bad', cancelled: 'bad', pickedUp: 'good', delivered: 'good' };
+function deliveryLabel(d) {
+  if (d.state === 'failed') return 'فشل الإرسال';
+  if (d.state === 'unknown') return 'راجع لوحة شركة التوصيل';
+  return d.statusLabel || 'أُرسل للمندوب';
+}
+
+function buildDeliveryChip(order) {
+  var d = order.delivery;
+  if (!d || typeof d !== 'object' || !d.state) return null;
+  var row = el('div', { class: 'delivery-chip ' + (DELIVERY_TONE[d.state] || '') }, [
+    el('span', { class: 'delivery-dot' }),
+    el('span', { class: 'delivery-label' }, [deliveryLabel(d)]),
+  ]);
+  if (d.driverName && d.state !== 'failed') row.appendChild(el('span', { class: 'delivery-driver' }, [String(d.driverName)]));
+  if (d.state === 'failed') {
+    var retry = el('button', { class: 'delivery-retry' }, ['إعادة الإرسال']);
+    retry.addEventListener('click', function () {
+      retry.classList.add('loading');
+      syncDelivery(order.id, true).then(function (r) {
+        toast(r && r.sent ? 'أُرسل الطلب لشركة التوصيل' : 'لم يُرسل، رتّب التوصيل يدوياً');
+      }, function (e) { toast(e.message); }).finally(function () { retry.classList.remove('loading'); });
+    });
+    row.appendChild(retry);
+  }
+  return row;
+}
+
 function buildDriverPanel(order) {
   var wrap = el('div', { class: 'driver-panel' });
+  var chip = buildDeliveryChip(order);
+  if (chip) wrap.appendChild(chip);
   if (state.settings.driverSystemMode === 'whatsapp') {
     var copyBtn = el('button', { class: 'driver-assign-btn' }, ['نسخ بيانات الطلب']);
     copyBtn.addEventListener('click', function () {

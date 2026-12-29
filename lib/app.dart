@@ -324,6 +324,10 @@ final _routerProvider = Provider<GoRouter>((ref) {
             builder: (_, __) => _adminPage(() => admin.AdminOrderSettingsScreen()),
           ),
           GoRoute(
+            path: '/admin/settings/delivery',
+            builder: (_, __) => _adminPage(() => admin.AdminDeliveryIntegrationScreen()),
+          ),
+          GoRoute(
             path: '/admin/delivery-zones',
             builder: (_, __) => _adminPage(() => admin.AdminDeliveryZonesScreen()),
           ),
