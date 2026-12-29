@@ -10,6 +10,7 @@ import '../../../core/providers/auth_provider.dart';
 import '../../../shared/utils/kitchen_redirect.dart';
 import '../../../core/services/auth_service.dart';
 import '../widgets/admin_nav_list.dart';
+import '../widgets/new_version_banner.dart';
 import '../widgets/payment_alert_banner.dart';
 import 'admin_advanced_screen.dart';
 
@@ -214,6 +215,7 @@ class _AdminShellState extends ConsumerState<AdminShell> {
             right: 0,
             child: Column(
               children: [
+                const NewVersionBanner(),
                 const PaymentAlertBanner(),
                 Expanded(child: widget.child),
               ],

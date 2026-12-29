@@ -119,6 +119,34 @@ class MenuItemModel {
 
   bool get menuPriceFrom => priceGroup != null;
 
+  // كل خيارات الحجم أو الأصناف موقوفة أو بلا سعر: لا يمكن طلب الصنف
+  bool get priceGroupSoldOut =>
+      priceGroup != null && !priceGroup!.availableOptions.any((o) => o.priceAdjustment > 0);
+
+  // يمكن طلب الصنف الآن: متوفر، وفي مجموعة حجمه أو أصنافه خيار متوفر واحد على الأقل
+  bool get orderable => isAvailable && !priceGroupSoldOut;
+
+  // أقل ما يُحسب على حبة واحدة: سعر أصغر حجم أو السعر الأساسي، مع أرخص خيار من كل
+  // مجموعة إجبارية أخرى. صفر يعني صنفاً يُباع مجاناً بالخطأ (حُذفت مجموعة حجمه مثلاً)
+  static double minimumUnitPriceOf({
+    required double chargedBase,
+    required List<OptionGroup> groups,
+  }) {
+    double cheapest(OptionGroup g) => g.options.isEmpty
+        ? 0
+        : g.options.map((o) => o.priceAdjustment).reduce((a, b) => a < b ? a : b);
+    final priceGroup = groups.where((g) => g.setsPrice).firstOrNull;
+    var total = priceGroup != null ? cheapest(priceGroup) : chargedBase;
+    for (final g in groups) {
+      if (identical(g, priceGroup) || !g.required) continue;
+      total += cheapest(g);
+    }
+    return total;
+  }
+
+  double get minimumUnitPrice =>
+      minimumUnitPriceOf(chargedBase: chargedBasePrice, groups: optionGroups);
+
   // رقم السعر في المنيو وصفحة الصنف بلا العملة: "من 7" أو "16"
   String get menuPriceText =>
       '${menuPriceFrom ? 'من ' : ''}${menuPrice.toStringAsFixed(0)}';
@@ -126,7 +154,7 @@ class MenuItemModel {
   // هل يُكتب العدد قبل اسم الخيار ("×2 ثوم")؟ مطابق لما يحفظه الخادم في الطلب:
   // الحجم بلا رقم، والأصناف وما يقبل العدد برقم، والصنف القديم المستثنى سعره برقم
   bool showsOptionCount(OptionGroup group) =>
-      !group.isSize &&
+      group.type == OptionGroupType.multiple &&
       (group.allowQuantity || group.isUnits || (excludeBasePrice && priceGroup == null));
 
   // نافذة التعديل قد تبقى مفتوحة بينما يوقف المطبخ صنفاً أو خياراً نفد. عند الحفظ

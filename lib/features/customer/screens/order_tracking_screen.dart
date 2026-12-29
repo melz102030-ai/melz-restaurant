@@ -692,21 +692,23 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
                     padding: const EdgeInsets.symmetric(vertical: 6),
                     child: Row(
                       children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: AppColors.purple.withOpacity(0.1),
-                            borderRadius: BorderRadius.circular(8),
+                        if (!item.countsByUnits) ...[
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: AppColors.purple.withOpacity(0.1),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              '×${item.shownQuantity}',
+                              style: TextStyle(color: AppColors.purple, fontWeight: FontWeight.bold),
+                            ),
                           ),
-                          child: Text(
-                            '×${item.shownQuantity}',
-                            style: TextStyle(color: AppColors.purple, fontWeight: FontWeight.bold),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
+                          const SizedBox(width: 12),
+                        ],
                         Expanded(
                           child: Text(
-                            item.name,
+                            item.rowTitle,
                             style: TextStyle(color: AppColors.textPrimary),
                           ),
                         ),

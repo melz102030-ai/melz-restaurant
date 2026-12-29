@@ -1008,16 +1008,19 @@ class _CartItemTile extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               // صنف لا يُحتسب سعره: الكمية تُحدَّد من عدد كل خيار في صفحة الصنف،
-              // فلا عدّاد له هنا، ويظهر بدله مجموع عدد خياراته (٥ كوكتيل + ٣ كاتشب = ٨)
+              // فلا عدّاد له هنا. صنف الأصناف (الصوصات) عدد كل خيار ظاهر بجانبه فلا رقم
+              // مجمّع، والصنف القديم المستثنى سعره يظهر مجموع خياراته كما كان
               if (cartItem.fixedQuantity)
-                Text(
-                  'الكمية: ${cartItem.shownQuantity}',
-                  style: TextStyle(
-                    color: AppColors.textPrimary,
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold,
-                  ),
-                )
+                (cartItem.item.countsByUnits
+                    ? const SizedBox.shrink()
+                    : Text(
+                        'الكمية: ${cartItem.shownQuantity}',
+                        style: TextStyle(
+                          color: AppColors.textPrimary,
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ))
               else
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 2),

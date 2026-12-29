@@ -739,7 +739,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
     // قاعدة البيانات — فتعود لموضعها الطبيعي تلقائياً فور توفرها من جديد
     final catItems = allItems.where((i) => i.categoryId == cat.id).toList()
       ..sort((a, b) {
-        if (a.isAvailable != b.isAvailable) return a.isAvailable ? -1 : 1;
+        if (a.orderable != b.orderable) return a.orderable ? -1 : 1;
         return a.sortOrder.compareTo(b.sortOrder);
       });
     if (catItems.isEmpty) return const [];

@@ -34,7 +34,7 @@ class ItemDetailScreen extends ConsumerWidget {
       );
     }
 
-    final available = item.isAvailable;
+    final available = item.orderable;
     // الوجبات المرتبطة بالصنف تظهر داخل ItemOptionsView وتُضاف معه كخيار
     final header = _ItemHeader(item: item);
 
@@ -63,7 +63,7 @@ class _ItemHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final available = item.isAvailable;
+    final available = item.orderable;
     final hasBadges = available &&
         (item.isBestSeller || item.isNew || (item.hasDiscount && !item.priceHidden));
 
