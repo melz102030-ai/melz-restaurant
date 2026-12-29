@@ -45,7 +45,9 @@ class ReceiptPrintService {
       if (item != order.items.first) b.writeln('__________');
       final inlineTag = _inlineSingleTag(item);
       final nameLine = inlineTag.isNotEmpty ? '${item.name} $inlineTag' : item.name;
-      b.writeln('×${item.shownQuantity}  $nameLine  ${item.total.toStringAsFixed(2)}');
+      // صنف بمجموعة أصناف (الصوصات): عنوان بسعره بلا رقم، وأعداده في أسطر خياراته
+      final count = item.countsByUnits ? '' : '×${item.shownQuantity}  ';
+      b.writeln('$count$nameLine  ${item.total.toStringAsFixed(2)}');
       for (final line in _optionsReceiptLines(item)) {
         b.writeln('   $line');
       }
@@ -77,7 +79,7 @@ class ReceiptPrintService {
       // خط نحيف بين الأصناف، حتى يتضح أين تنتهي خيارات كل صنف
       return '''
         <tr${index > 0 ? ' class="item-sep"' : ''}>
-          <td style="width:28px;font-weight:bold">×${item.shownQuantity}</td>
+          <td style="width:28px;font-weight:bold">${item.countsByUnits ? '' : '×${item.shownQuantity}'}</td>
           <td>${_esc(item.name)}${inlineTag.isNotEmpty ? ' <span style="font-size:15px">${_esc(inlineTag)}</span>' : ''}$optionsLine</td>
           <td style="text-align:left;white-space:nowrap">${item.total.toStringAsFixed(2)}</td>
         </tr>
@@ -137,7 +139,8 @@ class ReceiptPrintService {
     for (final o in item.selectedOptions) {
       if (o.isMeal || !o.isSingle) continue;
       for (var i = 0; i < o.selectedNames.length; i++) {
-        parts.add('${o.selectedNames[i]}${_priceTag(o.extraOf(i))}');
+        // الحجم سعره سعر الصنف نفسه، فلا "+7" بجانبه
+        parts.add(o.isSize ? o.selectedNames[i] : '${o.selectedNames[i]}${_priceTag(o.extraOf(i))}');
       }
     }
     return parts.isEmpty ? '' : '(${parts.join('، ')})';
@@ -148,6 +151,10 @@ class ReceiptPrintService {
         for (final o in item.selectedOptions)
           if (o.isMeal)
             '- ${o.mealLine}${_priceTag(o.extra)}'
+          // كل صوص سطر بعدده وسعره كأنه صنف
+          else if (o.isUnits)
+            for (var i = 0; i < o.selectedNames.length; i++)
+              '${o.selectedNames[i]}  ${o.extraOf(i).toStringAsFixed(2)}'
           else if (!o.isSingle)
             for (var i = 0; i < o.selectedNames.length; i++)
               '- ${o.selectedNames[i]}${_priceTag(o.extraOf(i))}',

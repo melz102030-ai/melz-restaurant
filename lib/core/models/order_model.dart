@@ -141,7 +141,13 @@ class OrderItemOption {
     this.selectedExtras,
     this.isMeal = false,
     this.isSingle = false,
+    this.kind,
   });
+
+  // "size" أو "units" من الخادم (نوع المجموعة)، وغيابه مجموعة عادية أو طلب قديم
+  final String? kind;
+  bool get isSize => kind == 'size';
+  bool get isUnits => kind == 'units';
 
   // سعر الخيار رقم i. الطلب الأقدم بلا أسعار لكل خيار: يُعرف فقط إن كان وحيداً
   double extraOf(int i) {
@@ -162,6 +168,7 @@ class OrderItemOption {
         selectedExtras: (m['selectedExtras'] as List?)?.map((e) => (e as num).toDouble()).toList(),
         isMeal: m['isMeal'] == true,
         isSingle: m['isSingle'] == true,
+        kind: m['kind'] as String?,
       );
 
   Map<String, dynamic> toMap() => {
@@ -171,6 +178,7 @@ class OrderItemOption {
         if (selectedExtras != null) 'selectedExtras': selectedExtras,
         if (isMeal) 'isMeal': true,
         if (isSingle) 'isSingle': true,
+        if (kind != null) 'kind': kind,
       };
 }
 
@@ -199,6 +207,10 @@ class OrderItem {
   double get total => price * quantity;
 
   int get shownQuantity => displayQuantity ?? quantity;
+
+  // صنف بمجموعة أصناف (الصوصات): يُعرض عنواناً بسعره وتحته كل خيار بعدده وسعره،
+  // بلا رقم مجمّع بجانب اسمه
+  bool get countsByUnits => selectedOptions.any((o) => o.isUnits);
 
   String get optionsSummary => selectedOptions
       .where((o) => o.selectedNames.isNotEmpty)

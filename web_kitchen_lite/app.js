@@ -1250,7 +1250,7 @@ function buildOrderCard(order, index) {
     var optGroups = (item.selectedOptions || [])
       .filter(function (o) { return o.isMeal || (o.selectedNames || []).length; });
     var itemChildren = [
-      el('div', { class: 'item-name' + (isUnavail ? ' unavail-name' : '') }, [item.name]),
+      el('div', { class: 'item-name' + (isUnavail ? ' unavail-name' : '') }, [item.name + sizeTag(item)]),
     ];
     // كل خيار في سطر مستقل وبخط واضح، بلا عناوين المجموعات (مثل الفاتورة)،
     // والوجبة سطر واحد "اسمها (اختياره)"
@@ -1259,6 +1259,7 @@ function buildOrderCard(order, index) {
         itemChildren.push(el('div', { class: 'item-opt-group' }, [mealLine(o)]));
         return;
       }
+      if (o.kind === 'size') return;
       o.selectedNames.forEach(function (name) {
         itemChildren.push(el('div', { class: 'item-opts item-opt-line' }, ['• ' + name]));
       });
@@ -1270,7 +1271,10 @@ function buildOrderCard(order, index) {
       itemChildren.push(el('div', { class: 'item-note' }, ['📝 ' + item.note]));
     }
     itemsWrap.appendChild(el('div', { class: 'order-item-row' + (isUnavail ? ' unavail-row' : '') }, [
-      el('div', { class: 'qty-box' }, ['×' + (item.displayQuantity || item.quantity)]),
+      // الصوصات أعدادها في أسطر خياراتها، فلا رقم مجمّع للصنف
+      isUnitsItem(item)
+        ? el('div', { class: 'qty-box', style: 'visibility:hidden' }, ['×1'])
+        : el('div', { class: 'qty-box' }, ['×' + (item.displayQuantity || item.quantity)]),
       el('div', {}, itemChildren),
     ]));
   });
@@ -1418,8 +1422,10 @@ function buildDriverCopyText(order) {
   lines.push(order.paymentMethod === 'cash' ? 'كاش: ' + order.total.toFixed(2) + ' ر.س' : paymentLine(order));
   lines.push('---');
   order.items.forEach(function (item) {
-    lines.push('×' + (item.displayQuantity || item.quantity) + ' ' + item.name);
-    var optGroups = (item.selectedOptions || []).filter(function (o) { return o.isMeal || (o.selectedNames || []).length; });
+    lines.push(qtyLabel(item) + item.name + sizeTag(item));
+    var optGroups = (item.selectedOptions || []).filter(function (o) {
+      return o.kind !== 'size' && (o.isMeal || (o.selectedNames || []).length);
+    });
     if (item.displayQuantity) {
       optGroups.forEach(function (o) {
         o.selectedNames.forEach(function (name) { lines.push('   ' + name); });
@@ -1599,6 +1605,23 @@ function closeModal() {
 // Sunmi (sunmi_print_bridge/) عبر رابط sunmiprint://، لأن طابعة Sunmi
 // الداخلية غير مرئية لنافذة طباعة أندرويد القياسية (window.print)
 // "+5" بجوار الخيار المدفوع، ولا شيء للمجاني
+// نوع مجموعة الخيار من الخادم: "size" حجم (سنجل ودبل) بين قوسين بجانب الصنف
+// وعدده عدد الصنف، و"units" أصناف (الصوصات) كل خيار بعدده وسعره بلا رقم للصنف.
+// الطلبات الأقدم بلا نوع تُعرض كما كانت
+function isUnitsItem(item) {
+  return (item.selectedOptions || []).some(function (o) { return o.kind === 'units'; });
+}
+function qtyLabel(item) {
+  return isUnitsItem(item) ? '' : '×' + (item.displayQuantity || item.quantity) + ' ';
+}
+function sizeTag(item) {
+  var names = [];
+  (item.selectedOptions || []).forEach(function (o) {
+    if (o.kind === 'size') names = names.concat(o.selectedNames || []);
+  });
+  return names.length ? ' (' + names.join('، ') + ')' : '';
+}
+
 function priceTag(n) {
   n = Number(n || 0);
   if (n <= 0) return '';
@@ -1641,10 +1664,11 @@ function buildReceiptPlainText(order) {
     (item.selectedOptions || []).forEach(function (o) {
       if (o.isMeal || !o.isSingle) return;
       (o.selectedNames || []).forEach(function (name, i) {
-        singleParts.push(name + priceTag(optionExtra(o, i)));
+        // الحجم سعره سعر الصنف نفسه، فلا "+7" بجانبه
+        singleParts.push(o.kind === 'size' ? name : name + priceTag(optionExtra(o, i)));
       });
     });
-    var nameLabel = '×' + (item.displayQuantity || item.quantity) + ' ' + item.name;
+    var nameLabel = qtyLabel(item) + item.name;
     if (singleParts.length) nameLabel += ' (' + singleParts.join('، ') + ')';
     lines.push(nameLabel);
     lines.push((item.price * item.quantity).toFixed(2) + ' ر.س');
@@ -1653,6 +1677,8 @@ function buildReceiptPlainText(order) {
       .forEach(function (o) {
         if (o.isMeal) { lines.push('- ' + mealLine(o) + priceTag(o.extra)); return; }
         o.selectedNames.forEach(function (name, i) {
+          // كل صوص سطر بعدده وسعره كأنه صنف
+          if (o.kind === 'units') { lines.push(name + '  ' + Number(optionExtra(o, i) || 0).toFixed(2)); return; }
           lines.push('- ' + name + priceTag(optionExtra(o, i)));
         });
       });
@@ -2249,7 +2275,7 @@ function renderHistory(orders, day, daysAgo) {
 
 function historyRow(o) {
   var details = el('div', { class: 'history-details hidden' }, o.items.map(function (i) {
-    return el('div', { class: 'history-item' }, ['×' + (i.displayQuantity || i.quantity) + ' ' + i.name]);
+    return el('div', { class: 'history-item' }, [qtyLabel(i) + i.name + sizeTag(i)]);
   }).concat([
     el('div', { class: 'history-item muted' }, [paymentLine(o)]),
     el('div', { class: 'action-group', style: 'margin-top:8px' }, [actionBtn('طباعة', 'ghost', function () { printOrder(o, true); })]),

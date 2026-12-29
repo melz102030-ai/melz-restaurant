@@ -169,10 +169,10 @@ class MenuItemListCard extends ConsumerWidget {
                             const SizedBox(width: 6),
                           ],
                           if (d.modern)
-                            _PriceSticker(text: '${item.finalPrice.toStringAsFixed(0)} ${AppStrings.sar}')
+                            _PriceSticker(text: '${item.menuPriceText} ${AppStrings.sar}')
                           else
                           Text(
-                            '${item.finalPrice.toStringAsFixed(0)} ${AppStrings.sar}',
+                            '${item.menuPriceText} ${AppStrings.sar}',
                             style: TextStyle(
                               color: AppColors.purple,
                               fontWeight: FontWeight.w800,
@@ -401,12 +401,12 @@ class MenuItemGridCard extends ConsumerWidget {
                                 ? Align(
                                     alignment: AlignmentDirectional.centerStart,
                                     child: _PriceSticker(
-                                      text: '${item.finalPrice.toStringAsFixed(0)} ${AppStrings.sar}',
+                                      text: '${item.menuPriceText} ${AppStrings.sar}',
                                       small: true,
                                     ),
                                   )
                                 : Text(
-                                    '${item.finalPrice.toStringAsFixed(0)} ${AppStrings.sar}',
+                                    '${item.menuPriceText} ${AppStrings.sar}',
                                     style: TextStyle(
                                       color: AppColors.purple,
                                       fontWeight: FontWeight.bold,
@@ -847,10 +847,10 @@ class _OptionsSheet extends StatelessWidget {
                         const SizedBox.shrink()
                       else if (d.modern) ...[
                         const SizedBox(height: 4),
-                        _PriceSticker(text: '${item.finalPrice.toStringAsFixed(0)} ${AppStrings.sar}'),
+                        _PriceSticker(text: '${item.menuPriceText} ${AppStrings.sar}'),
                       ] else
                       Text(
-                        '${item.finalPrice.toStringAsFixed(0)} ${AppStrings.sar}',
+                        '${item.menuPriceText} ${AppStrings.sar}',
                         style: TextStyle(
                           color: AppColors.purple,
                           fontSize: 14,
@@ -1106,9 +1106,7 @@ class _ItemOptionsViewState extends ConsumerState<ItemOptionsView> {
         }).toList(),
         selectedNames: selectedOpts.map((o) {
           final q = _qtyOf(group, o.id);
-          return group.allowQuantity || widget.item.excludeBasePrice
-              ? '×$q ${o.name}'
-              : o.name;
+          return widget.item.showsOptionCount(group) ? '×$q ${o.name}' : o.name;
         }).toList(),
         totalExtra: selectedOpts.fold(
             0.0, (s, o) => s + o.priceAdjustment * _qtyOf(group, o.id)),
@@ -1472,8 +1470,10 @@ class _ItemOptionsViewState extends ConsumerState<ItemOptionsView> {
           children: [
             // صنف لا يُحتسب سعره وفيه مجموعة بزيادة العدد: الكمية هي عدد كل خيار أعلاه،
             // فلا عدّاد عام له. وبلا مجموعة كهذه يبقى العدّاد العام كأي صنف
-            if (!widget.item.excludeBasePrice ||
-                !widget.item.optionGroups.any((g) => g.allowQuantity)) ...[
+            // وصنف بمجموعة أصناف (الصوصات) عدده من خياراتها وحدها
+            if (!widget.item.countsByUnits &&
+                (!widget.item.excludeBasePrice ||
+                    !widget.item.optionGroups.any((g) => g.allowQuantity))) ...[
               _QtyRow(
                 qty: _qty,
                 onRemove: () {
