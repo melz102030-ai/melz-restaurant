@@ -115,7 +115,7 @@ class _OrderHistoryCardState extends ConsumerState<_OrderHistoryCard> {
     final order = widget.order;
     final color = order.status.color;
     final isActive = order.status != OrderStatus.delivered && order.status != OrderStatus.cancelled;
-    final itemsSummary = order.items.map((i) => '${i.name} ×${i.shownQuantity}').join('، ');
+    final itemsSummary = order.items.map((i) => i.compactLine).join('، ');
 
     final d = KDesign.of(context);
     return Container(

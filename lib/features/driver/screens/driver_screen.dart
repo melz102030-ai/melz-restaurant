@@ -636,11 +636,13 @@ class _CurrentOrderCardState extends ConsumerState<_CurrentOrderCard> {
               padding: const EdgeInsets.symmetric(vertical: 3),
               child: Row(
                 children: [
-                  Text('×${item.shownQuantity}',
-                      style: TextStyle(color: AppColors.purple, fontWeight: FontWeight.bold)),
-                  const SizedBox(width: 8),
+                  if (!item.countsByUnits) ...[
+                    Text('×${item.shownQuantity}',
+                        style: TextStyle(color: AppColors.purple, fontWeight: FontWeight.bold)),
+                    const SizedBox(width: 8),
+                  ],
                   Expanded(
-                    child: Text(item.name,
+                    child: Text(item.rowTitle,
                         style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
                   ),
                 ],

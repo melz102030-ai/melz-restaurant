@@ -302,7 +302,8 @@ class _MenuItemTile extends ConsumerWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  '${item.categoryName} · ${item.price.toStringAsFixed(2)} ${AppStrings.sar}',
+                  // صنف بحجم أو أصناف: سعره من خياراته ("من 7")، فسعره الأساسي المخزن صفر
+                  '${item.categoryName} · ${item.priceGroup != null ? item.menuPriceText : item.price.toStringAsFixed(2)} ${AppStrings.sar}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(color: AppColors.textHint, fontSize: 11),
@@ -692,6 +693,15 @@ class _MenuItemDialogState extends ConsumerState<_MenuItemDialog>
         return;
       }
     }
+    // صنف لا يُحسب له أي سعر (مثلاً حُذفت مجموعة حجمه من برجر سعره من الحجم) يُباع
+    // مجاناً، فلا يُحفظ. والخادم يرفض طلبه أيضاً
+    final chargedBase = _excludeBasePrice || priceGroups.isNotEmpty
+        ? 0.0
+        : (discount != null && discount > 0 ? price * (1 - discount / 100) : price);
+    if (MenuItemModel.minimumUnitPriceOf(chargedBase: chargedBase, groups: _optionGroups) <= 0) {
+      setState(() => _saveError = 'الصنف بلا سعر: أضف سعره أو مجموعة حجم بأسعارها');
+      return;
+    }
     int? calories;
     if (_caloriesCtrl.text.trim().isNotEmpty) {
       calories = parseWholeNumber(_caloriesCtrl.text);
@@ -713,12 +723,14 @@ class _MenuItemDialogState extends ConsumerState<_MenuItemDialog>
         description: _descCtrl.text.trim(),
         categoryId: _selectedCategoryId!,
         categoryName: _selectedCategoryName!,
-        price: price,
+        // مع مجموعة حجم أو أصناف لا يُستخدم السعر الأساسي، فيُحفظ صفراً: صفحة إدارة
+        // قديمة لا تعرف نوع المجموعة لو حفظت الصنف لا تضيفه فوق سعر الحجم
+        price: priceGroups.isNotEmpty ? 0 : price,
         imageUrl: finalImageUrl,
         // تعديل صنف موجود: توفره يتغير عبر الخادم بعد الحفظ، فيصل تنبيهه باسم من أوقفه
         isAvailable: widget.item != null && !widget.isDuplicate ? widget.item!.isAvailable : _isAvailable,
         sortOrder: widget.item?.sortOrder ?? 0,
-        discountPercent: discount,
+        discountPercent: priceGroups.isNotEmpty ? null : discount,
         optionGroups: _optionGroups,
         isBestSeller: _isBestSeller,
         isNew: _isNew,
@@ -1495,6 +1507,8 @@ class _OptionGroupDialogState extends State<_OptionGroupDialog> {
           for (final o in _options) o.copyWith(priceAdjustment: o.priceAdjustment + delta),
         ];
       }
+      // الرجوع إلى "عادية": علامة + تعود (كانت مخفية إجبارياً مع الحجم والأصناف)
+      if (!wantsBase && _kind != OptionGroupKind.normal) _hidePlus = false;
       _includesBase = wantsBase;
       _kind = kind;
     });

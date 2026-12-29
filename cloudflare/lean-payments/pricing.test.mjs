@@ -196,7 +196,8 @@ test("طلب 1511: برجر دجاج سنجل ×2 بدون خس يظهر ×2 ل�
     assert.equal(r.items[0].displayQuantity, undefined, `${id}: "بدون خس" لا تُعدّ برجراً`);
   }
   const old = price(chickenOrder("chk")).items[0].selectedOptions;
-  assert.deepEqual(old[0].selectedNames, ["×2 سنجل"], "صنف قديم بلا نوع يبقى عرضه كما كان");
+  // الاختيار الواحد بلا رقم أبداً (فحص 2026-12-30): "×2 سنجل" كانت تُقرأ أربع حبات
+  assert.deepEqual(old[0].selectedNames, ["سنجل"], "صنف قديم بلا نوع: الاختيار الواحد بلا رقم");
   assert.equal(old[0].kind, undefined);
   const sized = price(chickenOrder("chk2")).items[0].selectedOptions;
   assert.deepEqual(sized[0].selectedNames, ["سنجل"], "الحجم بلا رقم، عدده عدد الصنف");
@@ -641,4 +642,95 @@ test("مجموعة خيارات مكررة في بيانات قديمة تُحس
   });
   assert.equal(r.items[0].selectedOptions.length, 1);
   assert.equal(r.total, 23);
+});
+
+// ── فحص 2026-12-30 المستقل لنوع المجموعة ──────────────────────────────────────
+
+test("فحص: صنف بلا سعر يُرفض (حُذفت مجموعة حجم برجر سعره من الحجم)", () => {
+  const noSize = { ...legacyChicken, id: "nosize", optionGroups: burgerGroups().slice(1) };
+  const r = () =>
+    priceOrder({
+      request: { paymentMethod: "cash", orderType: "pickup", items: [{ itemId: "nosize", quantity: 1, options: [] }] },
+      settings: OPEN_SETTINGS, zones: [], itemsById: new Map([["nosize", noSize]]), combosById: new Map(),
+    });
+  rejectsWith(r, "item-unpriced");
+  // مع إضافة مدفوعة فقط يبقى سعره موجباً فيُقبل بسعرها (سلوك قائم، لا يُباع مجاناً)
+  const withCheese = priceOrder({
+    request: { paymentMethod: "cash", orderType: "pickup", items: [{ itemId: "nosize", quantity: 1, options: [{ groupId: "add", selectedIds: ["cheese"] }] }] },
+    settings: OPEN_SETTINGS, zones: [], itemsById: new Map([["nosize", noSize]]), combosById: new Map(),
+  });
+  assert.equal(withCheese.total, 2);
+});
+
+test("فحص: الاختيار الواحد بلا رقم مع كمية أكبر من 1: «(برجر دجاج، دبل)» لا «×2 برجر دجاج»", () => {
+  const lgTyped = {
+    ...lgNew,
+    id: "lg3",
+    optionGroups: [
+      {
+        id: "type", name: "النوع", type: "single", required: true,
+        options: [{ id: "chk", name: "برجر دجاج", priceAdjustment: 0 }],
+      },
+      lgNew.optionGroups[0],
+    ],
+  };
+  const r = priceOrder({
+    request: {
+      paymentMethod: "cash", orderType: "pickup",
+      items: [{ itemId: "lg3", quantity: 2, options: [{ groupId: "type", selectedIds: ["chk"] }, { groupId: "lgs", selectedIds: ["d"] }] }],
+    },
+    settings: OPEN_SETTINGS, zones: [], itemsById: new Map([["lg3", lgTyped]]), combosById: new Map(),
+  });
+  assert.equal(r.total, 30);
+  assert.deepEqual(r.items[0].selectedOptions.map((o) => o.selectedNames), [["برجر دجاج"], ["دبل"]]);
+  assert.ok(r.items[0].selectedOptions.every((o) => o.isSingle));
+});
+
+test("فحص: مجموعة الحجم اختيار واحد في الخادم، ومجموعتا سعر في صنف واحد تُرفضان", () => {
+  const multiSize = {
+    ...sizedChicken,
+    id: "ms",
+    optionGroups: [{ ...burgerGroups("size")[0], type: "multiple", allowQuantity: true }],
+  };
+  const items = new Map([["ms", multiSize]]);
+  const order = (opts) => () =>
+    priceOrder({
+      request: { paymentMethod: "cash", orderType: "pickup", items: [{ itemId: "ms", quantity: 1, options: opts }] },
+      settings: OPEN_SETTINGS, zones: [], itemsById: items, combosById: new Map(),
+    });
+  rejectsWith(order([{ groupId: "sz", selectedIds: ["single", "double"] }]), "invalid-option");
+  rejectsWith(order([{ groupId: "sz", selectedIds: ["single*2"] }]), "invalid-option");
+  const twoGroups = {
+    ...sizedChicken,
+    id: "tg",
+    optionGroups: [burgerGroups("size")[0], { ...sauces.optionGroups[0], id: "u" }],
+  };
+  rejectsWith(
+    () =>
+      priceOrder({
+        request: {
+          paymentMethod: "cash", orderType: "pickup",
+          items: [{ itemId: "tg", quantity: 1, options: [{ groupId: "sz", selectedIds: ["single"] }, { groupId: "u", selectedIds: ["garlic"] }] }],
+        },
+        settings: OPEN_SETTINGS, zones: [], itemsById: new Map([["tg", twoGroups]]), combosById: new Map(),
+      }),
+    "item-misconfigured"
+  );
+});
+
+test("فحص: نصيب صنف مسعّر بحجمه في وجبة مستقلة من أصغر حجم متوفر، لا صفر", () => {
+  const items = new Map([
+    ["lg2", lgNew],
+    ["fries", { id: "fries", name: "بطاطس", price: 3 }],
+  ]);
+  const meal = { id: "m", name: "وجبة", price: 13, items: [{ itemId: "lg2" }, { itemId: "fries" }] };
+  const order = {
+    ...priceOrder({
+      request: { paymentMethod: "cash", orderType: "pickup", combos: [{ comboId: "m", quantity: 1 }] },
+      settings: OPEN_SETTINGS, zones: [], itemsById: items, combosById: new Map([["m", meal]]),
+    }),
+    status: "confirmed",
+  };
+  assert.deepEqual(order.items.slice(1).map((i) => i.comboShare), [10, 3]);
+  assert.equal(without(order, "lg2").total, 3, "نفدت اللغوصة: يبقى نصيب البطاطس فقط");
 });
