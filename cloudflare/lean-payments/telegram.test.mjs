@@ -803,3 +803,17 @@ test("نتيجة المطابقة كل ليلة: السليمة رسالة وا�
   await runAlerts(off.ctx);
   assert.equal(off.s.sent.length, 0);
 });
+
+test("سطر الصنف في البوت: الحجم بين قوسين، والأصناف بلا عدد مجمّع، والقديم كما كان", async () => {
+  const { itemSummary } = await import("./telegram.js");
+  assert.equal(
+    itemSummary({ name: "برجر لحم", quantity: 2, selectedOptions: [{ kind: "size", selectedNames: ["سنجل"] }] }),
+    "• 2 × برجر لحم (سنجل)"
+  );
+  assert.equal(
+    itemSummary({ name: "صوصات", quantity: 1, displayQuantity: 3, selectedOptions: [{ kind: "units", selectedNames: ["×2 صوص ثوم", "×1 صوص حراق"] }] }),
+    "• صوصات (×2 صوص ثوم، ×1 صوص حراق)"
+  );
+  assert.equal(itemSummary({ name: "ماء", quantity: 3, selectedOptions: [] }), "• 3 × ماء");
+  assert.equal(itemSummary({ name: "صوصات", quantity: 1, displayQuantity: 8 }), "• 8 × صوصات");
+});
