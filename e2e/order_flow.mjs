@@ -244,7 +244,10 @@ async function customerPlacesOrder(browser, phone) {
   await page.evaluate(() => { window.location.hash = "#/cart"; });
   await waitForLabel(page, /×5 صوص كوكتيل/);
   await waitForLabel(page, /×3 صوص كاتشب/);
-  await waitForLabel(page, /الكمية: 8/);
+  // صنف من نوع "أصناف": لا كمية مجمّعة في السلة، والعدد في أسطر الصوصات فقط
+  await waitForLabel(page, /8\.00 ر\.س/);
+  const cartLabels = (await semantics(page)).map((n) => n.text).join(" ");
+  assert.ok(!/الكمية: 8/.test(cartLabels), "السلة تعرض كمية مجمّعة للصوصات");
 
   step = "العميل: الدخول برقم الجوال ورمز التحقق";
   await tapElement(page, /إتمام الطلب.*8\.00/);
