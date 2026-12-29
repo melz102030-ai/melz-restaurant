@@ -20,8 +20,21 @@ function qel(tag, cls) { var e = document.createElement(tag); if (cls) e.classNa
 function sar(p) { return p.toFixed(2) + ' ر.س'; }
 // الصنف الذي لا يُحتسب سعره الأساسي يتحدد مبلغه من خياراته، فلا يُعرض له سعر ثابت
 function priceLabel(item) {
+  // صنف بمجموعة حجم أو أصناف: أقل سعر متوفر فيها ("من 7")
+  if (item.fromPrice !== null) return 'من ' + item.fromPrice.toFixed(0) + ' ر.س';
   if (item.excludeBasePrice && item.hidePrice) return '';
   return item.excludeBasePrice ? 'حسب الاختيار' : sar(item.price);
+}
+// أقل سعر متوفر في مجموعة الحجم أو الأصناف، null لصنف بلا هذه المجموعة، و0 إن توقفت كلها
+function fromPrice(x) {
+  var groups = Array.isArray(x.optionGroups) ? x.optionGroups : [];
+  var g = groups.filter(function(gr){ return gr && (gr.kind === 'size' || gr.kind === 'units'); })[0];
+  if (!g) return null;
+  var prices = (g.options || [])
+    .filter(function(o){ return o && o.isAvailable !== false; })
+    .map(function(o){ return parseFloat(o.priceAdjustment) || 0; })
+    .filter(function(p){ return p > 0; });
+  return prices.length ? Math.min.apply(null, prices) : 0;
 }
 function esc(str) {
   return String(str || '')
@@ -137,12 +150,14 @@ function loadMenu() {
           id:d.id, name:x.name||'', description:x.description||'',
           price:parseFloat(x.price||0)*(1-(parseFloat(x.discountPercent)||0)/100),
           excludeBasePrice:x.excludeBasePrice===true,
+          fromPrice:fromPrice(x),
           hidePrice:x.hidePrice===true,
           imageUrl:x.imageUrl||null, categoryId:x.categoryId||'',
           isAvailable:x.isAvailable!==false, isBestSeller:!!x.isBestSeller,
         };
       })
-      .filter(function(i){ return i.isAvailable; });
+      // صنف كل أحجامه أو أصنافه موقوفة لا يُطلب، فلا يظهر كما الصنف الموقوف
+      .filter(function(i){ return i.isAvailable && i.fromPrice !== 0; });
   });
   Promise.all([catP,itemP]).then(renderMenu).catch(function(){
     $('menuLoading').innerHTML = '<div style="font-size:26px;margin-bottom:10px">⚠️</div>تعذّر تحميل القائمة';

@@ -196,7 +196,8 @@ test("طلب 1511: برجر دجاج سنجل ×2 بدون خس يظهر ×2 ل�
     assert.equal(r.items[0].displayQuantity, undefined, `${id}: "بدون خس" لا تُعدّ برجراً`);
   }
   const old = price(chickenOrder("chk")).items[0].selectedOptions;
-  assert.deepEqual(old[0].selectedNames, ["×2 سنجل"], "صنف قديم بلا نوع يبقى عرضه كما كان");
+  // الاختيار الواحد بلا رقم أبداً (فحص 2026-12-30): "×2 سنجل" كانت تُقرأ أربع حبات
+  assert.deepEqual(old[0].selectedNames, ["سنجل"], "صنف قديم بلا نوع: الاختيار الواحد بلا رقم");
   assert.equal(old[0].kind, undefined);
   const sized = price(chickenOrder("chk2")).items[0].selectedOptions;
   assert.deepEqual(sized[0].selectedNames, ["سنجل"], "الحجم بلا رقم، عدده عدد الصنف");

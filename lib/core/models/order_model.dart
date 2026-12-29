@@ -212,6 +212,31 @@ class OrderItem {
   // بلا رقم مجمّع بجانب اسمه
   bool get countsByUnits => selectedOptions.any((o) => o.isUnits);
 
+  // اسم الصنف كما في الفاتورة: الحجم بين قوسين بجانبه ("برجر لحم (سنجل)")
+  String get titleWithSize {
+    final sizes = selectedOptions.where((o) => o.isSize).expand((o) => o.selectedNames).toList();
+    return sizes.isEmpty ? name : '$name (${sizes.join('، ')})';
+  }
+
+  // خيارات مجموعة الأصناف بعددها ("×2 صوص ثوم، ×1 صوص حراق")، أو null لغيرها
+  String? get unitsLine {
+    final units = selectedOptions.where((o) => o.isUnits).expand((o) => o.selectedNames).toList();
+    return units.isEmpty ? null : units.join('، ');
+  }
+
+  // عنوان الصنف في الأسطر المختصرة (التتبع والإدارة والمندوب): الحجم بين قوسين،
+  // والأصناف بعدد كل خيار لأن الصنف نفسه بلا عدد مجمّع
+  String get rowTitle {
+    final units = unitsLine;
+    return units != null ? '$name ($units)' : titleWithSize;
+  }
+
+  // سطر مختصر واحد: "برجر لحم (سنجل) ×2" أو "صوصات (×2 صوص ثوم، ×1 صوص حراق)"
+  String get compactLine {
+    final units = unitsLine;
+    return units != null ? '$name ($units)' : '$titleWithSize ×$shownQuantity';
+  }
+
   String get optionsSummary => selectedOptions
       .where((o) => o.selectedNames.isNotEmpty)
       .map((o) => '${o.groupName}: ${o.summary}')

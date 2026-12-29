@@ -27,7 +27,7 @@ Future<OrderToCartResult> addOrderToCart(
   final cart = ref.read(cartProvider.notifier);
   final comboCart = ref.read(comboCartProvider.notifier);
   MenuItemModel? liveItem(String id) =>
-      catalog.where((m) => m.id == id && m.isAvailable).firstOrNull;
+      catalog.where((m) => m.id == id && m.orderable).firstOrNull;
 
   var added = 0;
   final skipped = <String>[];
@@ -89,8 +89,12 @@ Future<OrderToCartResult> addOrderToCart(
         final m = RegExp(r'^×(\d+) (.*)$').firstMatch(n);
         final old = RegExp(r'^(.*) ×(\d+)$').firstMatch(n);
         if (m != null) {
-          final perUnit = current.pricedByOptions ? oi.quantity : 1;
-          qtyByName[m.group(2)!] = int.parse(m.group(1)!) ~/ perUnit;
+          // الضرب في الكمية تحدده طريقة حفظ الطلب نفسه لا الصنف الآن: صنف حُوّل
+          // لاحقاً إلى "حجم" (لغوصة) طلبه القديم محفوظ بعدد الحبة الواحدة
+          final multiplied = current.excludeBasePrice || oi.selectedOptions.any((o) => o.kind != null);
+          final perUnit = multiplied ? oi.quantity : 1;
+          final perOne = int.parse(m.group(1)!) ~/ perUnit;
+          qtyByName[m.group(2)!] = perOne < 1 ? 1 : perOne;
         } else if (old != null) {
           qtyByName[old.group(1)!] = int.parse(old.group(2)!);
         } else {

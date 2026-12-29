@@ -642,18 +642,20 @@ class _AdminOrderCardState extends State<_AdminOrderCard> {
                       padding: const EdgeInsets.symmetric(vertical: 3),
                       child: Row(
                         children: [
-                          Text(
-                            '×${item.shownQuantity}',
-                            style: TextStyle(
-                              color: AppColors.purple,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 13,
+                          if (!item.countsByUnits) ...[
+                            Text(
+                              '×${item.shownQuantity}',
+                              style: TextStyle(
+                                color: AppColors.purple,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13,
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 10),
+                            const SizedBox(width: 10),
+                          ],
                           Expanded(
                             child: Text(
-                              item.name,
+                              item.rowTitle,
                               style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
                             ),
                           ),

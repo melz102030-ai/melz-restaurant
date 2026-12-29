@@ -46,7 +46,7 @@ class MenuItemListCard extends ConsumerWidget {
           .where((i) => i.item.id == item.id)
           .fold(0, (s, c) => s + c.shownQuantity),
     ));
-    final available = item.isAvailable;
+    final available = item.orderable;
     final d = KDesign.of(context);
     // نمط الملصق بلا حلقة متوهجة: الشارة "جديد/الأكثر مبيعاً" على الصورة تكفي
     final glowColor = available && !d.modern ? _badgeGlowColor(item) : null;
@@ -309,7 +309,7 @@ class MenuItemGridCard extends ConsumerWidget {
           .where((i) => i.item.id == item.id)
           .fold(0, (s, c) => s + c.shownQuantity),
     ));
-    final available = item.isAvailable;
+    final available = item.orderable;
     final d = KDesign.of(context);
     final glowColor = available && !d.modern ? _badgeGlowColor(item) : null;
     final radius = d.modern ? KDesign.radius : 18.0;
@@ -1471,8 +1471,10 @@ class _ItemOptionsViewState extends ConsumerState<ItemOptionsView> {
             // صنف لا يُحتسب سعره وفيه مجموعة بزيادة العدد: الكمية هي عدد كل خيار أعلاه،
             // فلا عدّاد عام له. وبلا مجموعة كهذه يبقى العدّاد العام كأي صنف
             // وصنف بمجموعة أصناف (الصوصات) عدده من خياراتها وحدها
+            // والصنف الذي فيه مجموعة حجم يبقى بعدّاده حتى لو قبلت إحدى إضافاته العدد
             if (!widget.item.countsByUnits &&
-                (!widget.item.excludeBasePrice ||
+                (widget.item.priceGroup != null ||
+                    !widget.item.excludeBasePrice ||
                     !widget.item.optionGroups.any((g) => g.allowQuantity))) ...[
               _QtyRow(
                 qty: _qty,

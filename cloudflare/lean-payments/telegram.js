@@ -636,6 +636,17 @@ async function restaurant({ env, store, now }) {
   ].join("\n");
 }
 
+// سطر الصنف كما في الفاتورة: الحجم بين قوسين بجانب الاسم، والأصناف (الصوصات) بلا
+// عدد مجمّع وكل خيار بعدده. الطلب القديم بلا نوع يبقى كما كان
+export function itemSummary(i) {
+  const opts = Array.isArray(i.selectedOptions) ? i.selectedOptions : [];
+  const units = opts.filter((o) => o?.kind === "units").flatMap((o) => o.selectedNames ?? []);
+  if (units.length) return `• ${i.name} (${units.join("، ")})`;
+  const sizes = opts.filter((o) => o?.kind === "size").flatMap((o) => o.selectedNames ?? []);
+  const label = sizes.length ? `${i.name} (${sizes.join("، ")})` : i.name;
+  return `• ${i.displayQuantity ?? i.quantity} × ${label}`;
+}
+
 async function oneOrder({ store }, n) {
   const o = await store.getOrderByNumber(n);
   if (!o) return `لا يوجد طلب برقم ${n}`;
@@ -644,7 +655,7 @@ async function oneOrder({ store }, n) {
   return [
     `الطلب ${number(o)} · ${STATUSES[o.status] ?? o.status}`,
     `${o.orderType === "delivery" ? "توصيل" : "استلام"} · ${money(o.total)} · ${METHODS[o.paymentMethod] ?? ""} · ${paid}`,
-    ...(o.items ?? []).slice(0, 25).map((i) => `• ${i.displayQuantity ?? i.quantity} × ${i.name}`),
+    ...(o.items ?? []).slice(0, 25).map(itemSummary),
     o.refundedAmount > 0 && `استُرجع ${money(o.refundedAmount)}`,
     o.manualRefundedAmount > 0 && `حُوّل للعميل ${money(o.manualRefundedAmount)}`,
     due > 0 && `يُسترجع للعميل ${money(due)}${byHand(o) ? " بتحويل منكم" : ""}`,
