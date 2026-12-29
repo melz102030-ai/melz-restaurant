@@ -30,6 +30,9 @@ import {
   checkRestaurantState, processItemsAvailability, processKitchenHeartbeat, processMaintenance, processRestaurantStatus,
 } from "./staff-actions.js";
 import { handleUpdate, processTelegramSettings, quotaDayStart, runAlerts, validWebhook } from "./telegram.js";
+import {
+  alshrouqClient, deliveryConfig, processDeliverySettings, processDeliverySync, processDeliveryWebhook, runDeliveryCheck,
+} from "./delivery.js";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -641,6 +644,38 @@ function firestoreStore(env, tokenSource) {
     listTicketsSince: (since) => queryDocs("support_tickets", filter("createdAt", "GREATER_THAN_OR_EQUAL", since), 50),
     listOpenReconciliations: () => queryDocs("reconciliations", all(filter("status", "EQUAL", "diff"), isNull("reviewedAt")), 5),
     getSettings: async () => (await getDoc("/settings/restaurant")) ?? {},
+    // ربط التوصيل (D-050): المفتاح في مستند للخادم وحده (القواعد ترفض الافتراضي)، فلا يقرؤه عميل
+    getDeliverySettings: () => getDoc("/integrations/delivery"),
+    saveDeliverySettings: async (fields) => {
+      const res = await fsFetch(env, await token(), "/integrations/delivery", { method: "PATCH", body: JSON.stringify({ fields: toFsFields(fields) }) });
+      if (!res.ok) throw new Error(`delivery-settings-save-failed: ${res.status}`);
+    },
+    // قفل إرسال الطلب لشركة التوصيل: يُنشأ بشرط عدم الوجود، وقفل منتهٍ (عامل توقف) يُستبدل
+    // بشرط أنه لم يتغير منذ قرأناه، فلا يأخذه اثنان معاً
+    claimDispatch: async (orderId, now, lockMs) => {
+      const path = `delivery_dispatch/${orderId}`;
+      const until = new Date(now.getTime() + lockMs);
+      if (await createDoc(path, { until })) return true;
+      const res = await fsFetch(env, await token(), `/${path}`);
+      if (res.status === 404) return createDoc(path, { until });
+      if (!res.ok) throw new Error(`dispatch-lock-read-failed: ${res.status}`);
+      const doc = await res.json();
+      if (new Date(docFields(doc.fields).until ?? 0) > now) return false;
+      const commit = await fsFetch(env, await token(), ":commit", {
+        method: "POST",
+        body: JSON.stringify({ writes: [{ update: { name: `${docRoot}/${path}`, fields: toFsFields({ until }) }, currentDocument: { updateTime: doc.updateTime } }] }),
+      });
+      if (commit.ok) return true;
+      if (/FAILED_PRECONDITION/.test(await commit.text())) return false;
+      throw new Error("dispatch-lock-claim-failed");
+    },
+    releaseDispatch: async (orderId) => {
+      const res = await fsFetch(env, await token(), `/delivery_dispatch/${orderId}`, { method: "DELETE" });
+      if (!res.ok && res.status !== 404) throw new Error(`dispatch-lock-release-failed: ${res.status}`);
+    },
+    // حقل واحد لكل استعلام، فيكفيه الفهرس التلقائي
+    listDispatchCandidates: () => queryDocs("orders", filter("status", "IN", ["preparing", "ready"]), 50),
+    listActiveDeliveries: () => queryDocs("orders", isTrue("delivery.active"), 50),
     getOrderByNumber: async (n) => (await queryDocs("orders", filter("orderNumber", "EQUAL", n), 1))[0] ?? null,
   };
 }
@@ -1059,6 +1094,69 @@ async function handleRefund(request, env, process = processRefund) {
 }
 
 const MAX_WEBHOOK_BYTES = 64 * 1024;
+
+// ─── ربط التوصيل مع الشروق (delivery.js، D-050) ─────────────────────────────
+
+const deliveryContext = (env, store) => {
+  const cfg = deliveryConfig(env);
+  return { env, store, cfg, client: cfg ? alshrouqClient(cfg) : null, now: new Date() };
+};
+
+async function handleDeliveryStaff(request, env, process) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: "invalid-body" }, 400);
+  }
+  const caller = await verifiedCustomer(request, env);
+  if (caller.error) return caller.error;
+  try {
+    const store = firestoreStore(env, () => getFirestoreAdminToken(env));
+    const { status, body: out } = await process(
+      { profile: caller.staffProfile, body, orderId: body?.orderId, manual: body?.manual }, deliveryContext(env, store));
+    return json(out, status);
+  } catch (e) {
+    console.error("delivery-staff-failed", String(e).slice(0, 200));
+    return json({ error: "delivery-failed", message: "تعذّر الاتصال بشركة التوصيل، حاول مجدداً" }, 502);
+  }
+}
+
+async function handleDeliveryWebhook(request, env) {
+  if (Number(request.headers.get("Content-Length") || 0) > MAX_WEBHOOK_BYTES) return json({ error: "too-large" }, 413);
+  let event;
+  try {
+    const text = await request.text();
+    if (text.length > MAX_WEBHOOK_BYTES) return json({ error: "too-large" }, 413);
+    event = JSON.parse(text);
+  } catch {
+    return json({ error: "invalid-body" }, 400);
+  }
+  try {
+    // التوكن يُطلب عند أول قراءة فقط، أي بعد التحقق من المفتاح
+    let tokenPromise;
+    const lazyToken = { then: (ok, fail) => (tokenPromise ??= getFirestoreAdminToken(env)).then(ok, fail) };
+    const store = firestoreStore(env, lazyToken);
+    const { status, body } = await processDeliveryWebhook(
+      { authorization: request.headers.get("Authorization"), event }, { env, store, now: new Date() });
+    return json(body, status);
+  } catch (e) {
+    console.error("delivery-webhook-failed", String(e).slice(0, 200));
+    return json({ error: "internal" }, 500);
+  }
+}
+
+// كل دقيقة، ولا يقرأ شيئاً قبل إعداد الربط (رقم الفرع والمفتاح) لهذا الخادم
+async function runDeliveryScheduled(env) {
+  if (!deliveryConfig(env)) return;
+  try {
+    const store = firestoreStore(env, () => getFirestoreAdminToken(env));
+    const results = await runDeliveryCheck(deliveryContext(env, store));
+    if (results.length) console.log("delivery-check", JSON.stringify(results));
+  } catch (e) {
+    console.error("delivery-check-failed", String(e).slice(0, 200));
+  }
+}
 
 async function handleMoyasarWebhook(request, env) {
   if (Number(request.headers.get("Content-Length") || 0) > MAX_WEBHOOK_BYTES) {
@@ -1912,6 +2010,9 @@ export default {
     if (url.pathname === "/telegram/settings") return handleTelegramSettings(request, env);
     if (url.pathname === "/telegram/webhook") return handleTelegramWebhook(request, env);
     if (url.pathname === "/payments/moyasar/webhook") return handleMoyasarWebhook(request, env);
+    if (url.pathname === "/delivery/sync") return handleDeliveryStaff(request, env, processDeliverySync);
+    if (url.pathname === "/delivery/settings") return handleDeliveryStaff(request, env, processDeliverySettings);
+    if (url.pathname === "/delivery/alshrouq/webhook") return handleDeliveryWebhook(request, env);
     return json({ error: "not-found" }, 404);
   },
 
@@ -1922,6 +2023,7 @@ export default {
     ctx.waitUntil(checkRestaurantState({ store: firestoreStore(env, () => getFirestoreAdminToken(env)) })
       .catch((e) => console.error("restaurant-state-failed", String(e).slice(0, 200))));
     if (env.TELEGRAM_BOT_TOKEN && tick !== 0) ctx.waitUntil(runTelegramAlerts(env, tick === 1));
+    ctx.waitUntil(runDeliveryScheduled(env));
     if (!onlinePaymentsMode(env)) return;
     ctx.waitUntil(runPendingPaymentsCheck(env));
     ctx.waitUntil(runNightlyReconciliation(env));

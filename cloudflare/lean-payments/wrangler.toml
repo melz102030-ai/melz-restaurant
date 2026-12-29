@@ -17,6 +17,9 @@ FIREBASE_PROJECT_ID = "melz-restaurant"
 ONLINE_PAYMENTS = "live"
 # زر «فتح الاسترجاع» في تنبيهات تيليجرام
 ADMIN_URL = "https://melz-admin.vercel.app"
+# ربط التوصيل مع الشروق (D-050). لا يعمل حتى يُضاف رقم الفرع الحقيقي هنا (ALSHROUQ_BRANCH_ID)
+# والسران ALSHROUQ_TOKEN وALSHROUQ_WEBHOOK_TOKEN في Cloudflare، ثم يُشغَّل من الإدارة
+ALSHROUQ_BASE_URL = "https://alshrouqdelivery.com/api/integration/"
 
 # مطعم كبابجي: نفس الكود بمشروعه وتخزينه. ينشر بـ: npx wrangler deploy --env kababjik
 # (المتغيرات والتخزين لا تُورث بين البيئات في wrangler، فتُعرَّف كاملة هنا)
@@ -62,3 +65,6 @@ ADMIN_URL = "https://melz-staging-admin.web.app"
 STAGING_FIXED_OTP = "1111"
 # الدفع الإلكتروني بمفاتيح ميسر التجريبية (المرحلة 2). لا يعمل إلا على مشروع -staging (payments.js)
 ONLINE_PAYMENTS = "test"
+# ربط التوصيل على بيئة التجربة عند الشروق وفرعها التجريبي (D-050). السران في Cloudflare
+ALSHROUQ_BASE_URL = "https://staging.alshrouqsse.org/api/integration/"
+ALSHROUQ_BRANCH_ID = "9999927653021"

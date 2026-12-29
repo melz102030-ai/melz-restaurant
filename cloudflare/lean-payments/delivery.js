@@ -1,0 +1,437 @@
+// ربط التوصيل مع شركة المناديب (الشروق إكسبرس، D-050). طلب التوصيل يُرسل لهم تلقائياً عند
+// قبوله، وحالاتهم تصل إلى رابطنا فتتقدم حالة الطلب عندنا. العميل لا يرى شيئاً من هذا.
+// المال: رسومهم من محفظة المطعم، والعميل يدفع فاتورتنا فقط. فالكاش يُرسل بإجمالي الفاتورة،
+// والمدفوع مسبقاً بصفر. ولا يمس أي حقل مالي في الطلب.
+// المخزن والاتصال بهم يُمرَّران، فتُختبر بلا Firestore ولا شبكة.
+import { hasAdminPermission } from "./staff.js";
+
+const reply = (status, body) => ({ status, body });
+const ID_RE = /^[\w-]{1,128}$/;
+
+// حالاتهم الموثقة. الرتبة تمنع رجوع الحالة إن وصل إشعار قديم بعد أحدث منه
+export const STATUS = {
+  1: { rank: 1, label: "أُرسل للمندوب" },
+  23: { rank: 1, label: "أُرسل للمندوب" },
+  2: { rank: 1, label: "بانتظار قبول مندوب" },
+  17: { rank: 2, label: "المندوب قبل" },
+  16: { rank: 3, label: "المندوب في المطعم" },
+  6: { rank: 4, label: "استلم الطلب" },
+  8: { rank: 5, label: "المندوب عند العميل" },
+  9: { rank: 6, label: "تم التوصيل" },
+  10: { rank: 9, label: "ألغته شركة التوصيل", cancelled: true },
+  21: { rank: 0, label: "إلغاء قيد المعالجة" },
+  22: { rank: 0, label: "إلغاء قيد المعالجة" },
+};
+const PICKED_UP = 4;
+const DELIVERED = 6;
+
+const OUR_RANK = { pending: 0, confirmed: 1, preparing: 2, ready: 3, outForDelivery: 4, delivered: 5, cancelled: 9 };
+const DISPATCH_STATUSES = new Set(["preparing", "ready"]);
+export const MAX_ATTEMPTS = 5;
+const BACKOFF_MIN = [1, 2, 5, 10, 15];
+const STALE_MS = 3 * 60_000;
+const LOCK_MS = 60_000;
+const PER_TICK = 5;
+
+// ─── الإعداد ────────────────────────────────────────────────────────────────
+// الرابط ورقم الفرع متغيرات في wrangler.toml، والمفتاح سر يضعه المالك (ALSHROUQ_TOKEN).
+// بدون أحدها لا يُرسل شيء
+export function deliveryConfig(env) {
+  const baseUrl = String(env.ALSHROUQ_BASE_URL ?? "").trim();
+  const branchId = String(env.ALSHROUQ_BRANCH_ID ?? "").trim();
+  const token = String(env.ALSHROUQ_TOKEN ?? "").trim();
+  if (!/^https:\/\//.test(baseUrl) || !/^\d{1,20}$/.test(branchId) || !/^[\w.~-]{8,512}$/.test(token)) return null;
+  return { baseUrl: baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`, branchId: Number(branchId), token };
+}
+
+export const isStagingProvider = (env) => /staging/.test(String(env.ALSHROUQ_BASE_URL ?? ""));
+
+// ─── بناء الطلب ─────────────────────────────────────────────────────────────
+
+// صيغة الجوال عندهم غير موثقة بدقة (مثال 501234567). كل التحويل هنا، فتغييرها سطر واحد
+export function formatPhone(raw) {
+  let d = String(raw ?? "").replace(/\D/g, "");
+  if (d.startsWith("00966")) d = d.slice(5);
+  else if (d.startsWith("966")) d = d.slice(3);
+  if (d.startsWith("0")) d = d.slice(1);
+  return /^5\d{8}$/.test(d) ? d : null;
+}
+
+const isOnline = (o) => o.paymentMethod === "mada" || o.paymentMethod === "applePay";
+
+// ما يحصّله المندوب من العميل: فاتورتنا كاملة في الكاش، ولا شيء في المدفوع مسبقاً.
+// المدفوع الذي لم يتأكد دفعه بعد ينتظر، فلا يخرج طلب بلا تحصيل ولا دفع
+export function collection(order) {
+  if (order.paymentMethod === "cash") {
+    const total = Math.round(Number(order.total ?? 0) * 100) / 100;
+    return total > 0 ? { paymentType: 1, value: total } : { wait: "invalid-total" };
+  }
+  if (isOnline(order) || order.paymentMethod === "manualBankTransfer") {
+    return order.paymentStatus === "paid" ? { paymentType: 3, value: 0 } : { wait: "awaiting-payment" };
+  }
+  return { fail: "unsupported-payment" };
+}
+
+const clip = (s, n) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
+
+// خانة الملاحظات تظهر للمندوب (أكدوها): رقم طلبنا ووقت الجاهزية، وملاحظة العميل إن قصرت
+export function driverDetails(order) {
+  const parts = [`طلب #${order.orderNumber ?? ""}`];
+  const mins = Number(order.estimatedMinutes);
+  if (Number.isFinite(mins) && mins > 0) parts.push(`جاهز خلال ${mins} دقيقة`);
+  const note = clip(order.notes, 120);
+  return note ? `${parts.join(" - ")}\n${note}` : parts.join(" - ");
+}
+
+export function createPayload(order, cfg) {
+  const pay = collection(order);
+  if (!pay.paymentType) return pay;
+  const phone = formatPhone(order.customerPhone);
+  if (!phone) return { fail: "invalid-phone" };
+  const lat = order.deliveryLat;
+  const lng = order.deliveryLng;
+  const coord = (v, max) => typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= max;
+  if (!coord(lat, 90) || !coord(lng, 180) || (lat === 0 && lng === 0)) return { fail: "no-location" };
+  return {
+    body: {
+      branch_id: cfg.branchId,
+      client_order_id: order.id,
+      payment_type: pay.paymentType,
+      value: pay.value,
+      customer_name: clip(order.customerName, 80) || "عميل",
+      customer_phone: phone,
+      customer_lat: lat,
+      customer_lng: lng,
+      customer_address: clip(order.deliveryAddress, 250),
+      details: driverDetails(order),
+    },
+    value: pay.value,
+    paymentType: pay.paymentType,
+  };
+}
+
+// ─── الاتصال بهم ────────────────────────────────────────────────────────────
+// المفتاح جزء من الرابط، فلا يُكتب الرابط ولا نص الرد الخام في السجل
+export function alshrouqClient(cfg, fetchImpl = fetch) {
+  const call = async (path, body) => {
+    let res;
+    try {
+      res = await fetchImpl(`${cfg.baseUrl}${cfg.token}/${path}`, {
+        method: "POST",
+        headers: { Accept: "application/json", "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    } catch {
+      return { ok: false, status: 0, data: {}, message: "network" };
+    }
+    let data = {};
+    try {
+      data = await res.json();
+    } catch {
+      data = {};
+    }
+    const message = clip(data?.message ?? data?.error ?? (typeof data?.errors === "string" ? data.errors : ""), 160);
+    return { ok: res.ok, status: res.status, data: data ?? {}, message };
+  };
+  return {
+    create: (body) => call("orders/create", body),
+    cancel: (orderId, reason) => call("orders/cancel", { order_id: String(orderId), cancellation_reason: reason }),
+    get: (orderId) => call("orders/get", { order_id: Number(orderId) }),
+  };
+}
+
+// ─── تطبيق حالة منهم على طلبنا ──────────────────────────────────────────────
+
+const driverInfo = (d) => (d && typeof d === "object"
+  ? { driverName: clip(d.name, 60) || null, driverPhone: clip(d.full_phone_number ?? d.phone, 20) || null }
+  : {});
+
+const alert = (store, now, text) => store.addStaffEvent({ type: "system", text, at: now, announced: false });
+
+// يحدّث حقول التوصيل، ويقدّم حالة طلبنا عند الاستلام والتسليم فقط. لا يرجع ولا يمس المال.
+// الطلب المدفوع إلكترونياً لا يخرج ولا يُسلَّم قبل تأكيد الدفع، كما في القواعد
+export async function applyStatus(order, event, { store, now }) {
+  const statusId = Number(event.status_id);
+  const known = STATUS[statusId];
+  const d = order.delivery ?? {};
+  const label = known?.label ?? (clip(event.status_label, 60) || `حالة ${statusId}`);
+  if (!Number.isInteger(statusId)) return { changed: false };
+  // إشعار مكرر، أو أقدم مما وصل، أو بعد إلغائهم: لا كتابة. الرتبة أعلى ما وصل، فلا تنزل
+  // بحالة «إلغاء قيد المعالجة» ولا بحالة غير معروفة
+  const prevRank = rankOf(d);
+  if (d.statusId === statusId || d.state === "cancelled") return { changed: false };
+  if (known && known.rank > 0 && !known.cancelled && known.rank < prevRank) return { changed: false };
+
+  const next = {
+    ...d,
+    statusId,
+    statusLabel: label,
+    rank: Math.max(prevRank, known && !known.cancelled ? known.rank : 0),
+    lastUpdateAt: now,
+    ...driverInfo(event.driver),
+  };
+  const fields = {};
+  const our = order.status;
+  const paidOk = !isOnline(order) || order.paymentStatus === "paid";
+  const notes = [];
+
+  if (known?.cancelled) {
+    next.state = "cancelled";
+    next.active = false;
+    if (our !== "cancelled" && d.cancelRequested !== true) {
+      notes.push(`طلب ${num(order)}: ألغته شركة التوصيل، رتّب توصيله يدوياً`);
+    }
+  } else if (known && known.rank >= DELIVERED) {
+    next.state = "delivered";
+    next.active = false;
+    if (our !== "cancelled" && our !== "delivered") {
+      if (paidOk) Object.assign(fields, { status: "delivered", updatedAt: now });
+      else notes.push(`طلب ${num(order)}: سلّمه المندوب، والدفع الإلكتروني لم يتأكد بعد`);
+    }
+  } else if (known && known.rank >= PICKED_UP) {
+    next.state = "pickedUp";
+    if (our === "cancelled") {
+      if (!d.pickupAlerted) notes.push(`طلب ${num(order)}: ملغى عندنا والمندوب استلمه، تواصل مع شركة التوصيل`);
+      next.pickupAlerted = true;
+    } else if (OUR_RANK[our] < OUR_RANK.outForDelivery) {
+      if (paidOk) Object.assign(fields, { status: "outForDelivery", updatedAt: now });
+      else notes.push(`طلب ${num(order)}: استلمه المندوب، والدفع الإلكتروني لم يتأكد بعد`);
+    }
+  } else if (!known || known.rank === 0) {
+    next.state = d.state ?? "sent";
+    if (!known) notes.push(`طلب ${num(order)}: حالة جديدة من شركة التوصيل: ${label}`);
+  } else {
+    next.state = next.rank >= 2 ? "accepted" : "sent";
+  }
+  await store.patchOrder(order.id, { ...fields, delivery: next });
+  for (const text of notes) await alert(store, now, text);
+  return { changed: true, status: fields.status ?? null };
+}
+
+const num = (o) => `#${o.orderNumber ?? o.id}`;
+const rankOf = (d) => Number(d.rank ?? STATUS[Number(d.statusId)]?.rank ?? 0);
+
+// ─── إرسال الطلب ────────────────────────────────────────────────────────────
+
+const eligible = (order) =>
+  order.orderType === "delivery" &&
+  DISPATCH_STATUSES.has(order.status) &&
+  !(Array.isArray(order.unavailableItemIds) && order.unavailableItemIds.length > 0);
+
+// إرسال واحد للطلب. القفل (delivery_dispatch/{id}) يمنع أن يرسله المطبخ والفحص الدوري
+// في اللحظة نفسها، ورقم طلبنا عندهم (client_order_id) يمنع التكرار من جهتهم
+export async function dispatchOrder(orderId, { store, client, cfg, now, manual = false }) {
+  const settings = await store.getDeliverySettings();
+  if (settings?.enabled !== true) return { skipped: "disabled" };
+  if (!cfg) return { skipped: "not-configured" };
+  const order = await store.getOrder(orderId);
+  if (!order) return { skipped: "not-found" };
+  const d = order.delivery ?? {};
+  if (d.ref) return { skipped: "already-sent" };
+  if (d.state === "unknown") return { skipped: "needs-review" };
+  if (!eligible(order)) return { skipped: "not-eligible" };
+  if (!manual && d.nextAttemptAt && new Date(d.nextAttemptAt) > now) return { skipped: "backoff" };
+  if (!manual && Number(d.attempts ?? 0) >= MAX_ATTEMPTS) return { skipped: "gave-up" };
+
+  const payload = createPayload(order, cfg);
+  if (payload.wait) return { skipped: payload.wait };
+  if (payload.fail) {
+    if (d.error !== payload.fail) {
+      await store.patchOrder(order.id, { delivery: { ...d, state: "failed", error: payload.fail, active: false, lastUpdateAt: now } });
+      await alert(store, now, `طلب ${num(order)}: لم يُرسل لشركة التوصيل (${FAIL_TEXT[payload.fail] ?? payload.fail})`);
+    }
+    return { failed: payload.fail };
+  }
+
+  if (!(await store.claimDispatch(order.id, now, LOCK_MS))) return { skipped: "in-flight" };
+  try {
+    // من أخذ القفل قبلنا ربما أرسله للتو: نقرأ الطلب من جديد قبل الإرسال
+    const fresh = await store.getOrder(order.id);
+    if (!fresh || fresh.delivery?.ref || !eligible(fresh)) return { skipped: "already-sent" };
+    const fd = fresh.delivery ?? {};
+    const sending = createPayload(fresh, cfg);
+    if (!sending.body) return { skipped: sending.wait ?? sending.fail };
+    const attempts = Number(fd.attempts ?? 0) + 1;
+    const res = await client.create(sending.body);
+    const ref = res.data?.order_id ?? res.data?.data?.order_id;
+    if (res.ok && ref != null) {
+      await store.patchOrder(order.id, {
+        delivery: {
+          ref: String(ref),
+          state: "sent",
+          statusId: Number(res.data.status_id ?? res.data.data?.status_id ?? 1),
+          statusLabel: STATUS[Number(res.data.status_id)]?.label ?? STATUS[1].label,
+          rank: 1,
+          sentAt: now,
+          lastUpdateAt: now,
+          value: sending.value,
+          paymentType: sending.paymentType,
+          fees: Number(res.data.fees ?? res.data.data?.fees) || null,
+          attempts,
+          error: null,
+          active: true,
+        },
+      });
+      return { sent: String(ref) };
+    }
+    if (res.status === 404 && /already exists/i.test(res.message)) {
+      // أُرسل من قبل ولم يُحفظ رقمه عندنا: لا نعيد الإرسال، والموظف يراجع لوحتهم
+      await store.patchOrder(order.id, { delivery: { ...fd, state: "unknown", error: "duplicate", attempts, active: false, lastUpdateAt: now } });
+      await alert(store, now, `طلب ${num(order)}: موجود عند شركة التوصيل مسبقاً، راجعه في لوحتهم`);
+      return { failed: "duplicate" };
+    }
+    const error = res.status === 0 ? "network" : `http-${res.status}`;
+    const waitMin = BACKOFF_MIN[Math.min(attempts - 1, BACKOFF_MIN.length - 1)];
+    await store.patchOrder(order.id, {
+      delivery: {
+        ...fd,
+        state: "failed",
+        error,
+        errorMessage: res.message || null,
+        attempts,
+        nextAttemptAt: new Date(now.getTime() + waitMin * 60_000),
+        active: false,
+        lastUpdateAt: now,
+      },
+    });
+    if (attempts === 1 || attempts === MAX_ATTEMPTS) {
+      await alert(store, now, `طلب ${num(order)}: تعذّر إرساله لشركة التوصيل${attempts === MAX_ATTEMPTS ? " بعد عدة محاولات" : ""}، أعد الإرسال من المطبخ أو رتّبه يدوياً`);
+    }
+    return { failed: error };
+  } finally {
+    await store.releaseDispatch(order.id);
+  }
+}
+
+const FAIL_TEXT = {
+  "invalid-phone": "رقم جوال العميل غير صحيح",
+  "no-location": "لا يوجد موقع على الخريطة",
+  "unsupported-payment": "طريقة الدفع غير مدعومة",
+  "invalid-total": "مبلغ الطلب غير صحيح",
+};
+
+// ─── إلغاء طلب ألغيناه ──────────────────────────────────────────────────────
+// قبل الاستلام يُلغى عندهم، وبعده يُنبَّه الموظف فقط
+export async function cancelDelivery(order, { store, client, now }) {
+  const d = order.delivery ?? {};
+  if (!d.ref || d.active !== true || order.status !== "cancelled" || d.cancelRequested === true) return { skipped: true };
+  const picked = rankOf(d) >= PICKED_UP;
+  if (picked) {
+    if (!d.pickupAlerted) {
+      await store.patchOrder(order.id, { delivery: { ...d, pickupAlerted: true, lastUpdateAt: now } });
+      await alert(store, now, `طلب ${num(order)}: ملغى عندنا والمندوب استلمه، تواصل مع شركة التوصيل`);
+    }
+    return { alerted: true };
+  }
+  const res = await client.cancel(d.ref, "Branch cancel orders");
+  if (res.ok) {
+    await store.patchOrder(order.id, {
+      delivery: { ...d, cancelRequested: true, state: "cancelled", active: false, statusLabel: "أُلغي عند شركة التوصيل", lastUpdateAt: now },
+    });
+    return { cancelled: true };
+  }
+  await store.patchOrder(order.id, { delivery: { ...d, cancelRequested: true, lastUpdateAt: now } });
+  await alert(store, now, `طلب ${num(order)}: ملغى عندنا وتعذّر إلغاؤه عند شركة التوصيل، ألغه من لوحتهم`);
+  return { failed: res.status };
+}
+
+// ─── الفحص الدوري (كل دقيقة، فقط إن كان الربط مفعلاً) ─────────────────────
+// يرسل ما لم يُرسل (قبول من الإدارة مثلاً)، ويلغي ما أُلغي عندنا، ويسأل عن الطلب الذي
+// لم يصل إشعاره منذ دقائق، فلا يعلق طلب إن ضاع إشعار
+export async function runDeliveryCheck({ store, client, cfg, now }) {
+  const settings = await store.getDeliverySettings();
+  if (settings?.enabled !== true || !cfg) return [];
+  const results = [];
+  const candidates = (await store.listDispatchCandidates())
+    .filter((o) => eligible(o) && !o.delivery?.ref && o.delivery?.state !== "unknown")
+    .slice(0, PER_TICK);
+  for (const o of candidates) {
+    results.push({ id: o.id, ...(await dispatchOrder(o.id, { store, client, cfg, now })) });
+  }
+  let polls = 0;
+  for (const o of await store.listActiveDeliveries()) {
+    if (o.status === "cancelled") {
+      results.push({ id: o.id, ...(await cancelDelivery(o, { store, client, now })) });
+      continue;
+    }
+    const last = new Date(o.delivery?.lastUpdateAt ?? 0).getTime();
+    if (polls >= PER_TICK || now.getTime() - last < STALE_MS) continue;
+    polls++;
+    const res = await client.get(o.delivery.ref);
+    const data = res.data?.data ?? res.data;
+    if (res.ok && data?.status_id != null) {
+      const out = await applyStatus(o, data, { store, now });
+      if (!out.changed) await store.patchOrder(o.id, { delivery: { ...o.delivery, lastUpdateAt: now } });
+      results.push({ id: o.id, polled: true });
+    } else {
+      await store.patchOrder(o.id, { delivery: { ...o.delivery, lastUpdateAt: now } });
+    }
+  }
+  return results;
+}
+
+// ─── إشعاراتهم (Webhook) ────────────────────────────────────────────────────
+
+const enc = new TextEncoder();
+// مقارنة ثابتة الزمن، فلا يُستنتج المفتاح من سرعة الرد
+export async function sameSecret(a, b) {
+  const [x, y] = await Promise.all([a, b].map((v) => crypto.subtle.digest("SHA-256", enc.encode(String(v)))));
+  const u = new Uint8Array(x);
+  const w = new Uint8Array(y);
+  let diff = 0;
+  for (let i = 0; i < u.length; i++) diff |= u[i] ^ w[i];
+  return diff === 0;
+}
+
+export async function processDeliveryWebhook({ authorization, event }, { env, store, now }) {
+  const secret = String(env.ALSHROUQ_WEBHOOK_TOKEN ?? "");
+  const given = String(authorization ?? "").replace(/^Bearer\s+/i, "").trim();
+  if (secret.length < 24 || !given || !(await sameSecret(given, secret))) return reply(401, { error: "unauthorized" });
+  if (!event || typeof event !== "object") return reply(400, { error: "invalid-body" });
+  const id = String(event.client_order_id ?? "");
+  if (!ID_RE.test(id) || event.order_id == null) return reply(200, { ok: true, ignored: "unknown-order" });
+  const order = await store.getOrder(id);
+  // يجب أن يطابق رقم طلبهم ما حفظناه عند الإرسال
+  if (!order || order.delivery?.ref !== String(event.order_id)) return reply(200, { ok: true, ignored: "unknown-order" });
+  const out = await applyStatus(order, event, { store, now });
+  return reply(200, { ok: true, changed: out.changed });
+}
+
+// ─── من الموظفين ────────────────────────────────────────────────────────────
+
+const runsOrders = (p) => p?.role === "kitchen" || hasAdminPermission(p, "orders") || hasAdminPermission(p, "kitchen");
+
+// المطبخ بعد القبول أو الإلغاء، وزر «إعادة الإرسال»: الخادم يقرر ماذا يفعل بالطلب
+export async function processDeliverySync({ profile, orderId, manual }, ctx) {
+  if (!runsOrders(profile)) return reply(403, { error: "forbidden", message: "ليست لديك صلاحية لهذا" });
+  if (typeof orderId !== "string" || !ID_RE.test(orderId)) return reply(400, { error: "invalid-body" });
+  const order = await ctx.store.getOrder(orderId);
+  if (!order) return reply(404, { error: "order-not-found" });
+  if (order.status === "cancelled") {
+    if ((await ctx.store.getDeliverySettings())?.enabled !== true || !ctx.cfg) return reply(200, { ok: true, skipped: "disabled" });
+    return reply(200, { ok: true, ...(await cancelDelivery(order, ctx)) });
+  }
+  return reply(200, { ok: true, ...(await dispatchOrder(orderId, { ...ctx, manual: manual === true })) });
+}
+
+// مفتاح الربط في الإدارة (صلاحية الإعدادات). يُحفظ في مستند للخادم وحده
+export async function processDeliverySettings({ profile, body }, { env, store, now }) {
+  if (!hasAdminPermission(profile, "settings")) return reply(403, { error: "forbidden", message: "للمدير بصلاحية الإعدادات" });
+  const view = (s) => ({
+    enabled: s?.enabled === true,
+    configured: deliveryConfig(env) !== null,
+    webhookReady: String(env.ALSHROUQ_WEBHOOK_TOKEN ?? "").length >= 24,
+    staging: isStagingProvider(env),
+  });
+  const current = await store.getDeliverySettings();
+  if (body?.action === "status") return reply(200, view(current));
+  if (body?.action === "set" && typeof body.enabled === "boolean") {
+    if (body.enabled && deliveryConfig(env) === null) {
+      return reply(409, { error: "not-configured", message: "مفتاح شركة التوصيل غير مضاف في الخادم" });
+    }
+    const next = { ...(current ?? {}), enabled: body.enabled, changedAt: now };
+    await store.saveDeliverySettings(next);
+    return reply(200, view(next));
+  }
+  return reply(400, { error: "invalid-body" });
+}
