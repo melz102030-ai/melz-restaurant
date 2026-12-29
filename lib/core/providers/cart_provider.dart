@@ -304,7 +304,7 @@ class CartNotifier extends StateNotifier<List<CartItem>> {
     var changed = false;
     for (final entry in state) {
       final live = byId[entry.item.id];
-      final rebuilt = live == null || !live.isAvailable ? null : entry._rebuiltFrom(live);
+      final rebuilt = live == null || !live.orderable ? null : entry._rebuiltFrom(live);
       if (rebuilt == null) {
         removed.add(entry.item.name);
         continue;

@@ -86,6 +86,16 @@ function pricedByOptions(item) {
   return item.excludeBasePrice === true || hasPriceGroup(item);
 }
 
+// أقل سعر متوفر في مجموعة الحجم أو الأصناف، أي سعر حبة واحدة من الصنف ("من 7")
+function lowestPriceGroupPrice(item) {
+  const group = (Array.isArray(item.optionGroups) ? item.optionGroups : []).find((g) => groupKind(g) !== null);
+  const prices = (group?.options ?? [])
+    .filter((o) => o?.isAvailable !== false)
+    .map((o) => Number(o?.priceAdjustment ?? 0))
+    .filter((p) => p > 0);
+  return prices.length ? Math.min(...prices) : 0;
+}
+
 function itemBasePrice(item) {
   if (pricedByOptions(item)) return 0;
   const price = Number(item.price ?? 0);
@@ -117,6 +127,14 @@ function priceOptions(item, requested, displayMultiplier = 1) {
   // عدد القطع يأتي من مجموعة "أصناف" وحدها، لا من الإضافات ولا من الحجم
   let unitsCount = 0;
   const priceGroupItem = hasPriceGroup(item);
+  // مجموعة حجم أو أصناف واحدة فقط في الصنف، وإلا تضاعف سعره (شاشة الإدارة تمنع ذلك أيضاً)
+  if (groups.filter((g) => groupKind(g) !== null).length > 1) {
+    throw new OrderRejected(
+      "item-misconfigured",
+      `"${item.name}" غير متاح للطلب حالياً، تواصل مع المطعم`,
+      409
+    );
+  }
   const selectedOptions = [];
   for (const group of groups) {
     const parsed = (byGroup.get(group.id) ?? []).map(parseSelectedId);
@@ -130,7 +148,9 @@ function priceOptions(item, requested, displayMultiplier = 1) {
       }
       continue;
     }
-    if (group.type !== "multiple" && parsed.length > 1) {
+    // الحجم اختيار واحد دائماً حتى لو حُفظت المجموعة بنوع آخر
+    const single = group.type !== "multiple" || kind === "size";
+    if (single && parsed.length > 1) {
       throw new OrderRejected("invalid-option", `اختر خياراً واحداً فقط من "${group.name}"`);
     }
 
@@ -148,7 +168,7 @@ function priceOptions(item, requested, displayMultiplier = 1) {
           409
         );
       }
-      if (sel.qty > 1 && group.allowQuantity !== true) {
+      if (sel.qty > 1 && (group.allowQuantity !== true || kind === "size")) {
         throw new OrderRejected("invalid-option", `لا يمكن زيادة عدد "${opt.name}"`);
       }
       // سعر الحجم أو الصنف هو سعر الصنف كله، فلا يُباع خيار بلا سعر بالخطأ
@@ -164,8 +184,9 @@ function priceOptions(item, requested, displayMultiplier = 1) {
       const shown = sel.qty * displayMultiplier;
       // الرقم قبل الاسم، ويظهر حتى ×1 في الخيارات التي لها عدد. الحجم بلا رقم
       // لأن عدده عدد الصنف نفسه
+      // والاختيار الواحد بلا رقم أبداً: "(برجر دجاج، دبل)" لا "(×2 برجر دجاج)"
       const showCount =
-        kind !== "size" &&
+        !single &&
         (shown > 1 ||
           group.allowQuantity === true ||
           kind === "units" ||
@@ -186,7 +207,7 @@ function priceOptions(item, requested, displayMultiplier = 1) {
       selectedNames: names,
       selectedExtras: extras,
       extra: groupExtra * displayMultiplier,
-      ...(group.type !== "multiple" ? { isSingle: true } : {}),
+      ...(single ? { isSingle: true } : {}),
       ...(kind !== null ? { kind } : {}),
     });
   }
@@ -249,7 +270,10 @@ function orderLine({ menuItemId, name, price, quantity, imageUrl, selectedOption
 // بمجموع أصنافها. بالهللة وبالفروق التراكمية، فمجموع الأنصبة سعر الوجبة تماماً
 function comboShares(price, subs) {
   const total = Math.round(price * 100);
-  let weights = subs.map((s) => Math.max(0, Math.round(itemBasePrice(s) * 100)));
+  // الصنف المسعّر بحجمه أو أصنافه وزنه سعر أصغر حجم فيه، لا صفر
+  let weights = subs.map((s) =>
+    Math.max(0, Math.round((hasPriceGroup(s) ? lowestPriceGroupPrice(s) : itemBasePrice(s)) * 100))
+  );
   let sum = weights.reduce((a, b) => a + b, 0);
   if (sum === 0) {
     weights = subs.map(() => 1);
@@ -296,6 +320,14 @@ export function buildOrderLines(request, itemsById, combosById) {
     );
     const combo = itemCombo(item, req, combosById, itemsById);
     const unit = itemBasePrice(item) + extra + (combo?.price ?? 0);
+    // صنف بلا سعر (مثلاً حُذفت مجموعة حجمه) لا يُباع مجاناً بالخطأ
+    if (!(unit > 0)) {
+      throw new OrderRejected(
+        "item-unpriced",
+        `"${item.name}" بلا سعر حالياً، احذفه من السلة أو تواصل مع المطعم`,
+        409
+      );
+    }
     subtotal += unit * quantity;
     lines.push(
       orderLine({
