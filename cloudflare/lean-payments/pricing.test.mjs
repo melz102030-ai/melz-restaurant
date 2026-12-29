@@ -24,6 +24,7 @@ const sauces = {
     {
       id: "g1",
       name: "اختر الصوص",
+      kind: "units",
       type: "multiple",
       required: true,
       allowQuantity: true,
@@ -98,6 +99,184 @@ test("نفس تركيبة صنف لا يُحتسب سعره مرتين: العد
   assert.equal(r.items[0].quantity, 2);
   assert.equal(r.items[0].displayQuantity, 6);
   assert.deepEqual(r.items[0].selectedOptions[0].selectedNames, ["×4 ثوم", "×2 حار"]);
+});
+
+// أصناف ميلز كما في القائمة الحية: البرجر سعره من الحجم وحده، وفيه "بدون" و"إضافة" مجاناً
+const burgerGroups = (sizeKind) => [
+  {
+    id: "sz",
+    name: "حجم البرجر",
+    type: "single",
+    required: true,
+    hidePlus: true,
+    ...(sizeKind ? { kind: sizeKind } : {}),
+    options: [
+      { id: "single", name: "سنجل", priceAdjustment: 7 },
+      { id: "double", name: "دبل", priceAdjustment: 12 },
+      { id: "triple", name: "تربل", priceAdjustment: 15 },
+    ],
+  },
+  {
+    id: "rm",
+    name: "خيارات البرجر",
+    type: "multiple",
+    options: [{ id: "nolettuce", name: "بدون خس", priceAdjustment: 0 }],
+  },
+  {
+    id: "add",
+    name: "اضافات البرجر",
+    type: "multiple",
+    showFree: true,
+    options: [
+      { id: "spicy", name: "إضافة صوص سبايسي", priceAdjustment: 0 },
+      { id: "cheese", name: "إضافة جبنة", priceAdjustment: 2 },
+    ],
+  },
+];
+const legacyChicken = { id: "chk", name: "برجر دجاج", price: 7, excludeBasePrice: true, optionGroups: burgerGroups() };
+const sizedChicken = { ...legacyChicken, id: "chk2", optionGroups: burgerGroups("size") };
+const legacySauces = {
+  ...sauces,
+  id: "oldsauces",
+  optionGroups: sauces.optionGroups.map(({ kind, ...g }) => g),
+};
+// برجر لغوصة: قبل التحويل سعر أساسي 10 والحجم فرق (0 و5)، وبعده الحجم بسعره الكامل
+const lgOld = {
+  id: "lg",
+  name: "برجر لغوصة",
+  price: 10,
+  optionGroups: [
+    {
+      id: "lgs",
+      name: "حجم البرجر",
+      type: "single",
+      required: true,
+      options: [
+        { id: "s", name: "سنجل", priceAdjustment: 0 },
+        { id: "d", name: "دبل", priceAdjustment: 5 },
+      ],
+    },
+  ],
+};
+const lgNew = {
+  ...lgOld,
+  id: "lg2",
+  optionGroups: [
+    {
+      ...lgOld.optionGroups[0],
+      kind: "size",
+      hidePlus: true,
+      options: [
+        { id: "s", name: "سنجل", priceAdjustment: 10 },
+        { id: "d", name: "دبل", priceAdjustment: 15 },
+      ],
+    },
+  ],
+};
+for (const it of [legacyChicken, sizedChicken, legacySauces, lgOld, lgNew]) itemsById.set(it.id, it);
+
+const chickenOrder = (itemId) => ({
+  items: [
+    {
+      itemId,
+      quantity: 2,
+      options: [
+        { groupId: "sz", selectedIds: ["single"] },
+        { groupId: "rm", selectedIds: ["nolettuce"] },
+      ],
+    },
+  ],
+});
+
+test("طلب 1511: برجر دجاج سنجل ×2 بدون خس يظهر ×2 لا ×4، والمبلغ نفسه قبل ضبط النوع وبعده", () => {
+  for (const id of ["chk", "chk2"]) {
+    const r = price(chickenOrder(id));
+    assert.equal(r.total, 14, id);
+    assert.equal(r.items[0].quantity, 2, id);
+    assert.equal(r.items[0].displayQuantity, undefined, `${id}: "بدون خس" لا تُعدّ برجراً`);
+  }
+  const old = price(chickenOrder("chk")).items[0].selectedOptions;
+  assert.deepEqual(old[0].selectedNames, ["×2 سنجل"], "صنف قديم بلا نوع يبقى عرضه كما كان");
+  assert.equal(old[0].kind, undefined);
+  const sized = price(chickenOrder("chk2")).items[0].selectedOptions;
+  assert.deepEqual(sized[0].selectedNames, ["سنجل"], "الحجم بلا رقم، عدده عدد الصنف");
+  assert.equal(sized[0].kind, "size");
+  assert.equal(sized[0].isSingle, true);
+  assert.deepEqual(sized[1].selectedNames, ["×2 بدون خس"], "الإضافات بمجموعها لكل الكمية");
+  assert.equal(sized[1].kind, undefined, "المجموعة العادية بلا نوع");
+});
+
+test("طلب 1514: زنجر سنجل مع صوص سبايسي يظهر ×1، وإضافة مدفوعة لا تزيد العدد", () => {
+  const r = price({
+    items: [
+      {
+        itemId: "chk2",
+        quantity: 1,
+        options: [
+          { groupId: "sz", selectedIds: ["single"] },
+          { groupId: "add", selectedIds: ["spicy", "cheese"] },
+        ],
+      },
+    ],
+  });
+  assert.equal(r.total, 9);
+  assert.equal(r.items[0].displayQuantity, undefined);
+  assert.deepEqual(r.items[0].selectedOptions[1].selectedNames, ["إضافة صوص سبايسي", "إضافة جبنة"]);
+  assert.deepEqual(r.items[0].selectedOptions[1].selectedExtras, [0, 2]);
+});
+
+test("صوصات قبل ضبط نوع «أصناف»: المبلغ نفسه، والعدد كمية الصنف والأسماء بأعدادها", () => {
+  const r = price({
+    items: [{ itemId: "oldsauces", quantity: 1, options: [{ groupId: "g1", selectedIds: ["garlic*2", "hot"] }] }],
+  });
+  assert.equal(r.total, 9);
+  assert.equal(r.items[0].displayQuantity, undefined);
+  assert.deepEqual(r.items[0].selectedOptions[0].selectedNames, ["×2 ثوم", "×1 حار"]);
+});
+
+test("مجموعة الأصناف تحمل نوعها في الطلب المحفوظ", () => {
+  const r = price({
+    items: [{ itemId: "sauces", quantity: 1, options: [{ groupId: "g1", selectedIds: ["garlic"] }] }],
+  });
+  assert.equal(r.items[0].selectedOptions[0].kind, "units");
+});
+
+test("برجر لغوصة بعد تحويل الحجم إلى سعر كامل: المبلغ نفسه قبل التحويل", () => {
+  for (const [sel, expected] of [["s", 10], ["d", 15]]) {
+    const before = price({ items: [{ itemId: "lg", quantity: 3, options: [{ groupId: "lgs", selectedIds: [sel] }] }] });
+    const after = price({ items: [{ itemId: "lg2", quantity: 3, options: [{ groupId: "lgs", selectedIds: [sel] }] }] });
+    assert.equal(before.total, expected * 3);
+    assert.equal(after.total, before.total, "السعر الأساسي يُتجاهل مع مجموعة الحجم");
+    assert.deepEqual(after.items[0].selectedOptions[0].selectedNames, [sel === "s" ? "سنجل" : "دبل"]);
+  }
+});
+
+test("رفض: حجم أو صنف بلا سعر، أو مجموعة حجم لم يُختر منها شيء", () => {
+  const zero = {
+    ...lgNew,
+    id: "zero",
+    optionGroups: [{ ...lgNew.optionGroups[0], options: [{ id: "s", name: "سنجل", priceAdjustment: 0 }] }],
+  };
+  const zeroUnits = {
+    ...sauces,
+    id: "zerou",
+    optionGroups: [{ ...sauces.optionGroups[0], options: [{ id: "garlic", name: "ثوم", priceAdjustment: 0 }] }],
+  };
+  const notRequired = {
+    ...lgNew,
+    id: "nr",
+    optionGroups: [{ ...lgNew.optionGroups[0], required: false }],
+  };
+  for (const it of [zero, zeroUnits, notRequired]) itemsById.set(it.id, it);
+  rejectsWith(
+    () => price({ items: [{ itemId: "zero", quantity: 1, options: [{ groupId: "lgs", selectedIds: ["s"] }] }] }),
+    "option-unpriced"
+  );
+  rejectsWith(
+    () => price({ items: [{ itemId: "zerou", quantity: 1, options: [{ groupId: "g1", selectedIds: ["garlic"] }] }] }),
+    "option-unpriced"
+  );
+  rejectsWith(() => price({ items: [{ itemId: "nr", quantity: 1, options: [] }] }), "required-option-missing");
 });
 
 test("الخصم والخيار والكمية تدخل في السعر، وتجاهل أي سعر يرسله العميل", () => {

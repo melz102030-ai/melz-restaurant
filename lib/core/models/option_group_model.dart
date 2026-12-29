@@ -2,6 +2,11 @@ import 'package:uuid/uuid.dart';
 
 enum OptionGroupType { single, multiple }
 
+// نوع المجموعة: عادية (بدون خس، إضافة جبنة)، أو حجم (سنجل ودبل: بين قوسين بجانب
+// الصنف وعدده عدد الصنف)، أو أصناف (الصوصات: كل خيار قطعة بعدده وسعره). الحجم
+// والأصناف سعر خيارهما هو سعر الصنف كله، ولا يكون في الصنف إلا واحدة منهما
+enum OptionGroupKind { normal, size, units }
+
 class ItemOption {
   final String id;
   final String name;
@@ -62,6 +67,7 @@ class OptionGroup {
   final bool showFree;
   // السعر الإضافي يُعرض بلا علامة + (مثل: 5 ر.س بدل +5 ر.س)
   final bool hidePlus;
+  final OptionGroupKind kind;
 
   const OptionGroup({
     required this.id,
@@ -73,7 +79,13 @@ class OptionGroup {
     this.kitchenControl = false,
     this.showFree = false,
     this.hidePlus = false,
+    this.kind = OptionGroupKind.normal,
   });
+
+  // مجموعة حجم أو أصناف: سعر خيارها هو سعر الصنف
+  bool get setsPrice => kind != OptionGroupKind.normal;
+  bool get isUnits => kind == OptionGroupKind.units;
+  bool get isSize => kind == OptionGroupKind.size;
 
   Map<String, dynamic> toMap() => {
         'id': id,
@@ -85,6 +97,7 @@ class OptionGroup {
         'kitchenControl': kitchenControl,
         'showFree': showFree,
         'hidePlus': hidePlus,
+        if (setsPrice) 'kind': kind.name,
       };
 
   factory OptionGroup.fromMap(Map<String, dynamic> m) => OptionGroup(
@@ -106,6 +119,10 @@ class OptionGroup {
         kitchenControl: m['kitchenControl'] == true,
         showFree: m['showFree'] == true,
         hidePlus: m['hidePlus'] == true,
+        kind: OptionGroupKind.values.firstWhere(
+          (k) => k.name == m['kind'],
+          orElse: () => OptionGroupKind.normal,
+        ),
       );
 
   // الخيارات المفعَّلة فقط — تُستخدَم في واجهة العميل حتى لا يرى/يختار
@@ -122,6 +139,7 @@ class OptionGroup {
     bool? kitchenControl,
     bool? showFree,
     bool? hidePlus,
+    OptionGroupKind? kind,
   }) =>
       OptionGroup(
         id: id,
@@ -133,6 +151,7 @@ class OptionGroup {
         kitchenControl: kitchenControl ?? this.kitchenControl,
         showFree: showFree ?? this.showFree,
         hidePlus: hidePlus ?? this.hidePlus,
+        kind: kind ?? this.kind,
       );
 }
 

@@ -30,6 +30,7 @@ MenuItemModel _sauces({
               type: OptionGroupType.multiple,
               required: true,
               allowQuantity: true,
+              kind: OptionGroupKind.units,
               options: [
                 _garlic.copyWith(priceAdjustment: garlicPrice),
                 _hot.copyWith(isAvailable: hotAvailable),
@@ -46,9 +47,110 @@ const _selection = SelectedOptionGroup(
   totalExtra: 6,
 );
 
+// برجر ميلز: سعره من الحجم، وفيه "بدون خس" مجاناً
+MenuItemModel _burger({OptionGroupKind sizeKind = OptionGroupKind.normal, double base = 7, bool exclude = true}) =>
+    MenuItemModel(
+      id: 'chk',
+      name: 'برجر دجاج',
+      description: '',
+      categoryId: 'c',
+      categoryName: 'c',
+      price: base,
+      discountPercent: 10,
+      excludeBasePrice: exclude,
+      optionGroups: [
+        OptionGroup(
+          id: 'sz',
+          name: 'حجم البرجر',
+          type: OptionGroupType.single,
+          required: true,
+          kind: sizeKind,
+          options: const [
+            ItemOption(id: 'single', name: 'سنجل', priceAdjustment: 7),
+            ItemOption(id: 'double', name: 'دبل', priceAdjustment: 12),
+          ],
+        ),
+        const OptionGroup(
+          id: 'rm',
+          name: 'خيارات البرجر',
+          type: OptionGroupType.multiple,
+          required: false,
+          options: [ItemOption(id: 'nolettuce', name: 'بدون خس')],
+        ),
+      ],
+    );
+
+const _burgerSelection = [
+  SelectedOptionGroup(
+    groupId: 'sz',
+    groupName: 'حجم البرجر',
+    selectedIds: ['single'],
+    selectedNames: ['سنجل'],
+    totalExtra: 7,
+  ),
+  SelectedOptionGroup(
+    groupId: 'rm',
+    groupName: 'خيارات البرجر',
+    selectedIds: ['nolettuce'],
+    selectedNames: ['بدون خس'],
+    totalExtra: 0,
+  ),
+];
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  group('نوع مجموعة الخيارات', () {
+    test('طلب 1511: برجر سنجل ×2 بدون خس يظهر ×2، قبل ضبط النوع وبعده', () {
+      for (final kind in [OptionGroupKind.normal, OptionGroupKind.size]) {
+        final item = CartItem(item: _burger(sizeKind: kind), quantity: 2, selectedOptions: _burgerSelection);
+        expect(item.shownQuantity, 2, reason: kind.name);
+        expect(item.total, 14, reason: kind.name);
+      }
+    });
+
+    test('مجموعة الحجم: عدّاد كمية عادي، والحجم بلا رقم', () {
+      final item = CartItem(
+          item: _burger(sizeKind: OptionGroupKind.size), quantity: 3, selectedOptions: _burgerSelection);
+      expect(item.fixedQuantity, false);
+      expect(item.optionLines.first, 'سنجل');
+      expect(item.item.showsOptionCount(item.item.optionGroups.first), false);
+    });
+
+    test('صنف بسعر أساسي ومجموعة حجم: السعر من الحجم وحده، والمنيو "من" أقل سعر', () {
+      final item = _burger(sizeKind: OptionGroupKind.size, base: 10, exclude: false);
+      expect(item.chargedBasePrice, 0);
+      expect(item.hasDiscount, false, reason: 'الخصم على السعر الأساسي الذي لا يُحسب');
+      expect(item.menuPriceText, 'من 7');
+      expect(_burger(exclude: false, base: 10).menuPriceText, '9');
+    });
+
+    test('النوع يُحفظ ويُقرأ، والمجموعة العادية بلا حقل نوع', () {
+      final g = _burger(sizeKind: OptionGroupKind.size).optionGroups;
+      expect(g.first.toMap()['kind'], 'size');
+      expect(g.last.toMap().containsKey('kind'), false);
+      expect(OptionGroup.fromMap(g.first.toMap()).kind, OptionGroupKind.size);
+      expect(OptionGroup.fromMap(g.last.toMap()).kind, OptionGroupKind.normal);
+    });
+
+    test('صوصات قبل ضبط نوع «أصناف»: الكمية كمية الصنف والمبلغ نفسه', () {
+      final legacy = _sauces(groups: [
+        OptionGroup(
+          id: 'g',
+          name: 'الصوص',
+          type: OptionGroupType.multiple,
+          required: true,
+          allowQuantity: true,
+          options: [_garlic, _hot],
+        ),
+      ]);
+      final item = CartItem(item: legacy, quantity: 1, selectedOptions: const [_selection]);
+      expect(item.shownQuantity, 1);
+      expect(item.total, 6);
+      expect(item.fixedQuantity, true, reason: 'كما كان: بلا عدّاد في السلة');
+    });
+  });
 
   group('حساب عنصر السلة', () {
     test('الصنف غير المحتسب سعره: المبلغ من خياراته فقط', () {

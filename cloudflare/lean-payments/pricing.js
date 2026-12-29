@@ -71,8 +71,23 @@ function parseSelectedId(raw) {
   return { id: raw.slice(0, star), qty: validQty(Number(raw.slice(star + 1))) };
 }
 
+// نوع مجموعة الخيارات: "size" (حجم: سنجل ودبل) أو "units" (أصناف: الصوصات بعددها).
+// غيرهما مجموعة عادية. الصنف الذي فيه مجموعة حجم أو أصناف سعره من خياراتها وحدها
+const PRICE_KINDS = new Set(["size", "units"]);
+function groupKind(group) {
+  return PRICE_KINDS.has(group?.kind) ? group.kind : null;
+}
+function hasPriceGroup(item) {
+  return (Array.isArray(item.optionGroups) ? item.optionGroups : []).some((g) => groupKind(g) !== null);
+}
+
+// الخيارات تُعرض بمجموعها لكل الكمية (×4 بدون خس) في الصنف المسعّر بخياراته
+function pricedByOptions(item) {
+  return item.excludeBasePrice === true || hasPriceGroup(item);
+}
+
 function itemBasePrice(item) {
-  if (item.excludeBasePrice === true) return 0;
+  if (pricedByOptions(item)) return 0;
   const price = Number(item.price ?? 0);
   const discount = Number(item.discountPercent ?? 0);
   return discount > 0 ? price * (1 - discount / 100) : price;
@@ -99,12 +114,15 @@ function priceOptions(item, requested, displayMultiplier = 1) {
   }
 
   let extra = 0;
-  let optionsCount = 0;
+  // عدد القطع يأتي من مجموعة "أصناف" وحدها، لا من الإضافات ولا من الحجم
+  let unitsCount = 0;
+  const priceGroupItem = hasPriceGroup(item);
   const selectedOptions = [];
   for (const group of groups) {
     const parsed = (byGroup.get(group.id) ?? []).map(parseSelectedId);
+    const kind = groupKind(group);
     if (parsed.length === 0) {
-      if (group.required === true) {
+      if (group.required === true || kind !== null) {
         throw new OrderRejected(
           "required-option-missing",
           `اختر "${group.name}" في "${item.name}"`
@@ -133,11 +151,25 @@ function priceOptions(item, requested, displayMultiplier = 1) {
       if (sel.qty > 1 && group.allowQuantity !== true) {
         throw new OrderRejected("invalid-option", `لا يمكن زيادة عدد "${opt.name}"`);
       }
+      // سعر الحجم أو الصنف هو سعر الصنف كله، فلا يُباع خيار بلا سعر بالخطأ
+      if (kind !== null && !(Number(opt.priceAdjustment ?? 0) > 0)) {
+        throw new OrderRejected(
+          "option-unpriced",
+          `"${opt.name}" في "${item.name}" بلا سعر حالياً، تواصل مع المطعم`,
+          409
+        );
+      }
       groupExtra += Number(opt.priceAdjustment ?? 0) * sel.qty;
-      optionsCount += sel.qty;
+      if (kind === "units") unitsCount += sel.qty;
       const shown = sel.qty * displayMultiplier;
-      // الرقم قبل الاسم، ويظهر حتى ×1 في الخيارات التي لها عدد
-      const showCount = shown > 1 || group.allowQuantity === true || item.excludeBasePrice === true;
+      // الرقم قبل الاسم، ويظهر حتى ×1 في الخيارات التي لها عدد. الحجم بلا رقم
+      // لأن عدده عدد الصنف نفسه
+      const showCount =
+        kind !== "size" &&
+        (shown > 1 ||
+          group.allowQuantity === true ||
+          kind === "units" ||
+          (item.excludeBasePrice === true && !priceGroupItem));
       names.push(showCount ? `×${shown} ${opt.name}` : opt.name);
       extras.push(Number(opt.priceAdjustment ?? 0) * shown);
     }
@@ -155,9 +187,10 @@ function priceOptions(item, requested, displayMultiplier = 1) {
       selectedExtras: extras,
       extra: groupExtra * displayMultiplier,
       ...(group.type !== "multiple" ? { isSingle: true } : {}),
+      ...(kind !== null ? { kind } : {}),
     });
   }
-  return { extra, optionsCount, selectedOptions };
+  return { extra, unitsCount, selectedOptions };
 }
 
 // وجبة مختارة على صنف (بطاطس ومشروب...): تُحفظ ضمن خيارات الصنف نفسه وتزيد
@@ -256,10 +289,10 @@ export function buildOrderLines(request, itemsById, combosById) {
     if (item.isAvailable === false) {
       throw new OrderRejected("item-unavailable", `"${item.name}" غير متوفر حالياً، احذفه من السلة`, 409);
     }
-    const { extra, optionsCount, selectedOptions } = priceOptions(
+    const { extra, unitsCount, selectedOptions } = priceOptions(
       item,
       req.options,
-      item.excludeBasePrice === true ? quantity : 1
+      pricedByOptions(item) ? quantity : 1
     );
     const combo = itemCombo(item, req, combosById, itemsById);
     const unit = itemBasePrice(item) + extra + (combo?.price ?? 0);
@@ -273,10 +306,10 @@ export function buildOrderLines(request, itemsById, combosById) {
         imageUrl: item.imageUrl,
         selectedOptions: combo ? [...selectedOptions, combo.option] : selectedOptions,
         note: cleanText(req.note, MAX_NOTE),
-        // صنف لا يُحتسب سعره: كميته الفعلية مجموع خياراته (٥ كوكتيل + ٣ كاتشب = ٨)،
-        // للعرض فقط — الحساب يبقى price × quantity
-        displayQuantity:
-          item.excludeBasePrice === true && optionsCount > 0 ? optionsCount * quantity : undefined,
+        // صنف مجموعته "أصناف": عدد قطعه مجموع خياراتها (٥ كوكتيل + ٣ كاتشب = ٨)،
+        // للعرض فقط والحساب يبقى price × quantity. غيره عدده كميته نفسها، فلا تُعدّ
+        // "بدون خس" و"إضافة صوص" برجراً إضافياً
+        displayQuantity: unitsCount > 0 ? unitsCount * quantity : undefined,
       })
     );
   }

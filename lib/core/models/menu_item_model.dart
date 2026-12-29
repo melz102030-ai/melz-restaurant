@@ -95,10 +95,39 @@ class MenuItemModel {
     return price;
   }
 
-  // السعر الأساسي الداخل فعلياً في حساب السلة والطلب (صفر إن كان مستثنى)
-  double get chargedBasePrice => excludeBasePrice ? 0 : finalPrice;
+  // مجموعة الحجم أو الأصناف إن وُجدت: سعر خيارها هو سعر الصنف كله
+  OptionGroup? get priceGroup => optionGroups.where((g) => g.setsPrice).firstOrNull;
 
-  bool get priceHidden => excludeBasePrice && hidePrice;
+  // الصنف يُحسب سعره من خياراته وحدها، وتُعرض خياراته بمجموعها لكل الكمية
+  bool get pricedByOptions => excludeBasePrice || priceGroup != null;
+
+  // الصوصات وأمثالها: العدد من خيارات مجموعة الأصناف، فلا عدّاد كمية للصنف نفسه
+  bool get countsByUnits => priceGroup?.isUnits == true;
+
+  // السعر الأساسي الداخل فعلياً في حساب السلة والطلب (صفر إن كان مستثنى)
+  double get chargedBasePrice => pricedByOptions ? 0 : finalPrice;
+
+  bool get priceHidden => priceGroup == null && excludeBasePrice && hidePrice;
+
+  // سعر المنيو: أقل سعر متوفر في مجموعة الحجم أو الأصناف ("من 7")، وإلا سعر الصنف
+  double get menuPrice {
+    final group = priceGroup;
+    if (group == null) return finalPrice;
+    final prices = group.availableOptions.map((o) => o.priceAdjustment).where((p) => p > 0);
+    return prices.isEmpty ? 0 : prices.reduce((a, b) => a < b ? a : b);
+  }
+
+  bool get menuPriceFrom => priceGroup != null;
+
+  // رقم السعر في المنيو وصفحة الصنف بلا العملة: "من 7" أو "16"
+  String get menuPriceText =>
+      '${menuPriceFrom ? 'من ' : ''}${menuPrice.toStringAsFixed(0)}';
+
+  // هل يُكتب العدد قبل اسم الخيار ("×2 ثوم")؟ مطابق لما يحفظه الخادم في الطلب:
+  // الحجم بلا رقم، والأصناف وما يقبل العدد برقم، والصنف القديم المستثنى سعره برقم
+  bool showsOptionCount(OptionGroup group) =>
+      !group.isSize &&
+      (group.allowQuantity || group.isUnits || (excludeBasePrice && priceGroup == null));
 
   // نافذة التعديل قد تبقى مفتوحة بينما يوقف المطبخ صنفاً أو خياراً نفد. عند الحفظ
   // تؤخذ حالة التوفر من أحدث نسخة، إلا ما غيّره المدير بنفسه في النافذة. هذا الصنف
@@ -134,7 +163,8 @@ class MenuItemModel {
     );
   }
 
-  bool get hasDiscount => discountPercent != null && discountPercent! > 0;
+  // الخصم على السعر الأساسي، فلا معنى له في صنف سعره من حجمه أو أصنافه
+  bool get hasDiscount => priceGroup == null && discountPercent != null && discountPercent! > 0;
   bool get hasOptions => optionGroups.isNotEmpty;
 
   factory MenuItemModel.fromMap(Map<String, dynamic> map, String id) {

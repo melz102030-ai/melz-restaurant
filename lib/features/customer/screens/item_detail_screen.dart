@@ -154,7 +154,7 @@ class _ItemHeader extends StatelessWidget {
                       const SizedBox(width: 8),
                     ],
                     Text(
-                      '${item.finalPrice.toStringAsFixed(0)} ${AppStrings.sar}',
+                      '${item.menuPriceText} ${AppStrings.sar}',
                       style: TextStyle(
                         color: AppColors.purple,
                         fontWeight: FontWeight.w800,

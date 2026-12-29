@@ -928,7 +928,7 @@ class _CartItemTile extends ConsumerWidget {
                     fontSize: 14,
                   ),
                 ),
-                if (cartItem.item.excludeBasePrice) ...[
+                if (cartItem.fixedQuantity) ...[
                   const SizedBox(height: 4),
                   ...cartItem.optionLines.map(
                     (line) => Padding(
@@ -995,7 +995,7 @@ class _CartItemTile extends ConsumerWidget {
                 const SizedBox(height: 4),
                 Text(
                   // بلا عدّاد كمية: السعر المعروض هو إجمالي الصنف، لا سعر الوحدة
-                  '${(cartItem.item.excludeBasePrice ? cartItem.total : cartItem.unitPrice).toStringAsFixed(2)} ${AppStrings.sar}',
+                  '${(cartItem.fixedQuantity ? cartItem.total : cartItem.unitPrice).toStringAsFixed(2)} ${AppStrings.sar}',
                   style: TextStyle(color: AppColors.purple, fontSize: 13),
                 ),
               ],
@@ -1009,9 +1009,9 @@ class _CartItemTile extends ConsumerWidget {
             children: [
               // صنف لا يُحتسب سعره: الكمية تُحدَّد من عدد كل خيار في صفحة الصنف،
               // فلا عدّاد له هنا، ويظهر بدله مجموع عدد خياراته (٥ كوكتيل + ٣ كاتشب = ٨)
-              if (cartItem.item.excludeBasePrice)
+              if (cartItem.fixedQuantity)
                 Text(
-                  'الكمية: ${cartItem.totalOptionsQuantity}',
+                  'الكمية: ${cartItem.shownQuantity}',
                   style: TextStyle(
                     color: AppColors.textPrimary,
                     fontSize: 13,
