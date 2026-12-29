@@ -645,12 +645,41 @@ class _MenuItemDialogState extends ConsumerState<_MenuItemDialog>
     }
   }
 
+  // في الصنف مجموعة حجم أو أصناف: سعرها هو سعر الصنف، فلا سعر أساسي ولا خصم
+  bool get _hasPriceGroup => _optionGroups.any((g) => g.setsPrice);
+
+  // السعر الأساسي الداخل في الحساب الآن، يُضاف لخيارات مجموعة تتحول إلى حجم أو أصناف
+  // حتى يبقى ما يدفعه العميل كما هو. صفر إن كان السعر من الخيارات أصلاً
+  double _convertibleBasePrice({int? exceptIndex}) {
+    final others = [
+      for (var i = 0; i < _optionGroups.length; i++)
+        if (i != exceptIndex) _optionGroups[i],
+    ];
+    if (_excludeBasePrice || others.any((g) => g.setsPrice)) return 0;
+    final price = parseAmount(_priceCtrl.text) ?? 0;
+    final discount = parseAmount(_discountCtrl.text) ?? 0;
+    return discount > 0 && discount <= 100 ? price * (1 - discount / 100) : price;
+  }
+
   Future<void> _save(List<CategoryModel> categories) async {
-    if (_nameCtrl.text.isEmpty || _priceCtrl.text.isEmpty || _selectedCategoryId == null) {
+    final priceGroups = _optionGroups.where((g) => g.setsPrice).toList();
+    if (priceGroups.length > 1) {
+      setState(() => _saveError = 'لا يكون في الصنف إلا مجموعة واحدة من نوع حجم أو أصناف');
+      return;
+    }
+    for (final g in priceGroups) {
+      if (g.options.any((o) => o.priceAdjustment <= 0)) {
+        setState(() => _saveError = 'كل خيار في مجموعة «${g.name}» يحتاج سعراً');
+        return;
+      }
+    }
+    if (_nameCtrl.text.isEmpty ||
+        (_priceCtrl.text.isEmpty && priceGroups.isEmpty) ||
+        _selectedCategoryId == null) {
       setState(() => _saveError = 'يرجى ملء جميع الحقول المطلوبة');
       return;
     }
-    final price = parseAmount(_priceCtrl.text);
+    final price = _priceCtrl.text.trim().isEmpty ? 0.0 : parseAmount(_priceCtrl.text);
     if (price == null || price < 0) {
       setState(() => _saveError = 'السعر المُدخل غير صحيح');
       return;
@@ -914,6 +943,7 @@ class _MenuItemDialogState extends ConsumerState<_MenuItemDialog>
               });
             },
           ),
+          if (!_hasPriceGroup) ...[
           const SizedBox(height: 10),
           Row(
             children: [
@@ -969,6 +999,7 @@ class _MenuItemDialogState extends ConsumerState<_MenuItemDialog>
                 ),
               ],
             ),
+          ],
           Row(
             children: [
               Text('متوفر:', style: TextStyle(color: AppColors.textSecondary)),
@@ -1129,7 +1160,11 @@ class _MenuItemDialogState extends ConsumerState<_MenuItemDialog>
   void _addOptionGroup() async {
     final result = await showDialog<OptionGroup>(
       context: context,
-      builder: (_) => _OptionGroupDialog(itemName: _nameCtrl.text.trim()),
+      builder: (_) => _OptionGroupDialog(
+        itemName: _nameCtrl.text.trim(),
+        basePrice: _convertibleBasePrice(),
+        otherPriceGroup: _hasPriceGroup,
+      ),
     );
     if (result != null) setState(() => _optionGroups.add(result));
   }
@@ -1137,7 +1172,15 @@ class _MenuItemDialogState extends ConsumerState<_MenuItemDialog>
   void _editOptionGroup(int index) async {
     final result = await showDialog<OptionGroup>(
       context: context,
-      builder: (_) => _OptionGroupDialog(group: _optionGroups[index], itemName: _nameCtrl.text.trim()),
+      builder: (_) => _OptionGroupDialog(
+        group: _optionGroups[index],
+        itemName: _nameCtrl.text.trim(),
+        basePrice: _convertibleBasePrice(exceptIndex: index),
+        otherPriceGroup: [
+          for (var i = 0; i < _optionGroups.length; i++)
+            if (i != index) _optionGroups[i],
+        ].any((g) => g.setsPrice),
+      ),
     );
     if (result != null) setState(() => _optionGroups[index] = result);
   }
@@ -1208,6 +1251,7 @@ class _MenuItemDialogState extends ConsumerState<_MenuItemDialog>
               kitchenControl: g.kitchenControl,
               showFree: g.showFree,
               hidePlus: g.hidePlus,
+              kind: g.kind,
               options: g.options
                   .map((o) => ItemOption(
                         id: _uuid.v4(),
@@ -1319,7 +1363,9 @@ class _OptionGroupTile extends StatelessWidget {
                   group.type == OptionGroupType.single ? 'واحد' : 'متعدد',
                   AppColors.purple,
                 ),
-                if (group.allowQuantity)
+                if (group.isSize) _badge('حجم', AppColors.success),
+                if (group.isUnits) _badge('أصناف', AppColors.success),
+                if (group.allowQuantity && !group.isUnits)
                   _badge('قابل للزيادة', AppColors.success),
               ],
             ),
@@ -1379,7 +1425,16 @@ class _OptionGroupTile extends StatelessWidget {
 class _OptionGroupDialog extends StatefulWidget {
   final OptionGroup? group;
   final String? itemName;
-  const _OptionGroupDialog({this.group, this.itemName});
+  // السعر الأساسي المحسوب الآن في الصنف، يُضاف لكل خيار عند تحويل المجموعة إلى حجم أو أصناف
+  final double basePrice;
+  // في الصنف مجموعة حجم أو أصناف غير هذه
+  final bool otherPriceGroup;
+  const _OptionGroupDialog({
+    this.group,
+    this.itemName,
+    this.basePrice = 0,
+    this.otherPriceGroup = false,
+  });
 
   @override
   State<_OptionGroupDialog> createState() => _OptionGroupDialogState();
@@ -1393,6 +1448,9 @@ class _OptionGroupDialogState extends State<_OptionGroupDialog> {
   bool _kitchenControl = false;
   bool _showFree = false;
   bool _hidePlus = false;
+  OptionGroupKind _kind = OptionGroupKind.normal;
+  // أسعار الخيارات تشمل السعر الأساسي (مجموعة حجم أو أصناف)
+  bool _includesBase = false;
   List<ItemOption> _options = [];
   String? _error;
 
@@ -1407,6 +1465,8 @@ class _OptionGroupDialogState extends State<_OptionGroupDialog> {
       _kitchenControl = widget.group!.kitchenControl;
       _showFree = widget.group!.showFree;
       _hidePlus = widget.group!.hidePlus;
+      _kind = widget.group!.kind;
+      _includesBase = widget.group!.setsPrice;
       _options = List.from(widget.group!.options);
     }
   }
@@ -1417,9 +1477,38 @@ class _OptionGroupDialogState extends State<_OptionGroupDialog> {
     super.dispose();
   }
 
+  // الحجم والأصناف: سعر الخيار هو سعر الصنف كله. عند التحويل من مجموعة عادية يُضاف
+  // السعر الأساسي لكل خيار (برجر لغوصة 10: سنجل 0 يصير 10، ودبل 5 يصير 15)، ويُطرح
+  // عند الرجوع، فيبقى ما يدفعه العميل كما هو
+  void _setKind(OptionGroupKind kind) {
+    if (kind != OptionGroupKind.normal && widget.otherPriceGroup) {
+      setState(() => _error = 'في هذا الصنف مجموعة حجم أو أصناف أخرى');
+      return;
+    }
+    final base = widget.basePrice;
+    setState(() {
+      _error = null;
+      final wantsBase = kind != OptionGroupKind.normal;
+      if (base > 0 && wantsBase != _includesBase) {
+        final delta = wantsBase ? base : -base;
+        _options = [
+          for (final o in _options) o.copyWith(priceAdjustment: o.priceAdjustment + delta),
+        ];
+      }
+      _includesBase = wantsBase;
+      _kind = kind;
+    });
+  }
+
   void _save() {
     if (_nameCtrl.text.isEmpty || _options.isEmpty) {
       setState(() => _error = 'أضف اسم المجموعة وخياراً واحداً على الأقل');
+      return;
+    }
+    final isSize = _kind == OptionGroupKind.size;
+    final isUnits = _kind == OptionGroupKind.units;
+    if ((isSize || isUnits) && _options.any((o) => o.priceAdjustment <= 0)) {
+      setState(() => _error = 'كل خيار في مجموعة ${isSize ? 'الحجم' : 'الأصناف'} يحتاج سعراً');
       return;
     }
     Navigator.pop(
@@ -1427,13 +1516,19 @@ class _OptionGroupDialogState extends State<_OptionGroupDialog> {
       OptionGroup(
         id: widget.group?.id ?? _uuid.v4(),
         name: _nameCtrl.text.trim(),
-        type: _type,
-        required: _required,
+        // الحجم اختيار واحد إجباري بلا عدد، والأصناف متعددة إجبارية بعدد لكل خيار
+        type: isSize
+            ? OptionGroupType.single
+            : isUnits
+                ? OptionGroupType.multiple
+                : _type,
+        required: isSize || isUnits || _required,
         options: _options,
-        allowQuantity: _allowQuantity,
+        allowQuantity: isUnits || (!isSize && _allowQuantity),
         kitchenControl: _kitchenControl,
         showFree: _showFree,
-        hidePlus: _hidePlus,
+        hidePlus: isSize || isUnits || _hidePlus,
+        kind: _kind,
       ),
     );
   }
@@ -1495,6 +1590,41 @@ class _OptionGroupDialogState extends State<_OptionGroupDialog> {
                           hintText: 'مثال: الصوص، الحجم، الإضافات'),
                     ),
                     const SizedBox(height: 14),
+                    Text('نوع المجموعة:',
+                        style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TypeChip(
+                            label: 'عادية',
+                            icon: Icons.tune,
+                            selected: _kind == OptionGroupKind.normal,
+                            onTap: () => _setKind(OptionGroupKind.normal),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TypeChip(
+                            label: 'حجم',
+                            icon: Icons.straighten,
+                            selected: _kind == OptionGroupKind.size,
+                            onTap: () => _setKind(OptionGroupKind.size),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TypeChip(
+                            label: 'أصناف',
+                            icon: Icons.apps,
+                            selected: _kind == OptionGroupKind.units,
+                            onTap: () => _setKind(OptionGroupKind.units),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (_kind == OptionGroupKind.normal) ...[
+                    const SizedBox(height: 14),
                     // Type selector
                     Text('نوع الاختيار:',
                         style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
@@ -1551,6 +1681,7 @@ class _OptionGroupDialogState extends State<_OptionGroupDialog> {
                         ),
                       ],
                     ),
+                    ],
                     // تحكم المطبخ بتوفر الخيارات
                     Row(
                       children: [
@@ -1580,6 +1711,7 @@ class _OptionGroupDialogState extends State<_OptionGroupDialog> {
                         ),
                       ],
                     ),
+                    if (_kind == OptionGroupKind.normal)
                     Row(
                       children: [
                         Text('إخفاء علامة + من السعر:',
@@ -1630,6 +1762,7 @@ class _OptionGroupDialogState extends State<_OptionGroupDialog> {
                               key: ValueKey(e.value.id),
                               index: e.key,
                               opt: e.value,
+                              fullPrice: _kind != OptionGroupKind.normal,
                               onEdit: () => _editOption(e.key),
                               onDelete: () => setState(() => _options.removeAt(e.key)),
                             )).toList(),
@@ -1688,6 +1821,8 @@ class _OptionGroupDialogState extends State<_OptionGroupDialog> {
 class _OptionRow extends StatelessWidget {
   final int index;
   final ItemOption opt;
+  // سعر الخيار هو سعر الصنف (حجم أو أصناف): بلا علامة +
+  final bool fullPrice;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
 
@@ -1695,6 +1830,7 @@ class _OptionRow extends StatelessWidget {
     super.key,
     required this.index,
     required this.opt,
+    this.fullPrice = false,
     required this.onEdit,
     required this.onDelete,
   });
@@ -1735,7 +1871,7 @@ class _OptionRow extends StatelessWidget {
           ),
           if (opt.priceAdjustment != 0)
             Text(
-              '${opt.priceAdjustment > 0 ? '+' : ''}${opt.priceAdjustment.toStringAsFixed(0)} ر',
+              '${opt.priceAdjustment > 0 && !fullPrice ? '+' : ''}${opt.priceAdjustment.toStringAsFixed(0)} ر',
               style: TextStyle(color: AppColors.success, fontSize: 13),
             ),
           ActionIcon(icon: Icons.edit, color: AppColors.textSecondary, tooltip: 'تعديل', onTap: onEdit),

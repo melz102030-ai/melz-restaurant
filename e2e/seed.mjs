@@ -83,7 +83,7 @@ export async function seed() {
     name: "صوصات", description: "", categoryId: "c1", categoryName: "الأصناف",
     price: 1, excludeBasePrice: true, isAvailable: true, sortOrder: 0,
     optionGroups: [{
-      id: "g1", name: "اختيار الصوص", type: "multiple", required: true, allowQuantity: true,
+      id: "g1", name: "اختيار الصوص", kind: "units", type: "multiple", required: true, allowQuantity: true,
       options: [sauce("cocktail", "صوص كوكتيل"), sauce("ketchup", "صوص كاتشب")],
     }],
   });

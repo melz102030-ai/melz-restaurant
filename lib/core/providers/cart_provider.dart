@@ -81,32 +81,45 @@ class CartItem {
   double get optionsExtra =>
       selectedOptions.fold(0.0, (s, g) => s + g.totalExtra) + (combo?.price ?? 0);
 
-  // مجموع عدد الخيارات المختارة — selectedIds بصيغة "id" أو "id*3"
+  // مجموع عدد خيارات مجموعة الأصناف (الصوصات) وحدها، selectedIds بصيغة "id" أو "id*3".
+  // الحجم و"بدون خس" و"إضافة صوص" لا تُعدّ قطعاً
   int get totalOptionsQuantity =>
       quantity *
-      selectedOptions.expand((g) => g.selectedIds).fold<int>(0, (sum, id) {
+      selectedOptions
+          .where((g) => item.optionGroups.any((live) => live.id == g.groupId && live.isUnits))
+          .expand((g) => g.selectedIds)
+          .fold<int>(0, (sum, id) {
         final star = id.lastIndexOf('*');
         return sum + (star < 0 ? 1 : int.tryParse(id.substring(star + 1)) ?? 1);
       });
 
-  // الكمية الظاهرة للعميل: صنف لا يُحتسب سعره كميته مجموع خياراته (٨ صوصات لا ١)
-  int get shownQuantity =>
-      item.excludeBasePrice && selectedOptions.isNotEmpty ? totalOptionsQuantity : quantity;
+  // الكمية الظاهرة للعميل: صنف بمجموعة أصناف كميته مجموع خياراتها (٨ صوصات لا ١)
+  int get shownQuantity {
+    final units = item.countsByUnits ? totalOptionsQuantity : 0;
+    return units > 0 ? units : quantity;
+  }
+
+  // بلا عدّاد كمية في السلة: كميته من عدد خياراته في صفحة الصنف. الصنف القديم
+  // المستثنى سعره بلا نوع مجموعة يبقى كما كان
+  bool get fixedQuantity => item.countsByUnits || (item.excludeBasePrice && item.priceGroup == null);
 
   // خيار واحد بكل سطر مع عدده الفعلي، حتى لو أُضيفت نفس التركيبة أكثر من مرة
   List<String> get optionLines => [
         for (final g in selectedOptions)
           for (var i = 0; i < g.selectedNames.length && i < g.selectedIds.length; i++)
-            _optionLine(g.selectedIds[i], g.selectedNames[i]),
+            _optionLine(g.selectedIds[i], g.selectedNames[i],
+                plain: item.priceGroup?.isSize == true && item.priceGroup?.id == g.groupId),
         if (combo != null) combo!.summary,
       ];
 
-  String _optionLine(String id, String name) {
+  String _optionLine(String id, String name, {bool plain = false}) {
     final star = id.lastIndexOf('*');
     final count = star < 0 ? 1 : int.tryParse(id.substring(star + 1)) ?? 1;
     final total = count * quantity;
     // السلة المحفوظة قد تحمل الصيغة الأقدم "صوص ×5" فيُزال الرقم من الطرفين
     final baseName = name.replaceAll(RegExp(r'^×\d+ | ×\d+$'), '');
+    // الحجم عدده عدد الصنف نفسه
+    if (plain) return baseName;
     return '×$total $baseName';
   }
 
@@ -147,8 +160,10 @@ class CartItem {
         final count = star < 0 ? 1 : int.tryParse(raw.substring(star + 1)) ?? 1;
         final opt = group.options.where((o) => o.id == id && o.isAvailable).firstOrNull;
         if (opt == null || (count > 1 && !group.allowQuantity)) return null;
+        // الخادم يرفض حجماً أو صنفاً بلا سعر، فيُزال من السلة قبل الدفع
+        if (group.setsPrice && opt.priceAdjustment <= 0) return null;
         extra += opt.priceAdjustment * count;
-        names.add(group.allowQuantity || live.excludeBasePrice ? '×$count ${opt.name}' : opt.name);
+        names.add(live.showsOptionCount(group) ? '×$count ${opt.name}' : opt.name);
       }
       groups.add(SelectedOptionGroup(
         groupId: group.id,
@@ -159,7 +174,7 @@ class CartItem {
       ));
     }
     final missingRequired = live.optionGroups
-        .any((g) => g.required && !groups.any((s) => s.groupId == g.id));
+        .any((g) => (g.required || g.setsPrice) && !groups.any((s) => s.groupId == g.id));
     if (missingRequired) return null;
     return CartItem(item: live, quantity: quantity, selectedOptions: groups, note: note, combo: combo);
   }

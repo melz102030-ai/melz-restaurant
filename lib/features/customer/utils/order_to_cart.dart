@@ -89,7 +89,7 @@ Future<OrderToCartResult> addOrderToCart(
         final m = RegExp(r'^×(\d+) (.*)$').firstMatch(n);
         final old = RegExp(r'^(.*) ×(\d+)$').firstMatch(n);
         if (m != null) {
-          final perUnit = current.excludeBasePrice ? oi.quantity : 1;
+          final perUnit = current.pricedByOptions ? oi.quantity : 1;
           qtyByName[m.group(2)!] = int.parse(m.group(1)!) ~/ perUnit;
         } else if (old != null) {
           qtyByName[old.group(1)!] = int.parse(old.group(2)!);
@@ -106,7 +106,7 @@ Future<OrderToCartResult> addOrderToCart(
         groupName: group.name,
         selectedIds: matched.map((o) => q(o) > 1 ? '${o.id}*${q(o)}' : o.id).toList(),
         selectedNames: matched
-            .map((o) => group.allowQuantity || current.excludeBasePrice ? '×${q(o)} ${o.name}' : o.name)
+            .map((o) => current.showsOptionCount(group) ? '×${q(o)} ${o.name}' : o.name)
             .toList(),
         totalExtra: matched.fold(0.0, (s, o) => s + o.priceAdjustment * q(o)),
       ));
