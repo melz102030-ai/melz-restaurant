@@ -328,18 +328,21 @@ async function kitchenPreparesOrder(browser, orderId, phone) {
   const card = kitchenCard(page, orderId);
   await card.waitFor({ timeout: 30000 });
   const text = await card.innerText();
-  for (const expected of [phone, "×8", "×5 صوص كوكتيل", "×3 صوص كاتشب"]) {
+  for (const expected of [phone, "صوصات", "×5 صوص كوكتيل", "×3 صوص كاتشب"]) {
     assert.ok(text.includes(expected), `بطاقة المطبخ لا تعرض ${expected}`);
   }
+  // صنف من نوع "أصناف": عنوان بلا عدد، والعدد في أسطر الخيارات فقط
+  assert.ok(!text.includes("×8"), "بطاقة المطبخ تعرض عدداً مجمّعاً للصوصات");
 
   step = "المطبخ: التأكيد والطباعة";
   await kitchenConfirm(page, orderId);
   const end = Date.now() + 10000;
   while (!printed.length && Date.now() < end) await page.waitForTimeout(100);
   assert.equal(printed.length, 1, "الطباعة مرة واحدة عند التأكيد");
-  for (const expected of ["×8 صوصات", "8.00", "×5 صوص كوكتيل", "×3 صوص كاتشب"]) {
+  for (const expected of ["صوصات", "8.00", "×5 صوص كوكتيل", "×3 صوص كاتشب"]) {
     assert.ok(printed[0].includes(expected), `الفاتورة لا تحتوي ${expected}: ${printed[0].slice(0, 300)}`);
   }
+  assert.ok(!printed[0].includes("×8"), `الفاتورة تعرض عدداً مجمّعاً للصوصات: ${printed[0].slice(0, 300)}`);
   const confirmed = await readDoc(`orders/${orderId}`);
   assert.equal(confirmed.estimatedMinutes, 15);
 
