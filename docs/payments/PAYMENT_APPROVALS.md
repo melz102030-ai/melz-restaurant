@@ -64,3 +64,4 @@ EXCEPTION: lib/core/constants/system_admins.dart | until 2027-01-03 | تصحيح
 EXCEPTION: cloudflare/receipts.js | until 2027-01-03 | تصحيح رقم المدير العام إلى 0561131125
 EXCEPTION: .github/scripts/bootstrap-tenant.mjs | until 2027-01-03 | تصحيح رقم المدير العام إلى 0561131125
 EXCEPTION: cloudflare/lean-payments/** | until 2027-01-31 | ربط التوصيل مع الشروق على بيئة التجربة أولاً
+EXCEPTION: .github/workflows/deploy-staging.yml | until 2027-01-31 | زر نشر يدوي لبيئة التجربة لتجربة ربط الشروق
