@@ -1,4 +1,4 @@
-package com.melz.melz_restaurant
+package com.melz.app
 
 import io.flutter.embedding.android.FlutterActivity
 
