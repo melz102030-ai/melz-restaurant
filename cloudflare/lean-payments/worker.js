@@ -3,7 +3,7 @@
 // خدمة Firebase، فلا يمر أي سر عبر تطبيق العميل.
 // كود لين أُزيل (القرار D-009، SEC-006)، واسم العامل "lean-payments" باقٍ.
 
-import { priceOrder, removeUnavailableItems, setOptionAvailability, optionState, OrderRejected, customerContact } from "./pricing.js";
+import { checkRequestShape, priceOrder, removeUnavailableItems, setOptionAvailability, optionState, OrderRejected, customerContact } from "./pricing.js";
 import { canAnswerForCustomer, canDeleteUser, canReclaimStaffAccount, canResetStaffPassword, newStaffPermissions, staffName } from "./staff.js";
 import { checkOtpLock, recordOtpResult, otpLockedMessage } from "./otp-guard.js";
 import {
@@ -222,10 +222,12 @@ async function fsFetch(env, token, path, init = {}) {
   });
 }
 
-async function batchGetDocs(env, token, collection, ids) {
+// max: سقف دفاعي لعدد المستندات في القراءة الواحدة، فلا يضخّمها طلب واحد
+async function batchGetDocs(env, token, collection, ids, max = 1000) {
   const unique = [...new Set(ids.filter((id) => typeof id === "string" && /^[\w-]+$/.test(id)))];
   const result = new Map();
   if (unique.length === 0) return result;
+  if (unique.length > max) throw new Error(`batchget-too-many: ${collection} ${unique.length}`);
   const prefix = `projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/${collection}`;
   const res = await fsFetch(env, token, ":batchGet", {
     method: "POST",
@@ -240,7 +242,13 @@ async function batchGetDocs(env, token, collection, ids) {
   return result;
 }
 
+// سقف ما يقرؤه طلب واحد: الوجبات بعدد أسطره، والأصناف معها أصناف وجباتها
+const MAX_ORDER_COMBOS = 100;
+const MAX_ORDER_ITEMS = 400;
+
 async function loadOrderContext(env, token, request, uid) {
+  // حجم الطلب يُفحص قبل أي قراءة، وكذلك في المعالجين قبل قراءة ملف العميل
+  checkRequestShape(request);
   const reqItems = Array.isArray(request.items) ? request.items : [];
   const reqCombos = Array.isArray(request.combos) ? request.combos : [];
 
@@ -248,13 +256,13 @@ async function loadOrderContext(env, token, request, uid) {
   const combosById = await batchGetDocs(env, token, "combos", [
     ...reqCombos.map((c) => c?.comboId),
     ...reqItems.map((i) => i?.comboId),
-  ]);
+  ], MAX_ORDER_COMBOS);
   const itemIds = reqItems.map((i) => i?.itemId);
   for (const combo of combosById.values()) {
     for (const ref of combo.items ?? []) itemIds.push(ref.itemId);
     itemIds.push(...(combo.optionItemIds ?? []));
   }
-  const itemsById = await batchGetDocs(env, token, "menu_items", itemIds);
+  const itemsById = await batchGetDocs(env, token, "menu_items", itemIds, MAX_ORDER_ITEMS);
 
   const settingsRes = await fsFetch(env, token, "/settings/restaurant");
   if (!settingsRes.ok) throw new Error(`settings-read-failed: ${settingsRes.status}`);
@@ -405,6 +413,17 @@ function buildNewOrder(base, now, payment = { paymentStatus: "pending" }) {
   };
 }
 
+// رد الرفض إن تجاوز الطلب حدود حجمه، وإلا null
+function shapeRejection(body) {
+  try {
+    checkRequestShape(body);
+    return null;
+  } catch (e) {
+    if (e instanceof OrderRejected) return json({ error: e.code, message: e.message }, e.status);
+    throw e;
+  }
+}
+
 async function handleCreateOrder(request, env) {
   const authHeader = request.headers.get("Authorization") || "";
   const idToken = authHeader.replace(/^Bearer\s+/i, "").trim();
@@ -422,6 +441,9 @@ async function handleCreateOrder(request, env) {
   if (key !== undefined && (typeof key !== "string" || !/^[\w-]{16,64}$/.test(key))) {
     return json({ error: "invalid-idempotency-key" }, 400);
   }
+  // الطلب الضخم يُرفض قبل أي قراءة من قاعدة البيانات
+  const shape = shapeRejection(body);
+  if (shape) return shape;
 
   // كتابة الطلب تتم بصلاحية إدارية، فيجب التأكد من صحة هوية المتصل قبلها:
   // قراءة ملفه بتوكنه هو تجعل Firestore تتحقق من توقيع التوكن وترفض أي تزوير
@@ -812,6 +834,8 @@ async function handleCreateCheckout(request, env) {
     return json({ error: "invalid-body" }, 400);
   }
   if (!isOnlineMethod(body?.paymentMethod)) return json({ error: "invalid-payment-method" }, 400);
+  const shape = shapeRejection(body);
+  if (shape) return shape;
 
   const caller = await verifiedCustomer(request, env);
   if (caller.error) return caller.error;
