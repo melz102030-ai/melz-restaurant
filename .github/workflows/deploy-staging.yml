@@ -3,9 +3,11 @@ name: Deploy Staging (melz-staging)
 # النسخة التجريبية لميلز (المرحلة 2): موقع وقواعد على مشروع melz-staging، وخادم melz-staging-payments.
 # لا تمس الإنتاج: مشروع Firebase مختلف، وخادم باسم مختلف، وسر مختلف (STAGING_FIREBASE_SA).
 # كل تشغيل ينتظر موافقة المالك في بيئة Staging، فالوكيل لا ينشر شيئاً بنفسه.
+# زر Run workflow: المالك يختار الفرع المراد تجربته وينشره على التجربة يدوياً (مثل ربط الشروق).
 on:
   push:
     branches: ["payments/phase-2/**"]
+  workflow_dispatch: {}
 
 concurrency:
   group: deploy-staging
