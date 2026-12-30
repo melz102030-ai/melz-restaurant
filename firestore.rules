@@ -79,11 +79,39 @@ service cloud.firestore {
         clearHistoryGrant(request.resource.data) == clearHistoryGrant(resource.data);
     }
 
-    // المدير الأعلى لا يعدّله غيره، ومساعد المدير لا يعدّله إلا نفسه والمدير الأعلى
+    // صلاحيات مدير في ملف ما كما في hasPerm: الرقم الأعلى ومساعد المدير والخريطة الفارغة تعني
+    // كل الصلاحيات، عدا مسح السجل كما في canClearHistory
+    function holdsAllPerms(d) {
+      return d.get('role', '') == 'admin' && (isSuperPhone(d.get('phone', '')) ||
+        d.get('systemRole', 'none') == 'assistantAdmin' || d.get('permissions', {}).size() == 0);
+    }
+    function holdsClearHistory(d) {
+      return d.get('role', '') == 'admin' && (isSuperPhone(d.get('phone', '')) ||
+        d.get('permissions', {}).get('clearHistory', false) == true);
+    }
+    function permWithin(tp, mp, k) { return tp.get(k, false) != true || mp.get(k, false) == true; }
+
+    // الهدف لا يملك صلاحية لا يملكها المتصل، فلا يعدّل مدير محدود ملف مدير أقوى ولا يحذفه
+    // (مطابقة لـ targetWithinCaller في الخادم)
+    function targetWithinMine(t) {
+      let tp = t.get('permissions', {});
+      let mp = me().get('permissions', {});
+      return t.get('role', '') != 'admin' || (
+        (!holdsClearHistory(t) || holdsClearHistory(me())) &&
+        (holdsAllPerms(me()) || (!holdsAllPerms(t) &&
+          permWithin(tp, mp, 'dashboard') && permWithin(tp, mp, 'orders') && permWithin(tp, mp, 'menu') &&
+          permWithin(tp, mp, 'users') && permWithin(tp, mp, 'reports') && permWithin(tp, mp, 'settings') &&
+          permWithin(tp, mp, 'delivery') && permWithin(tp, mp, 'workHours') && permWithin(tp, mp, 'appearance') &&
+          permWithin(tp, mp, 'content') && permWithin(tp, mp, 'support') && permWithin(tp, mp, 'kitchen'))));
+    }
+
+    // المدير الأعلى لا يعدّله غيره، ومساعد المدير لا يعدّله إلا نفسه والمدير الأعلى، ولا يعدّل
+    // أحد غيرهما مديراً يملك صلاحية لا يملكها هو
     function canManageUser(userId, target) {
       return request.auth.uid == userId || isSuperAdmin() ||
         (!isSuperPhone(target.get('phone', '')) &&
-          target.get('systemRole', 'none') != 'assistantAdmin');
+          target.get('systemRole', 'none') != 'assistantAdmin' &&
+          targetWithinMine(target));
     }
 
     // الحقول التي تحدد الصلاحيات — لا يعدّلها إلا الأدمن
@@ -365,6 +393,9 @@ service cloud.firestore {
       allow get: if (isSignedIn() && request.auth.uid == uid) || hasPerm('workHours');
       allow list, write: if hasPerm('workHours');
     }
+
+    // مجموعات الخادم وحده (otp_guard لحدود رمز التحقق، وrefund_locks، وtelegram_alerts وغيرها)
+    // لا قاعدة لها عمداً، فيرفض Firestore أي قراءة أو كتابة لها من متصفح
 
     // مجموعة أرقام الطلبات العشوائية غير المتكررة (4 خانات) — يسحب منها الخادم
     // عند إنشاء كل طلب، فلا حاجة لأي كتابة من المتصفح
