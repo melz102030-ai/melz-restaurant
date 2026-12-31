@@ -38,10 +38,29 @@ export const canAnswerForCustomer = (caller, isAnonymous = false) =>
 
 const hasUsersPermission = (caller, isAnonymous) => hasAdminPermission(caller, "users", isAnonymous);
 
-// المدير الأعلى لا يمسّه غيره، ومساعده لا يمسّه إلا المدير الأعلى
+// صلاحيات مدير كما تُقرأ في القواعد: الرقم الأعلى ومساعد المدير والخريطة الفارغة تعني كل
+// الصلاحيات، عدا مسح السجل فلا يملكها إلا الرقم الأعلى أو من مُنحها صراحة (canClearHistory)
+function holdsAllPermissions(p) {
+  return p?.role === "admin" && (isSuperPhone(p.phone ?? "") || p.systemRole === "assistantAdmin" ||
+    Object.keys(p.permissions ?? {}).length === 0);
+}
+const holdsClearHistory = (p) =>
+  p?.role === "admin" && (isSuperPhone(p.phone ?? "") || p.permissions?.clearHistory === true);
+
+// لا يدير المدير حساب مدير يملك صلاحية لا يملكها هو، فلا يغيّر كلمة مروره ولا يحذفه
+export function targetWithinCaller(caller, target) {
+  if (target?.role !== "admin") return true;
+  if (holdsClearHistory(target) && !holdsClearHistory(caller)) return false;
+  if (holdsAllPermissions(caller)) return true;
+  if (holdsAllPermissions(target)) return false;
+  return ADMIN_PERMISSION_KEYS.every((k) => target.permissions?.[k] !== true || caller.permissions?.[k] === true);
+}
+
+// المدير الأعلى يدير الجميع. غيره لا يمسّ المدير الأعلى ولا مساعده، ولا مديراً أقوى منه
 function canManageTarget(caller, target) {
   if (isSuperPhone(caller.phone ?? "")) return true;
-  return !isSuperPhone(target.phone ?? "") && target.systemRole !== "assistantAdmin";
+  return !isSuperPhone(target.phone ?? "") && target.systemRole !== "assistantAdmin" &&
+    targetWithinCaller(caller, target);
 }
 
 export function canResetStaffPassword({ caller, target, isAnonymous, isSelf }) {

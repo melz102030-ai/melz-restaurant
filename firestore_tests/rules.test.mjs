@@ -628,7 +628,10 @@ test("مسح السجل: لا يمنحها إلا المدير الأعلى", as
   await assertFails(updateDoc(doc(users, "users/ordersAdmin"), { permissions: { orders: true, clearHistory: true } }));
   // لا يمنح صلاحية ليست عنده (البند 6)
   await assertFails(updateDoc(doc(users, "users/ordersAdmin"), { permissions: { orders: true, menu: true } }));
-  await assertSucceeds(updateDoc(doc(users, "users/ordersAdmin"), { permissions: { orders: false, users: true } }));
+  // ولا يعدّل مديراً يملك صلاحية ليست عنده (ordersAdmin يملك الطلبات)، ويعدّل من هو ضمن صلاحياته
+  await assertFails(updateDoc(doc(users, "users/ordersAdmin"), { permissions: { orders: false, users: true } }));
+  await seed((d) => setDoc(doc(d, "users/plainAdmin"), { role: "admin", name: "عادي", phone: "0588888883", permissions: { orders: false } }));
+  await assertSucceeds(updateDoc(doc(users, "users/plainAdmin"), { permissions: { orders: false, users: true } }));
   await assertFails(setDoc(doc(users, "users/newAdmin"), { role: "admin", name: "جديد", phone: "0588888888", permissions: { clearHistory: true } }));
   await assertFails(updateDoc(doc(staff("assistant1"), "users/assistant1"), { permissions: { clearHistory: true } }));
   await assertSucceeds(updateDoc(doc(staff("super1"), "users/ordersAdmin"), { permissions: { orders: true, clearHistory: true } }));
@@ -644,4 +647,36 @@ test("المطابقة: يقرؤها المدير بصلاحية الطلبات 
   }
   await assertFails(updateDoc(doc(staff("ordersAdmin"), "reconciliations/2026-12-12"), { status: "ok" }));
   await assertFails(setDoc(doc(staff("super1"), "reconciliations/2026-12-13"), { status: "ok" }));
+});
+
+test("صلاحيات المدراء: لا يعدّل المدير المحدود ملف مدير أقوى منه ولا يحذفه", async () => {
+  await seed(async (d) => {
+    await setDoc(doc(d, "users/menuUsers"), { role: "admin", name: "قائمة", phone: "0577777781", permissions: { users: true, menu: true } });
+    await setDoc(doc(d, "users/menuOnly"), { role: "admin", name: "قائمة فقط", phone: "0577777782", permissions: { menu: true } });
+    await setDoc(doc(d, "users/reportsOnly"), { role: "admin", name: "تقارير", phone: "0577777783", permissions: { reports: true } });
+    await setDoc(doc(d, "users/cleaner2"), { role: "admin", name: "ماسح", phone: "0577777784", permissions: { orders: true, clearHistory: true } });
+  });
+  const limited = staff("menuUsers");
+  // الهدف يملك صلاحية ليست عند المتصل، أو كل الصلاحيات (الخريطة الفارغة)
+  await assertFails(updateDoc(doc(limited, "users/reportsOnly"), { name: "تعديل" }));
+  await assertFails(deleteDoc(doc(limited, "users/reportsOnly")));
+  await assertFails(updateDoc(doc(limited, "users/admin1"), { name: "تعديل" }));
+  await assertFails(deleteDoc(doc(limited, "users/admin1")));
+  // الهدف ضمن صلاحيات المتصل
+  await assertSucceeds(updateDoc(doc(limited, "users/menuOnly"), { name: "تعديل" }));
+  await assertSucceeds(updateDoc(doc(limited, "users/kitchen1"), { name: "تعديل" }));
+  await assertSucceeds(deleteDoc(doc(limited, "users/menuOnly")));
+  // المدير بكل الصلاحيات لا يمس من مُنح مسح السجل، والمدير الأعلى يمسه
+  await assertFails(updateDoc(doc(staff("admin1"), "users/cleaner2"), { name: "تعديل" }));
+  await assertSucceeds(updateDoc(doc(staff("admin1"), "users/ordersAdmin"), { name: "تعديل" }));
+  await assertSucceeds(updateDoc(doc(staff("super1"), "users/cleaner2"), { name: "تعديل" }));
+});
+
+test("عدّادات رمز التحقق (otp_guard) للخادم وحده", async () => {
+  await seed((d) => setDoc(doc(d, "otp_guard/vp_966500000000"), { fails: 4 }));
+  for (const db of [guest("guest1"), staff("super1"), staff("admin1")]) {
+    await assertFails(getDoc(doc(db, "otp_guard/vp_966500000000")));
+    await assertFails(setDoc(doc(db, "otp_guard/vp_966500000000"), { fails: 0 }));
+    await assertFails(deleteDoc(doc(db, "otp_guard/vp_966500000000")));
+  }
 });

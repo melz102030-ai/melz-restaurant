@@ -3,11 +3,15 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import worker, { stagingOtp } from "./worker.js";
+import { fakeFirestore } from "./fake-firestore.mjs";
 
 let authenticaCalls = 0;
+let fs;
 
-globalThis.fetch = async (url) => {
+globalThis.fetch = async (url, init = {}) => {
   const u = String(url);
+  const fake = await fs.handle(u, init);
+  if (fake) return fake;
   if (u.includes("authentica")) {
     authenticaCalls++;
     return new Response(JSON.stringify({ success: true, status: true }), { status: 200 });
@@ -26,6 +30,7 @@ function fakeKv() {
 
 beforeEach(() => {
   authenticaCalls = 0;
+  fs = fakeFirestore();
 });
 
 const send = (env, phone) =>
@@ -48,7 +53,9 @@ test("يعمل فقط في مشروع ينتهي بـ -staging ومع رمز م�
 });
 
 test("في النسخة التجريبية: الإرسال ينجح بلا اتصال بخدمة الرسائل", async () => {
-  const env = { STAGING_FIXED_OTP: "123456", FIREBASE_PROJECT_ID: "melz-staging", OTP_RATE: fakeKv() };
+  const env = {
+    STAGING_FIXED_OTP: "123456", FIREBASE_PROJECT_ID: "melz-staging", OTP_RATE: fakeKv(), FIRESTORE_EMULATOR_ORIGIN: "http://fs.test",
+  };
   const res = await send(env, "0533333333");
   assert.equal(res.status, 200);
   assert.equal(authenticaCalls, 0);
@@ -67,6 +74,7 @@ test("في الإنتاج بمفتاح Authentica: الإرسال يمر عبر 
     STAGING_FIXED_OTP: "123456",
     FIREBASE_PROJECT_ID: "melz-restaurant",
     OTP_RATE: fakeKv(),
+    FIRESTORE_EMULATOR_ORIGIN: "http://fs.test",
   };
   const res = await send(env, "0533333333");
   assert.equal(res.status, 200);

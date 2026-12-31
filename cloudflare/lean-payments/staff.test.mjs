@@ -85,3 +85,33 @@ test("لا يعيد كلمة مروره بنفسه ولا كلمة مرور عم
   assert.equal(can(admin, admin, { isSelf: true }), false);
   assert.equal(can(admin, customer), false);
 });
+
+test("لا يدير المدير حساب مدير يملك صلاحية لا يملكها هو (كلمة المرور والحذف)", () => {
+  const del = (caller, target) => canDeleteUser({ caller, target });
+  const menuUsers = { role: "admin", phone: "0500000010", permissions: { users: true, menu: true } };
+  const reportsAdmin = { role: "admin", phone: "0500000011", permissions: { reports: true } };
+  const menuOnly = { role: "admin", phone: "0500000012", permissions: { menu: true, orders: false } };
+  const legacyAll = { role: "admin", phone: "0500000013", permissions: {} };
+  const cleaner = { role: "admin", phone: "0500000014", permissions: { orders: true, clearHistory: true } };
+
+  // الهدف يملك صلاحية ليست عند المتصل
+  for (const fn of [can, del]) {
+    assert.equal(fn(usersAdmin, ordersAdmin), false);
+    assert.equal(fn(menuUsers, reportsAdmin), false);
+    assert.equal(fn(usersAdmin, legacyAll), false, "الخريطة الفارغة تعني كل الصلاحيات");
+    assert.equal(fn(menuUsers, admin), false);
+    assert.equal(fn(admin, cleaner), false, "مسح السجل لا تشمله كل الصلاحيات");
+  }
+  // الهدف لا يملك إلا ما عند المتصل
+  for (const fn of [can, del]) {
+    assert.equal(fn(menuUsers, menuOnly), true);
+    assert.equal(fn(menuUsers, usersAdmin), true);
+    assert.equal(fn(admin, legacyAll), true);
+    assert.equal(fn(admin, ordersAdmin), true);
+    assert.equal(fn(assistant, ordersAdmin), true);
+    assert.equal(fn(top, cleaner), true);
+    assert.equal(fn(top, legacyAll), true);
+  }
+  // غير المدراء لا صلاحيات إدارة لهم، فيبقون كما كانوا
+  assert.equal(can(usersAdmin, { role: "kitchen", permissions: { menu: true } }), true);
+});

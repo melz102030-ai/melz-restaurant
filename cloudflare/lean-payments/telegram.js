@@ -104,6 +104,21 @@ async function send(ctx, chatId, text, { keyboard, replyTo } = {}) {
   });
 }
 
+// تنبيه فوري من خارج الدورة (كبلوغ سقف رسائل التحقق): رسالة واحدة لكل مفتاح، يُحجز قبل
+// الإرسال ويُفك إن تعذّر. يُحفظ مغلقاً، فلا تتابعه الدورة ولا ترد عليه
+export async function sendOnceAlert(ctx, key, kind, text) {
+  const { store, now } = ctx;
+  const config = await store.getTelegram();
+  if (!config?.chatId || config.alerts?.[kind] === false) return false;
+  if (!(await store.claimAlert(key, { kind, ref: key, amount: null, remindAt: null, createdAt: now, open: false }))) return false;
+  const res = await send(ctx, config.chatId, text);
+  if (!res.ok) {
+    await store.releaseAlert(key);
+    return false;
+  }
+  return true;
+}
+
 // يفتح تبويب «استرجاع» في الإدارة. بلا عنوان للإدارة لا زر
 const refundsButton = (env) => (env.ADMIN_URL
   ? { inline_keyboard: [[{ text: "فتح الاسترجاع", url: `${env.ADMIN_URL}/#/admin/orders?tab=refunds` }]] }
