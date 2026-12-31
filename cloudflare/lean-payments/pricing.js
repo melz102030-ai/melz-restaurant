@@ -14,6 +14,9 @@ export class OrderRejected extends Error {
 }
 
 const MAX_LINES = 50;
+const MAX_OPTION_GROUPS = 20; // مجموعات الخيارات في السطر الواحد
+const MAX_SELECTED = 50; // الخيارات المختارة في المجموعة الواحدة
+const MAX_ID = 128;
 const MAX_QTY = 99;
 const MAX_NOTE = 120;
 const MAX_ORDER_NOTES = 500;
@@ -288,6 +291,31 @@ function comboShares(price, subs) {
     given = upTo;
     return share;
   });
+}
+
+// حدود حجم الطلب قبل أي قراءة من قاعدة البيانات، فالطلب الضخم يُرفض بلا كلفة قراءة.
+// الشكل التفصيلي يُفحص بعدها في buildOrderLines كما كان
+export function checkRequestShape(request) {
+  const reqItems = Array.isArray(request?.items) ? request.items : [];
+  const reqCombos = Array.isArray(request?.combos) ? request.combos : [];
+  if (reqItems.length + reqCombos.length > MAX_LINES) {
+    throw new OrderRejected("too-many-lines", "عدد أصناف الطلب كبير جداً");
+  }
+  const longId = (v) => typeof v === "string" && v.length > MAX_ID;
+  for (const req of reqItems) {
+    const groups = req?.options;
+    const tooMany = Array.isArray(groups) && (groups.length > MAX_OPTION_GROUPS ||
+      groups.some((g) => Array.isArray(g?.selectedIds) && g.selectedIds.length > MAX_SELECTED));
+    if (tooMany) throw new OrderRejected("invalid-option", "خيارات الطلب أكثر من المسموح");
+    if (longId(req?.itemId) || longId(req?.comboId) || longId(req?.comboOptionItemId)) {
+      throw new OrderRejected("invalid-item", "صنف غير صحيح في الطلب");
+    }
+  }
+  for (const req of reqCombos) {
+    if (longId(req?.comboId) || longId(req?.optionItemId)) {
+      throw new OrderRejected("invalid-item", "صنف غير صحيح في الطلب");
+    }
+  }
 }
 
 // يبني أسطر الطلب من طلب العميل وبيانات الأصناف والتركيبات الحية
