@@ -15,7 +15,17 @@ class Settlement {
   final String? reference;
   final int? count;
 
-  const Settlement({required this.id, this.createdAt, this.transferred, this.reference, this.count});
+  /// «يشمل الطلبات من ... إلى ...» بتوقيت الرياض، من الخادم
+  final String? rangeText;
+
+  const Settlement({
+    required this.id,
+    this.createdAt,
+    this.transferred,
+    this.reference,
+    this.count,
+    this.rangeText,
+  });
 
   factory Settlement.fromJson(Map<String, dynamic> j) => Settlement(
         id: j['id'] as String? ?? '',
@@ -23,6 +33,7 @@ class Settlement {
         transferred: _num(j['transferred']),
         reference: j['reference'] as String?,
         count: (j['count'] as num?)?.toInt(),
+        rangeText: (j['range'] as Map?)?['text'] as String?,
       );
 }
 
@@ -36,6 +47,9 @@ class SettlementPage {
 class SettlementItem {
   final int? orderNumber;
   final String? paymentId;
+
+  /// تاريخ العملية ووقتها بتوقيت الرياض، من الخادم
+  final String? atText;
   final double amount;
   final double fee;
   final bool flagged;
@@ -43,6 +57,7 @@ class SettlementItem {
   const SettlementItem({
     this.orderNumber,
     this.paymentId,
+    this.atText,
     required this.amount,
     required this.fee,
     required this.flagged,
@@ -51,6 +66,7 @@ class SettlementItem {
   factory SettlementItem.fromJson(Map<String, dynamic> j) => SettlementItem(
         orderNumber: (j['orderNumber'] as num?)?.toInt(),
         paymentId: j['paymentId'] as String?,
+        atText: j['atText'] as String?,
         amount: _num(j['amount']) ?? 0,
         fee: _num(j['fee']) ?? 0,
         flagged: j['flagged'] == true,
@@ -95,6 +111,34 @@ class SettlementDetail {
   });
 }
 
+/// جزء من رصيد ميسر: قيد المعالجة، أو بانتظار التحويل القادم، أو قيد التحويل
+class BalancePart {
+  final String label;
+  final double amount;
+  const BalancePart(this.label, this.amount);
+}
+
+/// ما في ميسر ولم يدخل أي تحويل بعد، محسوباً في الخادم
+class PendingBalance {
+  final double? total;
+  final List<BalancePart> parts;
+  final List<SettlementRow> rows;
+  final double net;
+  final bool matches;
+  final bool complete;
+  final double? difference;
+
+  const PendingBalance({
+    required this.total,
+    required this.parts,
+    required this.rows,
+    required this.net,
+    required this.matches,
+    required this.complete,
+    required this.difference,
+  });
+}
+
 class SettlementsService {
   static const _failure = 'تعذّر تحميل التحويلات، حاول بعد قليل';
 
@@ -125,6 +169,24 @@ class SettlementsService {
         .map((e) => Settlement.fromJson((e as Map).cast<String, dynamic>()))
         .toList();
     return SettlementPage(list, (data['nextPage'] as num?)?.toInt());
+  }
+
+  static Future<PendingBalance> pending() async {
+    final data = await _call({'action': 'pending'});
+    return PendingBalance(
+      total: _num(data['total']),
+      parts: (data['parts'] as List? ?? const [])
+          .map((e) => (e as Map).cast<String, dynamic>())
+          .map((e) => BalancePart(e['label'] as String? ?? '', _num(e['amount']) ?? 0))
+          .toList(),
+      rows: (data['rows'] as List? ?? const [])
+          .map((e) => SettlementRow.fromJson((e as Map).cast<String, dynamic>()))
+          .toList(),
+      net: _num(data['net']) ?? 0,
+      matches: data['matches'] == true,
+      complete: data['complete'] == true,
+      difference: _num(data['difference']),
+    );
   }
 
   static Future<SettlementDetail> show(String id) async {
