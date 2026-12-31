@@ -44,11 +44,18 @@ class _AdminSettlementsScreenState extends State<AdminSettlementsScreen> {
   int? _next = 1;
   bool _loading = false;
   String? _error;
+  late Future<PendingBalance> _pending;
 
   @override
   void initState() {
     super.initState();
+    _pending = SettlementsService.pending();
     _load();
+  }
+
+  Future<void> _refresh() async {
+    setState(() => _pending = SettlementsService.pending());
+    await _load(reset: true);
   }
 
   Future<void> _load({bool reset = false}) async {
@@ -79,21 +86,26 @@ class _AdminSettlementsScreenState extends State<AdminSettlementsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final Widget body;
-    if (_items.isEmpty && _loading) {
-      body = const LoadingWidget();
-    } else if (_items.isEmpty && _error != null) {
-      body = EmptyState(message: _error!, icon: Icons.cloud_off_outlined);
-    } else if (_items.isEmpty) {
-      body = const EmptyState(message: 'لا تحويلات بعد', icon: Icons.account_balance_outlined);
-    } else {
-      body = RefreshIndicator(
-        onRefresh: () => _load(reset: true),
+    const gap = EdgeInsets.only(top: 48);
+    final body = RefreshIndicator(
+        onRefresh: _refresh,
         child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
           children: [
+            _PendingCard(future: _pending),
+            const SizedBox(height: 12),
+            if (_items.isEmpty && _loading)
+              const Padding(padding: gap, child: LoadingWidget())
+            else if (_items.isEmpty && _error != null)
+              Padding(padding: gap, child: EmptyState(message: _error!, icon: Icons.cloud_off_outlined))
+            else if (_items.isEmpty)
+              const Padding(
+                padding: gap,
+                child: EmptyState(message: 'لا تحويلات بعد', icon: Icons.account_balance_outlined),
+              ),
             for (final s in _items) _SettlementTile(settlement: s),
-            if (_next != null)
+            if (_items.isNotEmpty && _next != null)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: Center(
@@ -103,7 +115,7 @@ class _AdminSettlementsScreenState extends State<AdminSettlementsScreen> {
                       : TextButton(onPressed: _load, child: const Text('المزيد')),
                 ),
               ),
-            if (_error != null)
+            if (_items.isNotEmpty && _error != null)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: Text(_error!,
@@ -113,7 +125,6 @@ class _AdminSettlementsScreenState extends State<AdminSettlementsScreen> {
           ],
         ),
       );
-    }
     return Scaffold(
       appBar: AppBar(
         title: const Text('تحويلات ميسر'),
@@ -122,7 +133,7 @@ class _AdminSettlementsScreenState extends State<AdminSettlementsScreen> {
           IconButton(
             tooltip: 'تحديث',
             icon: const Icon(Icons.refresh),
-            onPressed: _loading ? null : () => _load(reset: true),
+            onPressed: _loading ? null : _refresh,
           ),
         ],
       ),
@@ -178,6 +189,11 @@ class _SettlementTile extends StatelessWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(color: AppColors.textHint, fontSize: 11.5)),
+                      ],
+                      if (settlement.rangeText != null) ...[
+                        const SizedBox(height: 2),
+                        Text(settlement.rangeText!,
+                            style: TextStyle(color: AppColors.textSecondary, fontSize: 11.5)),
                       ],
                     ],
                   ),
@@ -246,6 +262,12 @@ class _SettlementSheet extends ConsumerWidget {
                 child: SelectableText('المرجع ${settlement.reference}',
                     style: TextStyle(color: AppColors.textHint, fontSize: 12)),
               ),
+            if ((d.settlement.rangeText ?? settlement.rangeText) != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text((d.settlement.rangeText ?? settlement.rangeText)!,
+                    style: TextStyle(color: AppColors.textSecondary, fontSize: 12.5)),
+              ),
             const SizedBox(height: 14),
             for (final r in d.rows) _BreakdownRow(row: r),
             Divider(height: 24, color: Colors.black.withValues(alpha: 0.08)),
@@ -261,7 +283,15 @@ class _SettlementSheet extends ConsumerWidget {
               ],
             ),
             const SizedBox(height: 10),
-            _Verdict(detail: d),
+            _Verdict(
+              matches: d.matches,
+              complete: d.complete,
+              difference: d.difference,
+              ok: 'يطابق المحوَّل',
+              off: 'لا يطابق المحوَّل، الفرق',
+              incomplete: 'لم تُحمَّل كل العمليات، حاول مجدداً',
+              offColor: AppColors.error,
+            ),
             const SizedBox(height: 20),
             Align(
               alignment: AlignmentDirectional.centerStart,
@@ -298,16 +328,30 @@ class _Amount extends StatelessWidget {
 }
 
 class _Verdict extends StatelessWidget {
-  final SettlementDetail detail;
-  const _Verdict({required this.detail});
+  final bool matches;
+  final bool complete;
+  final double? difference;
+  final String ok;
+  final String off;
+  final String incomplete;
+  final Color offColor;
+  const _Verdict({
+    required this.matches,
+    required this.complete,
+    required this.difference,
+    required this.ok,
+    required this.off,
+    required this.incomplete,
+    required this.offColor,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final (icon, color, label) = detail.matches
-        ? (Icons.check_circle, AppColors.success, 'يطابق المحوَّل')
-        : !detail.complete
-            ? (Icons.info_outline, AppColors.warning, 'لم تُحمَّل كل العمليات، حاول مجدداً')
-            : (Icons.error_outline, AppColors.error, 'لا يطابق المحوَّل، الفرق');
+    final (icon, color, label) = matches
+        ? (Icons.check_circle, AppColors.success, ok)
+        : !complete
+            ? (Icons.info_outline, AppColors.warning, incomplete)
+            : (Icons.error_outline, offColor, off);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
       decoration: BoxDecoration(
@@ -322,8 +366,7 @@ class _Verdict extends StatelessWidget {
             child: Text(label,
                 style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 13)),
           ),
-          if (!detail.matches && detail.complete && detail.difference != null)
-            _Amount(detail.difference, size: 13, color: color),
+          if (!matches && complete && difference != null) _Amount(difference, size: 13, color: color),
         ],
       ),
     );
@@ -420,16 +463,21 @@ class _ItemLine extends StatelessWidget {
                       ScaffoldMessenger.of(context)
                           .showSnackBar(const SnackBar(content: Text('تم النسخ')));
                     },
-              child: Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: Text(hasOrder ? '#${item.orderNumber}' : (id ?? '-'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textDirection: TextDirection.ltr,
-                    style: TextStyle(
-                        color: item.flagged ? AppColors.warning : AppColors.textPrimary,
-                        fontSize: hasOrder ? 13 : 11.5,
-                        fontWeight: FontWeight.w600)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(hasOrder ? '#${item.orderNumber}' : (id ?? '-'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textDirection: TextDirection.ltr,
+                      style: TextStyle(
+                          color: item.flagged ? AppColors.warning : AppColors.textPrimary,
+                          fontSize: hasOrder ? 13 : 11.5,
+                          fontWeight: FontWeight.w600)),
+                  if (item.atText != null)
+                    Text(item.atText!, style: TextStyle(color: AppColors.textHint, fontSize: 11)),
+                ],
               ),
             ),
           ),
@@ -440,6 +488,156 @@ class _ItemLine extends StatelessWidget {
             Text('رسوم ', style: TextStyle(color: AppColors.textHint, fontSize: 11.5)),
             _Amount(item.fee, size: 11.5, weight: FontWeight.w500, color: AppColors.textHint),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+/// المال الموجود في ميسر ولم يدخل أي تحويل بعد
+class _PendingCard extends StatelessWidget {
+  final Future<PendingBalance> future;
+  const _PendingCard({required this.future});
+
+  static const _title = 'لم يُحوَّل بعد';
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<PendingBalance>(
+      future: future,
+      builder: (context, snap) {
+        final p = snap.data;
+        final waiting = snap.connectionState != ConnectionState.done;
+        return Material(
+          color: AppColors.purple.withValues(alpha: 0.05),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: p == null
+                ? null
+                : () => showModalBottomSheet(
+                      context: context,
+                      isScrollControlled: true,
+                      showDragHandle: true,
+                      backgroundColor: AppColors.cardBackground,
+                      builder: (_) => _PendingSheet(pending: p),
+                    ),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(_title,
+                            style: TextStyle(
+                                color: AppColors.textSecondary,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600)),
+                      ),
+                      if (p != null)
+                        Icon(Icons.chevron_left, size: 20, color: AppColors.textHint),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  if (waiting)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 8),
+                      child: SizedBox(
+                          width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+                    )
+                  else if (p == null)
+                    Text(snap.error.toString().replaceFirst('Exception: ', ''),
+                        style: const TextStyle(color: AppColors.error, fontSize: 12))
+                  else ...[
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.baseline,
+                      textBaseline: TextBaseline.alphabetic,
+                      children: [
+                        _Amount(p.total, size: 24, weight: FontWeight.w800),
+                        const SizedBox(width: 6),
+                        Text(AppStrings.sar,
+                            style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
+                      ],
+                    ),
+                    if (p.parts.isNotEmpty) const SizedBox(height: 6),
+                    for (final part in p.parts)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(part.label,
+                                  style: TextStyle(color: AppColors.textSecondary, fontSize: 12.5)),
+                            ),
+                            _Amount(part.amount,
+                                size: 12.5, weight: FontWeight.w600, color: AppColors.textSecondary),
+                          ],
+                        ),
+                      ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _PendingSheet extends StatelessWidget {
+  final PendingBalance pending;
+  const _PendingSheet({required this.pending});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = pending;
+    return DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: 0.85,
+      maxChildSize: 0.95,
+      builder: (_, controller) => ListView(
+        controller: controller,
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(_PendingCard._title,
+                    style: TextStyle(
+                        color: AppColors.textPrimary, fontSize: 18, fontWeight: FontWeight.w800)),
+              ),
+              Text('رصيد ميسر  ', style: TextStyle(color: AppColors.textHint, fontSize: 13)),
+              _Amount(p.total, size: 18, weight: FontWeight.w800),
+            ],
+          ),
+          const SizedBox(height: 14),
+          for (final r in p.rows) _BreakdownRow(row: r),
+          Divider(height: 24, color: Colors.black.withValues(alpha: 0.08)),
+          Row(
+            children: [
+              Expanded(
+                child: Text('الصافي المتوقع',
+                    style: TextStyle(
+                        color: AppColors.textPrimary, fontWeight: FontWeight.w800, fontSize: 15)),
+              ),
+              _Amount(p.net, size: 15, weight: FontWeight.w800),
+              const SizedBox(width: 24),
+            ],
+          ),
+          const SizedBox(height: 10),
+          // الرسوم تقديرية حتى يُحوَّل المبلغ، فالفرق تقدير لا خطأ
+          _Verdict(
+            matches: p.matches,
+            complete: p.complete,
+            difference: p.difference,
+            ok: 'يطابق رصيد ميسر',
+            off: 'فرق تقديري عن رصيد ميسر',
+            incomplete: 'لم تُحمَّل كل العمليات',
+            offColor: AppColors.warning,
+          ),
         ],
       ),
     );
