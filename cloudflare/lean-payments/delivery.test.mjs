@@ -367,3 +367,54 @@ test("نظام واحد للمناديب: وضع مناديبنا يوقف ال�
   const r = await dispatchOrder("ord1", { store, client, cfg: CFG, now: NOW });
   assert.deepEqual([r, calls], [{ skipped: "own-drivers" }, 0]);
 });
+
+test("تتبع العميل: الوقت بوحدة مؤكدة فقط وفي حدود منطقية", async () => {
+  const { etaMinutes } = await import("./delivery.js");
+  assert.equal(etaMinutes(12, "minutes"), 12);
+  assert.equal(etaMinutes(600, "seconds"), 10);
+  assert.equal(etaMinutes(12, undefined), null);
+  assert.equal(etaMinutes(1020, "minutes"), null);
+  assert.equal(etaMinutes(-3, "minutes"), null);
+  assert.equal(etaMinutes(null, "minutes"), null);
+  assert.equal(etaMinutes(0.2, "minutes"), 1);
+});
+
+test("تتبع العميل: الموقع بعد الاستلام فقط، والاسم الأول، وبلا رقم المندوب ولا رابطهم", async () => {
+  const { trackingView, liveFromResponse } = await import("./delivery.js");
+  const live = liveFromResponse({ ok: true, data: { data: { driver: { lat: 21.5, lng: 39.2 }, eta: { pickup: 5, delivery: 14 }, tracking_url: "https://x" } } });
+  const base = order({ deliveryLat: 21.6, deliveryLng: 39.1, delivery: { ref: "77", active: true, rank: 2, driverName: "Ahmed Ali", driverPhone: "0500000000" } });
+  const before = trackingView(base, live, { etaUnit: "minutes", now: NOW });
+  assert.deepEqual(before, { active: true, stage: "toRestaurant", driverName: "Ahmed", destination: { lat: 21.6, lng: 39.1 }, etaMinutes: 19 });
+  const picked = trackingView({ ...base, delivery: { ...base.delivery, rank: 4 } }, live, { etaUnit: "minutes", now: NOW });
+  assert.deepEqual(picked.driver, { lat: 21.5, lng: 39.2 });
+  assert.equal(picked.etaMinutes, 14);
+  assert.equal(JSON.stringify(picked).includes("0500000000") || JSON.stringify(picked).includes("https://x"), false);
+  // باقي التحضير أطول من وصول المندوب للمطعم
+  const prep = trackingView({ ...base, estimatedMinutes: 20, estimatedSetAt: NOW.toISOString() }, live, { etaUnit: "minutes", now: NOW });
+  assert.equal(prep.etaMinutes, 34);
+  // بلا وحدة مؤكدة: لا وقت
+  assert.equal("etaMinutes" in trackingView(base, live, { etaUnit: undefined, now: NOW }), false);
+  // انتهى أو لم يُرسل
+  assert.deepEqual(trackingView({ ...base, status: "delivered" }, live, { etaUnit: "minutes", now: NOW }), { active: false });
+  assert.deepEqual(trackingView(order(), live, { etaUnit: "minutes", now: NOW }), { active: false });
+  // موقع غير صالح لا يُعرض
+  assert.equal(liveFromResponse({ ok: true, data: { driver: { latitude: "0", longitude: "0" } } }).driver, null);
+  assert.deepEqual(liveFromResponse({ ok: true, data: { driver: { latitude: "21.1", longitude: "39.3" } } }).driver, { lat: 21.1, lng: 39.3 });
+});
+
+test("تتبع العميل: سؤال واحد للشركة في مدة الذاكرة، وorders/get احتياط", async () => {
+  const { processDeliveryTrack } = await import("./delivery.js");
+  const memo = new Map();
+  const cache = { get: async (k) => (memo.has(k) ? memo.get(k) : undefined), put: async (k, v) => { memo.set(k, v); } };
+  let tracks = 0, gets = 0;
+  const client = {
+    track: async () => { tracks += 1; return { ok: false, status: 500, data: {} }; },
+    get: async () => { gets += 1; return { ok: true, data: { driver: { latitude: 21.5, longitude: 39.2 }, eta: { pickup: 3, delivery: 9 } } }; },
+  };
+  const o = order({ deliveryLat: 21.6, deliveryLng: 39.1, delivery: { ref: "77", active: true, rank: 4 } });
+  const a = await processDeliveryTrack(o, { client, cache, etaUnit: "minutes", now: NOW });
+  const b = await processDeliveryTrack(o, { client, cache, etaUnit: "minutes", now: NOW });
+  assert.deepEqual([tracks, gets], [1, 1]);
+  assert.deepEqual(a, b);
+  assert.deepEqual(a.driver, { lat: 21.5, lng: 39.2 });
+});

@@ -68,3 +68,5 @@ ONLINE_PAYMENTS = "test"
 # ربط التوصيل على بيئة التجربة عند الشروق وفرعها التجريبي (D-050). السران في Cloudflare
 ALSHROUQ_BASE_URL = "https://staging.alshrouqsse.org/api/integration/"
 ALSHROUQ_BRANCH_ID = "9999927653021"
+# وحدة الوقت المتوقع عندهم غير مؤكدة في توثيقهم: تُجرَّب هنا بالدقائق، ولا تُضبط في الإنتاج قبل تأكيدها
+ALSHROUQ_ETA_UNIT = "minutes"

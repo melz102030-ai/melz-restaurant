@@ -34,7 +34,8 @@ import {
 } from "./staff-actions.js";
 import { handleUpdate, processTelegramSettings, quotaDayStart, runAlerts, sendOnceAlert, validWebhook } from "./telegram.js";
 import {
-  alshrouqClient, deliveryConfig, processDeliverySettings, processDeliverySync, processDeliveryWebhook, runDeliveryCheck,
+  alshrouqClient, deliveryConfig, processDeliverySettings, processDeliverySync, processDeliveryTrack, processDeliveryWebhook,
+  runDeliveryCheck,
 } from "./delivery.js";
 
 const CORS_HEADERS = {
@@ -1173,6 +1174,51 @@ async function handleDeliveryWebhook(request, env) {
   }
 }
 
+// تتبع المندوب لصفحة العميل. الطلب يُقرأ بتوكن العميل نفسه، فالقواعد هي من تقرر أنه طلبه.
+// ذاكرة ثوانٍ في العامل (Cache API لا يعمل على workers.dev) تمنع تضاعف أسئلتنا لهم
+const TRACK_TTL_MS = 12_000;
+const trackMemo = new Map();
+const trackCache = {
+  get: async (ref) => {
+    const hit = trackMemo.get(ref);
+    return hit && Date.now() - hit.at < TRACK_TTL_MS ? hit.live : undefined;
+  },
+  put: async (ref, live) => {
+    if (trackMemo.size > 500) trackMemo.clear();
+    trackMemo.set(ref, { at: Date.now(), live });
+  },
+};
+
+async function handleDeliveryTrack(request, env) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: "invalid-body" }, 400);
+  }
+  const orderId = body?.orderId;
+  if (typeof orderId !== "string" || !/^[\w-]{1,128}$/.test(orderId)) return json({ error: "invalid-body" }, 400);
+  const idToken = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "").trim();
+  if (!idToken) return json({ error: "unauthenticated" }, 401);
+  try {
+    const res = await fsFetch(env, idToken, `/orders/${orderId}`);
+    if (res.status === 401) return json({ error: "unauthenticated" }, 401);
+    if (!res.ok) return json({ error: "order-not-found" }, 404);
+    const order = docFields((await res.json()).fields);
+    const cfg = deliveryConfig(env);
+    const view = await processDeliveryTrack(order, {
+      client: cfg ? alshrouqClient(cfg) : null,
+      cache: trackCache,
+      etaUnit: env.ALSHROUQ_ETA_UNIT,
+      now: new Date(),
+    });
+    return json(view);
+  } catch (e) {
+    console.error("delivery-track-failed", String(e).slice(0, 200));
+    return json({ active: false });
+  }
+}
+
 // كل دقيقة، ولا يقرأ شيئاً قبل إعداد الربط (رقم الفرع والمفتاح) لهذا الخادم
 async function runDeliveryScheduled(env) {
   if (!deliveryConfig(env)) return;
@@ -2122,6 +2168,7 @@ export default {
     if (url.pathname === "/delivery/sync") return handleDeliveryStaff(request, env, processDeliverySync);
     if (url.pathname === "/delivery/settings") return handleDeliveryStaff(request, env, processDeliverySettings);
     if (url.pathname === "/delivery/alshrouq/webhook") return handleDeliveryWebhook(request, env);
+    if (url.pathname === "/delivery/track") return handleDeliveryTrack(request, env);
     return json({ error: "not-found" }, 404);
   },
 

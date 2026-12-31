@@ -21,6 +21,7 @@ import '../../../shared/widgets/gradient_container.dart';
 import '../../../shared/widgets/loading_widget.dart';
 import '../providers/orders_provider.dart';
 import '../utils/order_to_cart.dart';
+import '../../../core/services/delivery_tracking_service.dart';
 import '../../../core/services/order_service.dart';
 import '../../game/play_banner.dart';
 
@@ -392,9 +393,20 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
           if (order.status == OrderStatus.outForDelivery &&
               order.hasLiveDriverLocation &&
               order.hasDeliveryLocation) ...[
-            _DriverLiveMapCard(order: order),
+            _DriverLiveMapCard(
+              driver: ll.LatLng(order.driverLat!, order.driverLng!),
+              dest: ll.LatLng(order.deliveryLat!, order.deliveryLng!),
+            ),
             const SizedBox(height: 16),
           ],
+
+          // مناديب شركة التوصيل: الموقع والوقت المتوقع من خادمنا، بلا اسم الشركة
+          if (settings.driverSystemMode == 'company' &&
+              order.orderType == OrderType.delivery &&
+              (order.status == OrderStatus.preparing ||
+                  order.status == OrderStatus.ready ||
+                  order.status == OrderStatus.outForDelivery))
+            _CompanyTrackingCard(key: ValueKey('track-${order.id}'), orderId: order.id),
 
           // Status card
           GlassMorphCard(
@@ -1027,13 +1039,13 @@ class _DriverInfoCard extends StatelessWidget {
 
 // خريطة حية تُظهر موقع المندوب المباشر ووجهة التوصيل
 class _DriverLiveMapCard extends StatelessWidget {
-  final OrderModel order;
-  const _DriverLiveMapCard({required this.order});
+  final ll.LatLng driver;
+  final ll.LatLng dest;
+  final String? eta;
+  const _DriverLiveMapCard({required this.driver, required this.dest, this.eta});
 
   @override
   Widget build(BuildContext context) {
-    final driver = ll.LatLng(order.driverLat!, order.driverLng!);
-    final dest = ll.LatLng(order.deliveryLat!, order.deliveryLng!);
     final bounds = LatLngBounds.fromPoints([driver, dest]);
 
     return GlassMorphCard(
@@ -1050,6 +1062,14 @@ class _DriverLiveMapCard extends StatelessWidget {
                 style: TextStyle(
                     color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 14),
               ),
+              if (eta != null) ...[
+                const Spacer(),
+                Text(
+                  eta!,
+                  style: TextStyle(
+                      color: AppColors.statusOutForDelivery, fontWeight: FontWeight.bold, fontSize: 13),
+                ),
+              ],
             ],
           ),
           const SizedBox(height: 10),
@@ -1110,6 +1130,101 @@ class _DriverLiveMapCard extends StatelessWidget {
         ],
       ),
     ).animate().fadeIn();
+  }
+}
+
+// تتبع مندوب شركة التوصيل: يسأل خادمنا كل 15 ثانية ما دام الطلب في التحضير أو الطريق.
+// قبل الاستلام ساعة الوصول المتوقعة، وبعده الخريطة ودقائق الوصول. أي خطأ يخفي البطاقة
+class _CompanyTrackingCard extends StatefulWidget {
+  final String orderId;
+  const _CompanyTrackingCard({super.key, required this.orderId});
+
+  @override
+  State<_CompanyTrackingCard> createState() => _CompanyTrackingCardState();
+}
+
+class _CompanyTrackingCardState extends State<_CompanyTrackingCard> {
+  DeliveryTracking _t = DeliveryTracking.inactive;
+  Timer? _poll;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    _poll = Timer.periodic(const Duration(seconds: 15), (_) => _load());
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final t = await DeliveryTrackingService.fetch(widget.orderId);
+    if (mounted) setState(() => _t = t);
+  }
+
+  static String _minutes(int n) {
+    if (n == 1) return 'دقيقة';
+    if (n == 2) return 'دقيقتين';
+    if (n <= 10) return '$n دقائق';
+    return '$n دقيقة';
+  }
+
+  String? get _eta {
+    final m = _t.etaMinutes;
+    if (m == null) return null;
+    if (_t.onTheWay) return 'يصلك خلال ${_minutes(m)}';
+    final at = DateTime.now().add(Duration(minutes: m));
+    return 'الوصول المتوقع ${DateFormat('h:mm a', 'ar').format(at)}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_t.active) return const SizedBox.shrink();
+    final eta = _eta;
+    if (_t.onTheWay && _t.hasMap) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 16),
+        child: _DriverLiveMapCard(
+          driver: ll.LatLng(_t.driverLat!, _t.driverLng!),
+          dest: ll.LatLng(_t.destLat!, _t.destLng!),
+          eta: eta,
+        ),
+      );
+    }
+    if (eta == null && _t.driverName == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: GlassMorphCard(
+        borderColor: AppColors.statusOutForDelivery.withOpacity(0.5),
+        child: Row(
+          children: [
+            Icon(Icons.two_wheeler, color: AppColors.statusOutForDelivery, size: 22),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (eta != null)
+                    Text(
+                      eta,
+                      style: TextStyle(
+                          color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 15),
+                    ),
+                  if (_t.driverName != null)
+                    Text(
+                      'المندوب ${_t.driverName}',
+                      style: TextStyle(color: AppColors.textHint, fontSize: 12),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ).animate().fadeIn(),
+    );
   }
 }
 

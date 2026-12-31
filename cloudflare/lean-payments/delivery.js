@@ -137,6 +137,7 @@ export function alshrouqClient(cfg, fetchImpl = fetch) {
     create: (body) => call("orders/create", body),
     cancel: (orderId, reason) => call("orders/cancel", { order_id: String(orderId), cancellation_reason: reason }),
     get: (orderId) => call("orders/get", { order_id: Number(orderId) }),
+    track: (orderId) => call("orders/track-order", { order_id: Number(orderId) }),
   };
 }
 
@@ -450,4 +451,77 @@ export async function processDeliverySettings({ profile, body }, { env, store, n
     return reply(200, { ...view(next), mode });
   }
   return reply(400, { error: "invalid-body" });
+}
+
+// ─── تتبع المندوب للعميل ────────────────────────────────────────────────────
+// صفحة العميل تسأل خادمنا، وخادمنا يسألهم (مع ذاكرة ثوانٍ قليلة)، فلا يتصل جوال العميل بهم
+// ولا يرى اسمهم ولا رابطهم. الموقع بعد الاستلام فقط، والوقت المتوقع لا يُعرض إلا بوحدة
+// مؤكدة (ALSHROUQ_ETA_UNIT) وفي حدود منطقية
+const MAX_ETA_MIN = 180;
+
+export function etaMinutes(value, unit) {
+  const n = Number(value);
+  if (value === null || value === undefined || value === "" || !Number.isFinite(n) || n < 0) return null;
+  const minutes = unit === "seconds" ? n / 60 : unit === "minutes" ? n : null;
+  if (minutes === null || minutes > MAX_ETA_MIN) return null;
+  return Math.max(1, Math.round(minutes));
+}
+
+const coordPair = (lat, lng) => {
+  const a = Number(lat);
+  const b = Number(lng);
+  if (lat === null || lng === null || lat === undefined || lng === undefined) return null;
+  if (!Number.isFinite(a) || !Number.isFinite(b) || Math.abs(a) > 90 || Math.abs(b) > 180 || (a === 0 && b === 0)) return null;
+  return { lat: a, lng: b };
+};
+
+// ردّهم من track-order أو orders/get بأشكاله الموثقة، إلى { driver, eta } أو null
+export function liveFromResponse(res) {
+  if (!res?.ok) return null;
+  const data = res.data?.data ?? res.data ?? {};
+  const drv = data.driver && typeof data.driver === "object" ? data.driver : {};
+  return {
+    driver: coordPair(drv.lat ?? drv.latitude, drv.lng ?? drv.longitude),
+    eta: data.eta && typeof data.eta === "object" ? { pickup: data.eta.pickup ?? null, delivery: data.eta.delivery ?? null } : null,
+  };
+}
+
+const firstName = (name) => clip(name, 60).split(" ")[0] || null;
+
+// ما يُرسل لصفحة العميل. قبل الاستلام: الوقت المتوقع وحده (باقي التحضير أو وصول المندوب
+// للمطعم، أيهما أطول، ثم التوصيل). بعده: موقع المندوب ووقت وصوله
+export function trackingView(order, live, { etaUnit, now }) {
+  const d = order.delivery ?? {};
+  if (!d.ref || d.active !== true || order.status === "cancelled" || order.status === "delivered") return { active: false };
+  const picked = rankOf(d) >= PICKED_UP;
+  const view = { active: true, stage: picked ? "onTheWay" : "toRestaurant", driverName: firstName(d.driverName) };
+  const dest = coordPair(order.deliveryLat, order.deliveryLng);
+  if (dest) view.destination = dest;
+  if (picked && live?.driver) view.driver = live.driver;
+  const delivery = etaMinutes(live?.eta?.delivery, etaUnit);
+  if (delivery !== null) {
+    if (picked) {
+      view.etaMinutes = delivery;
+    } else {
+      const pickup = etaMinutes(live?.eta?.pickup, etaUnit) ?? 0;
+      const setAt = order.estimatedSetAt ? new Date(order.estimatedSetAt).getTime() : NaN;
+      const prepLeft = Number.isFinite(setAt) && Number(order.estimatedMinutes) > 0
+        ? Math.max(0, Math.ceil((setAt + Number(order.estimatedMinutes) * 60_000 - now.getTime()) / 60_000))
+        : 0;
+      view.etaMinutes = Math.max(prepLeft, pickup) + delivery;
+    }
+  }
+  return view;
+}
+
+export async function processDeliveryTrack(order, { client, cache, etaUnit, now }) {
+  const d = order.delivery ?? {};
+  if (!client || !d.ref || d.active !== true) return trackingView(order, null, { etaUnit, now });
+  let live = await cache.get(d.ref);
+  if (live === undefined) {
+    live = liveFromResponse(await client.track(d.ref));
+    if (!live) live = liveFromResponse(await client.get(d.ref));
+    await cache.put(d.ref, live);
+  }
+  return trackingView(order, live, { etaUnit, now });
 }
