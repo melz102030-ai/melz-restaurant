@@ -12,6 +12,7 @@ import '../../../core/constants/map_config.dart';
 import '../../../core/models/delivery_zone_model.dart';
 import '../../../core/providers/delivery_zone_provider.dart';
 import '../../../core/providers/settings_provider.dart';
+import '../../../core/services/delivery_integration_service.dart';
 import '../../../core/services/delivery_zone_service.dart';
 import '../../../core/services/settings_service.dart';
 import '../../../shared/utils/async_utils.dart';
@@ -36,9 +37,24 @@ class AdminDeliveryZonesScreen extends ConsumerWidget {
     await SettingsService.updateSettings(current.copyWith(useDeliveryZones: v));
   }
 
-  Future<void> _updateDriverSystem(String mode) async {
+  // نظام واحد للمناديب (قرار المالك): مناديب الشركة يشغّلها الخادم مع مفتاح الربط، والعودة
+  // منها لمناديبنا توقف الربط معها. فلا يعمل النظامان في آن واحد
+  Future<void> _updateDriverSystem(BuildContext context, String mode) async {
     final current = await SettingsService.getSettings();
-    await SettingsService.updateSettings(current.copyWith(driverSystemMode: mode));
+    if (current.driverSystemMode == mode) return;
+    try {
+      if (mode == 'company') {
+        await DeliveryIntegrationService.call({'action': 'set', 'enabled': true});
+      } else if (current.driverSystemMode == 'company') {
+        await DeliveryIntegrationService.call({'action': 'set', 'enabled': false, 'mode': mode});
+      } else {
+        await SettingsService.updateSettings(current.copyWith(driverSystemMode: mode));
+      }
+    } on DeliveryIntegrationException catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    }
   }
 
   Future<void> _updateFlatFee(double fee) async {
@@ -107,13 +123,19 @@ class AdminDeliveryZonesScreen extends ConsumerWidget {
                   label: 'النظام الكامل',
                   icon: Icons.phonelink_setup_outlined,
                   selected: settings.driverSystemMode == 'full',
-                  onTap: () => _updateDriverSystem('full'),
+                  onTap: () => _updateDriverSystem(context, 'full'),
                 ),
                 TypeChip(
                   label: 'مناديب عبر واتساب',
                   icon: Icons.chat_outlined,
                   selected: settings.driverSystemMode == 'whatsapp',
-                  onTap: () => _updateDriverSystem('whatsapp'),
+                  onTap: () => _updateDriverSystem(context, 'whatsapp'),
+                ),
+                TypeChip(
+                  label: 'مناديب شركة التوصيل',
+                  icon: Icons.local_shipping_outlined,
+                  selected: settings.driverSystemMode == 'company',
+                  onTap: () => _updateDriverSystem(context, 'company'),
                 ),
               ],
             ),

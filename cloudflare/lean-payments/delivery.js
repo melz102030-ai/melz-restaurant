@@ -179,7 +179,7 @@ export async function applyStatus(order, event, { store, now }) {
     next.state = "cancelled";
     next.active = false;
     if (our !== "cancelled" && d.cancelRequested !== true) {
-      notes.push(`طلب ${num(order)}: ألغته شركة التوصيل، رتّب توصيله يدوياً`);
+      notes.push(`طلب ${num(order)}: ألغته شركة التوصيل، تواصل معهم أو أعد إرساله من المطبخ`);
     }
   } else if (known && known.rank >= DELIVERED) {
     next.state = "delivered";
@@ -223,6 +223,7 @@ const eligible = (order) =>
 export async function dispatchOrder(orderId, { store, client, cfg, now, manual = false }) {
   const settings = await store.getDeliverySettings();
   if (settings?.enabled !== true) return { skipped: "disabled" };
+  if (!companyMode(await store.getSettings())) return { skipped: "own-drivers" };
   if (!cfg) return { skipped: "not-configured" };
   const order = await store.getOrder(orderId);
   if (!order) return { skipped: "not-found" };
@@ -295,7 +296,7 @@ export async function dispatchOrder(orderId, { store, client, cfg, now, manual =
       },
     });
     if (attempts === 1 || attempts === MAX_ATTEMPTS) {
-      await alert(store, now, `طلب ${num(order)}: تعذّر إرساله لشركة التوصيل${attempts === MAX_ATTEMPTS ? " بعد عدة محاولات" : ""}، أعد الإرسال من المطبخ أو رتّبه يدوياً`);
+      await alert(store, now, `طلب ${num(order)}: تعذّر إرساله لشركة التوصيل${attempts === MAX_ATTEMPTS ? " بعد عدة محاولات" : ""}، أعد الإرسال من المطبخ أو تواصل مع شركة التوصيل`);
     }
     return { failed: error };
   } finally {
@@ -414,6 +415,12 @@ export async function processDeliverySync({ profile, orderId, manual }, ctx) {
   return reply(200, { ok: true, ...(await dispatchOrder(orderId, { ...ctx, manual: manual === true })) });
 }
 
+// نظام المناديب واحد فقط في كل وقت (قرار المالك): مناديبنا (full أو whatsapp) أو الشركة
+// (company). الخادم وحده يكتب company مع المفتاح، والإرسال يشترط الاثنين معاً، فلا يعمل
+// النظامان في آن واحد ولو غيّر أحد الوضع من نسخة قديمة للإدارة
+export const OWN_DRIVER_MODES = ["full", "whatsapp"];
+export const companyMode = (settings) => settings?.driverSystemMode === "company";
+
 // مفتاح الربط في الإدارة (صلاحية الإعدادات). يُحفظ في مستند للخادم وحده
 export async function processDeliverySettings({ profile, body }, { env, store, now }) {
   if (!hasAdminPermission(profile, "settings")) return reply(403, { error: "forbidden", message: "للمدير بصلاحية الإعدادات" });
@@ -429,9 +436,18 @@ export async function processDeliverySettings({ profile, body }, { env, store, n
     if (body.enabled && deliveryConfig(env) === null) {
       return reply(409, { error: "not-configured", message: "مفتاح شركة التوصيل غير مضاف في الخادم" });
     }
+    const mode = body.enabled ? "company" : OWN_DRIVER_MODES.includes(body.mode) ? body.mode : "full";
     const next = { ...(current ?? {}), enabled: body.enabled, changedAt: now };
-    await store.saveDeliverySettings(next);
-    return reply(200, view(next));
+    // الإرسال يشترط المفتاح والوضع معاً. الترتيب يجعل فشل الكتابة الثانية يترك مناديبنا
+    // شغالين والإرسال متوقفاً، لا طلباً بلا مندوب
+    if (body.enabled) {
+      await store.saveDeliverySettings(next);
+      await store.patchSettings({ driverSystemMode: mode });
+    } else {
+      await store.patchSettings({ driverSystemMode: mode });
+      await store.saveDeliverySettings(next);
+    }
+    return reply(200, { ...view(next), mode });
   }
   return reply(400, { error: "invalid-body" });
 }

@@ -33,10 +33,12 @@ const order = (over = {}) => ({
   ...over,
 });
 
-function memory(orders = [order()], { enabled = true } = {}) {
-  const s = { orders: new Map(orders.map((o) => [o.id, structuredClone(o)])), events: [], locks: new Set(), settings: { enabled }, patches: [] };
+function memory(orders = [order()], { enabled = true, mode = "company" } = {}) {
+  const s = { orders: new Map(orders.map((o) => [o.id, structuredClone(o)])), events: [], locks: new Set(), settings: { enabled }, mode, patches: [] };
   return {
     s,
+    getSettings: async () => ({ driverSystemMode: s.mode }),
+    patchSettings: async (f) => { s.mode = f.driverSystemMode; },
     getDeliverySettings: async () => s.settings,
     saveDeliverySettings: async (f) => { s.settings = { ...f }; },
     getOrder: async (id) => (s.orders.has(id) ? structuredClone(s.orders.get(id)) : null),
@@ -329,6 +331,13 @@ test("الموظفون: المطبخ يرسل ويلغي، والعميل لا،
   assert.deepEqual((await set(ADMIN, { action: "status" })).body, { enabled: false, configured: true, webhookReady: true, staging: true });
   assert.equal((await set(ADMIN, { action: "set", enabled: true })).body.enabled, true);
   assert.equal(s2.s.settings.enabled, true);
+  // نظام واحد للمناديب: التشغيل يجعل الوضع للشركة، والإيقاف يعيده لمناديبنا بالوضع المختار
+  assert.equal(s2.s.mode, "company");
+  assert.equal((await set(ADMIN, { action: "set", enabled: false, mode: "whatsapp" })).body.mode, "whatsapp");
+  assert.deepEqual([s2.s.settings.enabled, s2.s.mode], [false, "whatsapp"]);
+  await set(ADMIN, { action: "set", enabled: false, mode: "company" });
+  assert.equal(s2.s.mode, "full");
+  await set(ADMIN, { action: "set", enabled: true });
   assert.equal((await set(ADMIN, { action: "set", enabled: true }, {})).status, 409);
   assert.equal((await set(ADMIN, { action: "set", enabled: "yes" })).status, 400);
 });
@@ -349,4 +358,12 @@ test("الاتصال: المفتاح في الرابط، والرد بأي شك�
   assert.deepEqual(await c.get(5), { ok: false, status: 0, data: {}, message: "network" });
   await c.cancel(5254700, "Branch cancel orders");
   assert.deepEqual(JSON.parse(seen[2].init.body), { order_id: "5254700", cancellation_reason: "Branch cancel orders" });
+});
+
+test("نظام واحد للمناديب: وضع مناديبنا يوقف الإرسال للشركة ولو بقي المفتاح شغالاً", async () => {
+  const store = memory([order({ status: "preparing" })], { enabled: true, mode: "full" });
+  let calls = 0;
+  const client = { create: async () => { calls += 1; return { ok: true, data: { order_id: 1 } }; } };
+  const r = await dispatchOrder("ord1", { store, client, cfg: CFG, now: NOW });
+  assert.deepEqual([r, calls], [{ skipped: "own-drivers" }, 0]);
 });

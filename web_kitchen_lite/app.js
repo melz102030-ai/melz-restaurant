@@ -1494,7 +1494,7 @@ function buildDeliveryChip(order) {
     retry.addEventListener('click', function () {
       retry.classList.add('loading');
       syncDelivery(order.id, true).then(function (r) {
-        toast(r && r.sent ? 'أُرسل الطلب لشركة التوصيل' : 'لم يُرسل، رتّب التوصيل يدوياً');
+        toast(r && r.sent ? 'أُرسل الطلب لشركة التوصيل' : 'لم يُرسل، حاول مجدداً بعد قليل');
       }, function (e) { toast(e.message); }).finally(function () { retry.classList.remove('loading'); });
     });
     row.appendChild(retry);
@@ -1506,6 +1506,8 @@ function buildDriverPanel(order) {
   var wrap = el('div', { class: 'driver-panel' });
   var chip = buildDeliveryChip(order);
   if (chip) wrap.appendChild(chip);
+  // مناديب الشركة (قرار المالك: نظام واحد فقط): حالة الشركة وإعادة الإرسال وحدهما، بلا «تعيين مندوب»
+  if (state.settings.driverSystemMode === 'company') return wrap;
   if (state.settings.driverSystemMode === 'whatsapp') {
     var copyBtn = el('button', { class: 'driver-assign-btn' }, ['نسخ بيانات الطلب']);
     copyBtn.addEventListener('click', function () {
