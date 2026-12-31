@@ -555,6 +555,8 @@ function orderFromDoc(doc) {
     driverName: m.driverName || null,
     driverPhone: m.driverPhone || null,
     driverAcceptedAt: m.driverAcceptedAt ? tsToDate(m.driverAcceptedAt) : null,
+    // حالة شركة التوصيل يكتبها الخادم (D-050)، وبدونها لا تظهر على البطاقة
+    delivery: m.delivery && typeof m.delivery === 'object' ? m.delivery : null,
   };
 }
 
