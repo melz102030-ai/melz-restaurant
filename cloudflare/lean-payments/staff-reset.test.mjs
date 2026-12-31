@@ -4,13 +4,17 @@ import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import worker from "./worker.js";
 import { OTP_MAX_FAILURES } from "./otp-guard.js";
+import { fakeFirestore } from "./fake-firestore.mjs";
 
 const STAFF = "+966511111111";
 const GOOD = "4321";
 let updates = [];
+let fs;
 
 globalThis.fetch = async (url, init = {}) => {
   const u = String(url);
+  const fake = await fs.handle(u, init);
+  if (fake) return fake;
   if (u.includes("authentica.sa") && u.includes("verify-otp")) {
     const { otp } = JSON.parse(init.body);
     return new Response(JSON.stringify({ status: otp === GOOD }), { status: 200 });
@@ -44,6 +48,7 @@ function fakeKv() {
 let env;
 beforeEach(() => {
   updates = [];
+  fs = fakeFirestore();
   env = {
     AUTHENTICA_KEY: "test-key",
     OTP_RATE: fakeKv(),

@@ -3,9 +3,12 @@
 // خدمة Firebase، فلا يمر أي سر عبر تطبيق العميل.
 // كود لين أُزيل (القرار D-009، SEC-006)، واسم العامل "lean-payments" باقٍ.
 
-import { priceOrder, removeUnavailableItems, setOptionAvailability, optionState, OrderRejected, customerContact } from "./pricing.js";
+import { checkRequestShape, priceOrder, removeUnavailableItems, setOptionAvailability, optionState, OrderRejected, customerContact } from "./pricing.js";
 import { canAnswerForCustomer, canDeleteUser, canReclaimStaffAccount, canResetStaffPassword, newStaffPermissions, staffName } from "./staff.js";
-import { checkOtpLock, recordOtpResult, otpLockedMessage } from "./otp-guard.js";
+import {
+  atomicUpdate, globalLimits, guardIds, isSaudiMobile, otpLockedMessage,
+  refundVerify, releaseVerify, reserveSend, reserveVerify,
+} from "./otp-guard.js";
 import {
   isOnlineMethod,
   onlinePaymentFields,
@@ -29,7 +32,7 @@ import { processTransactions } from "./transactions.js";
 import {
   checkRestaurantState, processItemsAvailability, processKitchenHeartbeat, processMaintenance, processRestaurantStatus,
 } from "./staff-actions.js";
-import { handleUpdate, processTelegramSettings, quotaDayStart, runAlerts, validWebhook } from "./telegram.js";
+import { handleUpdate, processTelegramSettings, quotaDayStart, runAlerts, sendOnceAlert, validWebhook } from "./telegram.js";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -222,10 +225,12 @@ async function fsFetch(env, token, path, init = {}) {
   });
 }
 
-async function batchGetDocs(env, token, collection, ids) {
+// max: سقف دفاعي لعدد المستندات في القراءة الواحدة، فلا يضخّمها طلب واحد
+async function batchGetDocs(env, token, collection, ids, max = 1000) {
   const unique = [...new Set(ids.filter((id) => typeof id === "string" && /^[\w-]+$/.test(id)))];
   const result = new Map();
   if (unique.length === 0) return result;
+  if (unique.length > max) throw new Error(`batchget-too-many: ${collection} ${unique.length}`);
   const prefix = `projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/${collection}`;
   const res = await fsFetch(env, token, ":batchGet", {
     method: "POST",
@@ -240,7 +245,13 @@ async function batchGetDocs(env, token, collection, ids) {
   return result;
 }
 
+// سقف ما يقرؤه طلب واحد: الوجبات بعدد أسطره، والأصناف معها أصناف وجباتها
+const MAX_ORDER_COMBOS = 100;
+const MAX_ORDER_ITEMS = 400;
+
 async function loadOrderContext(env, token, request, uid) {
+  // حجم الطلب يُفحص قبل أي قراءة، وكذلك في المعالجين قبل قراءة ملف العميل
+  checkRequestShape(request);
   const reqItems = Array.isArray(request.items) ? request.items : [];
   const reqCombos = Array.isArray(request.combos) ? request.combos : [];
 
@@ -248,13 +259,13 @@ async function loadOrderContext(env, token, request, uid) {
   const combosById = await batchGetDocs(env, token, "combos", [
     ...reqCombos.map((c) => c?.comboId),
     ...reqItems.map((i) => i?.comboId),
-  ]);
+  ], MAX_ORDER_COMBOS);
   const itemIds = reqItems.map((i) => i?.itemId);
   for (const combo of combosById.values()) {
     for (const ref of combo.items ?? []) itemIds.push(ref.itemId);
     itemIds.push(...(combo.optionItemIds ?? []));
   }
-  const itemsById = await batchGetDocs(env, token, "menu_items", itemIds);
+  const itemsById = await batchGetDocs(env, token, "menu_items", itemIds, MAX_ORDER_ITEMS);
 
   const settingsRes = await fsFetch(env, token, "/settings/restaurant");
   if (!settingsRes.ok) throw new Error(`settings-read-failed: ${settingsRes.status}`);
@@ -405,6 +416,17 @@ function buildNewOrder(base, now, payment = { paymentStatus: "pending" }) {
   };
 }
 
+// رد الرفض إن تجاوز الطلب حدود حجمه، وإلا null
+function shapeRejection(body) {
+  try {
+    checkRequestShape(body);
+    return null;
+  } catch (e) {
+    if (e instanceof OrderRejected) return json({ error: e.code, message: e.message }, e.status);
+    throw e;
+  }
+}
+
 async function handleCreateOrder(request, env) {
   const authHeader = request.headers.get("Authorization") || "";
   const idToken = authHeader.replace(/^Bearer\s+/i, "").trim();
@@ -422,6 +444,9 @@ async function handleCreateOrder(request, env) {
   if (key !== undefined && (typeof key !== "string" || !/^[\w-]{16,64}$/.test(key))) {
     return json({ error: "invalid-idempotency-key" }, 400);
   }
+  // الطلب الضخم يُرفض قبل أي قراءة من قاعدة البيانات
+  const shape = shapeRejection(body);
+  if (shape) return shape;
 
   // كتابة الطلب تتم بصلاحية إدارية، فيجب التأكد من صحة هوية المتصل قبلها:
   // قراءة ملفه بتوكنه هو تجعل Firestore تتحقق من توقيع التوكن وترفض أي تزوير
@@ -812,6 +837,8 @@ async function handleCreateCheckout(request, env) {
     return json({ error: "invalid-body" }, 400);
   }
   if (!isOnlineMethod(body?.paymentMethod)) return json({ error: "invalid-payment-method" }, 400);
+  const shape = shapeRejection(body);
+  if (shape) return shape;
 
   const caller = await verifiedCustomer(request, env);
   if (caller.error) return caller.error;
@@ -1512,6 +1539,10 @@ const STAFF_LOOKUP_ERRORS = {
   "not-a-staff-member": [{ error: "not-a-staff-member", message: "هذا الرقم ليس حساب موظف" }, 403],
 };
 
+// رفض Authentica لمفتاحنا ليس خطأ من المستخدم، فلا يُعدّ عليه
+const OTP_SERVICE_AUTH_FAILED = "otp-service-auth-failed";
+
+// e164 الرقم الموحد بعد التحقق منه، لا ما أرسله المتصل
 async function verifyOtpServerSide(env, e164, otp) {
   const res = await authenticaFetch(env, "/api/v2/verify-otp", {
     method: "POST",
@@ -1522,22 +1553,116 @@ async function verifyOtpServerSide(env, e164, otp) {
     },
     body: JSON.stringify({ phone: e164, otp: otp.trim() }),
   });
+  if (res.status === 401) throw new Error(OTP_SERVICE_AUTH_FAILED);
   const data = await res.json().catch(() => ({}));
   return data.status === true;
 }
 
-// كل تحقق من رمز يمر من هنا: يرفض الرقم المقفول دون سؤال Authentica، ويعدّ الأخطاء (SEC-001).
-// verify تُرجع true أو false. النتيجة: { ok } أو { locked, retryAfter }
-async function verifyOtpLimited(env, e164, verify) {
-  const lock = await checkOtpLock(env.OTP_RATE, e164);
-  if (lock.locked) return { locked: true, retryAfter: lock.retryAfter };
-  const ok = await verify();
-  const retryAfter = await recordOtpResult(env.OTP_RATE, e164, ok, lock.record);
-  return retryAfter ? { ok, locked: true, retryAfter } : { ok };
+// عدّادات حدود الرمز في Firestore (otp-guard.js). مجموعة للخادم وحده: لا قاعدة لها في
+// firestore.rules، فيرفضها أي متصفح. كل كتابة مشروطة بنسخة المستند التي قُرئت
+const OTP_GUARD = "otp_guard";
+
+function otpGuardStore(env) {
+  const root = `projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents`;
+  const name = (id) => `${root}/${OTP_GUARD}/${id}`;
+  let pending = null;
+  const token = () => (pending ??= getFirestoreAdminToken(env));
+  return {
+    async read(ids) {
+      const res = await fsFetch(env, await token(), ":batchGet", {
+        method: "POST",
+        body: JSON.stringify({ documents: ids.map(name) }),
+      });
+      if (!res.ok) throw new Error(`otp-guard-read-failed: ${res.status}`);
+      const found = new Map();
+      for (const row of await res.json()) {
+        if (!row.found) continue;
+        found.set(row.found.name.split("/").pop(), { data: docFields(row.found.fields), version: row.found.updateTime });
+      }
+      return found;
+    },
+    // false: تغيّر مستند بعد قراءته، فيُعاد القرار. وأي خطأ آخر يرفض الطلب
+    async commit(list) {
+      const writes = list.map(({ id, data, version }) => {
+        const currentDocument = version ? { updateTime: version } : { exists: false };
+        return data === null
+          ? { delete: name(id), currentDocument }
+          : { update: { name: name(id), fields: toFsFields(data) }, currentDocument };
+      });
+      const res = await fsFetch(env, await token(), ":commit", { method: "POST", body: JSON.stringify({ writes }) });
+      if (res.ok) return true;
+      const failure = await res.text();
+      if (res.status === 409 || /FAILED_PRECONDITION|ALREADY_EXISTS|ABORTED/.test(failure)) return false;
+      throw new Error(`otp-guard-commit-failed: ${res.status}`);
+    },
+  };
+}
+
+// عمل بعد الرد إن أمكن، وإلا (الاختبارات) ينتظره الرد
+async function inBackground(ctx, promise) {
+  if (ctx?.waitUntil) ctx.waitUntil(promise);
+  else await promise;
+}
+
+const callerIp = (request) => request.headers.get("CF-Connecting-IP");
+
+// كل تحقق من رمز يمر من هنا (SEC-001): تُحجز المحاولة كأنها خاطئة قبل سؤال Authentica، فلا
+// تصله أكثر من حدها مهما تزامنت الطلبات، وتُمسح عند صحة الرمز. تعذّر العدّاد يرفض بلا سؤال.
+// النتيجة: { ok } أو { locked, retryAfter } أو { unavailable } أو { serviceAuthFailed }
+async function verifyOtpLimited(request, env, e164, otp) {
+  const store = otpGuardStore(env);
+  const ids = guardIds.verify(e164, callerIp(request));
+  let hold;
+  try {
+    hold = await atomicUpdate(store, ids, (records) => reserveVerify(records, Date.now()));
+  } catch (e) {
+    console.error("otp-guard-failed", String(e).slice(0, 200));
+    return { unavailable: true };
+  }
+  if (hold.locked) return { locked: true, retryAfter: hold.retryAfter };
+
+  let ok;
+  try {
+    ok = await verifyOtpServerSide(env, e164, otp);
+  } catch (e) {
+    if (e?.message !== OTP_SERVICE_AUTH_FAILED) {
+      // المحاولة تبقى محسوبة: لا يُعاد ما لم يتأكد أنه ليس من المستخدم
+      console.error("otp-verify-unreachable", String(e).slice(0, 200));
+      return { unavailable: true };
+    }
+    await atomicUpdate(store, ids, (records) => refundVerify(records, hold.reserved, Date.now()))
+      .catch((err) => console.error("otp-guard-refund-failed", String(err).slice(0, 200)));
+    return { serviceAuthFailed: true };
+  }
+  if (ok) {
+    await atomicUpdate(store, ids, (records) => releaseVerify(records, hold.reserved, Date.now()))
+      .catch((err) => console.error("otp-guard-release-failed", String(err).slice(0, 200)));
+    return { ok: true };
+  }
+  return hold.lockAfter ? { ok: false, locked: true, retryAfter: hold.lockAfter } : { ok: false };
 }
 
 const otpLockedResponse = (retryAfter) =>
   json({ error: "otp-locked", retryAfter, message: otpLockedMessage(retryAfter) }, 429);
+
+const OTP_UNAVAILABLE = "تعذّر التحقق الآن، حاول بعد قليل";
+
+// رد التحقق غير الناجح، واحد لكل المسارات
+function otpCheckFailure(check) {
+  if (check.locked) return otpLockedResponse(check.retryAfter);
+  if (check.serviceAuthFailed) return json({ error: OTP_SERVICE_AUTH_FAILED, message: OTP_UNAVAILABLE }, 503);
+  if (check.unavailable) return json({ error: "otp-unavailable", message: OTP_UNAVAILABLE }, 503);
+  return json({ error: "otp-invalid", message: "رمز التحقق غير صحيح" }, 401);
+}
+
+// الرقم كما يصل في الطلب: مطلوب، ويُقبل الجوال السعودي وحده بصيغته الموحدة
+function parseOtpPhone(phone) {
+  if (typeof phone !== "string" || phone.trim().length < 7) return { missing: true };
+  const e164 = normalizePhone(phone.trim());
+  return isSaudiMobile(e164) ? { e164 } : { invalid: true };
+}
+
+const invalidPhone = () => json({ error: "invalid-phone", message: "رقم جوال غير صحيح" }, 400);
 
 // كانت النسخ القديمة من التطبيق تسأل هنا هل الرقم لموظف قبل الإرسال. الإجابة الآن واحدة لأي رقم،
 // فلا تكشف أرقام الموظفين (SEC-008). التطبيق الحالي يستخدم /staff/otp/send
@@ -1555,7 +1680,8 @@ async function handleCustomerLoginOtp(request, env) {
   } catch {
     return json({ error: "invalid-body" }, 400);
   }
-  if (typeof phone !== "string" || phone.trim().length < 7) {
+  const parsed = parseOtpPhone(phone);
+  if (parsed.missing) {
     return json({ error: "invalid-body", message: "رقم الجوال مطلوب" }, 400);
   }
   if (typeof otp !== "string" || otp.trim().length < 4) {
@@ -1563,15 +1689,10 @@ async function handleCustomerLoginOtp(request, env) {
   }
   if (!otpConfigured(env)) return json({ error: "otp-not-configured" }, 503);
 
-  const e164 = normalizePhone(phone.trim());
-  if (!/^\+\d{9,15}$/.test(e164)) {
-    return json({ error: "invalid-phone", message: "رقم جوال غير صحيح" }, 400);
-  }
-  const check = await verifyOtpLimited(env, e164, () => verifyOtpServerSide(env, e164, otp));
-  if (!check.ok) {
-    if (check.locked) return otpLockedResponse(check.retryAfter);
-    return json({ error: "otp-invalid", message: "رمز التحقق غير صحيح" }, 401);
-  }
+  if (parsed.invalid) return invalidPhone();
+  const { e164 } = parsed;
+  const check = await verifyOtpLimited(request, env, e164, otp);
+  if (!check.ok) return otpCheckFailure(check);
 
   const uid = `c_${e164.slice(1)}`;
   const display = localPhone(e164);
@@ -1662,7 +1783,8 @@ async function handleVerifyResetOtp(request, env) {
   } catch {
     return json({ error: "invalid-body" }, 400);
   }
-  if (typeof phone !== "string" || phone.trim().length < 7) {
+  const parsed = parseOtpPhone(phone);
+  if (parsed.missing) {
     return json({ error: "invalid-body", message: "رقم الجوال مطلوب" }, 400);
   }
   if (typeof otp !== "string" || otp.trim().length < 4) {
@@ -1670,12 +1792,10 @@ async function handleVerifyResetOtp(request, env) {
   }
   if (!otpConfigured(env) || !env.OTP_RATE) return json({ error: "otp-not-configured" }, 503);
 
-  const e164 = normalizePhone(phone.trim());
-  const check = await verifyOtpLimited(env, e164, () => verifyOtpServerSide(env, e164, otp));
-  if (!check.ok) {
-    if (check.locked) return otpLockedResponse(check.retryAfter);
-    return json({ error: "otp-invalid", message: "رمز التحقق غير صحيح" }, 401);
-  }
+  if (parsed.invalid) return invalidPhone();
+  const { e164 } = parsed;
+  const check = await verifyOtpLimited(request, env, e164, otp);
+  if (!check.ok) return otpCheckFailure(check);
   // الرمز لا يصل إلا لرقم موظف (/staff/otp/send)، فهذا تحقق إضافي فقط بالإجابة نفسها
   const staff = await findStaffByPhone(env, e164);
   if (staff.error) return json({ error: "otp-invalid", message: "رمز التحقق غير صحيح" }, 401);
@@ -1694,7 +1814,8 @@ async function handleResetPasswordByOtp(request, env) {
   } catch {
     return json({ error: "invalid-body" }, 400);
   }
-  if (typeof phone !== "string" || phone.trim().length < 7) {
+  const parsed = parseOtpPhone(phone);
+  if (parsed.missing) {
     return json({ error: "invalid-body", message: "رقم الجوال مطلوب" }, 400);
   }
   const byToken = typeof resetToken === "string" && /^[0-9a-f]{64}$/.test(resetToken);
@@ -1706,7 +1827,8 @@ async function handleResetPasswordByOtp(request, env) {
   }
   if (!otpConfigured(env)) return json({ error: "otp-not-configured" }, 503);
 
-  const e164 = normalizePhone(phone.trim());
+  if (parsed.invalid) return invalidPhone();
+  const { e164 } = parsed;
   if (byToken) {
     // التصريح لمرة واحدة ولرقمه فقط: يُحذف قبل أي تغيير
     const key = `reset:${resetToken}`;
@@ -1716,11 +1838,8 @@ async function handleResetPasswordByOtp(request, env) {
     }
     await env.OTP_RATE.delete(key);
   } else {
-    const check = await verifyOtpLimited(env, e164, () => verifyOtpServerSide(env, e164, otp));
-    if (!check.ok) {
-      if (check.locked) return otpLockedResponse(check.retryAfter);
-      return json({ error: "otp-invalid", message: "رمز التحقق غير صحيح" }, 401);
-    }
+    const check = await verifyOtpLimited(request, env, e164, otp);
+    if (!check.ok) return otpCheckFailure(check);
   }
 
   const staff = await findStaffByPhone(env, e164);
@@ -1743,13 +1862,6 @@ async function handleResetPasswordByOtp(request, env) {
 // الطلبات تمر هنا بدل الاستدعاء المباشر من المتصفح لتفادي قيود CORS،
 // والمفتاح يُخزَّن سرّاً في Cloudflare ولا يُرسَل للعميل أبداً
 
-// الانتظار التصاعدي بين كل إرسال وإعادة الإرسال، يتضاعف مع كل محاولة ويُعاد يومياً
-const OTP_BACKOFF = [60, 120, 300, 600, 1200, 1800]; // ثانية
-
-// حد الإرسال لكل عنوان IP في الساعة، فوق حد الرقم التصاعدي (SEC-007). عالٍ بما يكفي لعملاء
-// يتشاركون عنواناً واحداً، كشبكة المطعم أو شبكة الجوال
-const OTP_IP_LIMIT_PER_HOUR = 30;
-
 async function readOtpPhone(request) {
   let phone;
   try {
@@ -1757,42 +1869,52 @@ async function readOtpPhone(request) {
   } catch {
     return { error: json({ error: "invalid-body" }, 400) };
   }
-  if (typeof phone !== "string" || phone.trim().length < 7) {
-    return { error: json({ error: "phone-required" }, 400) };
-  }
-  const e164 = normalizePhone(phone.trim());
-  if (!/^\+\d{9,15}$/.test(e164)) {
-    return { error: json({ error: "invalid-phone", message: "رقم جوال غير صحيح" }, 400) };
-  }
-  return { e164 };
+  const parsed = parseOtpPhone(phone);
+  if (parsed.missing) return { error: json({ error: "phone-required" }, 400) };
+  if (parsed.invalid) return { error: invalidPhone() };
+  return { e164: parsed.e164 };
 }
 
-// يطبّق حدّي الإرسال: الرقم بصيغته الموحدة، والعنوان. ثم يرسل الرمز ويسجّل المحاولة.
-// deliver=false يسجّل المحاولة بلا إرسال، فتكون الإجابة نفسها لرقم ليس لموظف (SEC-008)
-async function sendOtpLimited(request, env, e164, deliver = true) {
-  const kv = env.OTP_RATE;
-  const now = Date.now();
-  const ip = request.headers.get("CF-Connecting-IP");
-  const hour = Math.floor(now / 3600000);
-  const phoneKey = `otp:${e164}`;
-  const ipKey = ip ? `otpip:${ip}:${hour}` : null;
+const OTP_SEND_BUSY = "خدمة رسائل التحقق مزدحمة الآن، حاول بعد قليل";
 
-  let record = null;
-  let ipCount = 0;
-  if (kv) {
-    [record, ipCount] = await Promise.all([
-      kv.get(phoneKey, { type: "json" }).catch(() => null),
-      ipKey ? kv.get(ipKey, { type: "json" }).then((v) => Number(v) || 0).catch(() => 0) : 0,
-    ]);
-    if (record?.nextAllowedAt > now) {
-      return json({ error: "rate-limited", retryAfter: Math.ceil((record.nextAllowedAt - now) / 1000) }, 429);
-    }
-    if (ipCount >= OTP_IP_LIMIT_PER_HOUR) {
-      return json({ error: "rate-limited", retryAfter: Math.ceil(((hour + 1) * 3600000 - now) / 1000) }, 429);
-    }
+// بلوغ السقف العام يصل مجموعة الإدارة في تيليجرام برسالة واحدة في الساعة
+async function alertOtpCap(env) {
+  if (!env.TELEGRAM_BOT_TOKEN) return;
+  try {
+    const ctx = telegramContext(env);
+    const { perHour, perDay } = globalLimits(env);
+    const key = `otpcap_${Math.floor(ctx.now.getTime() / 3600000)}`;
+    await sendOnceAlert(ctx, key, "otp",
+      `بلغت رسائل رمز التحقق السقف العام (${perHour} في الساعة، ${perDay} في اليوم)، وأُوقف الإرسال مؤقتاً لكل الأرقام. ` +
+      "إن لم يكن ضغط طلبات طبيعياً فقد تكون محاولة لاستهلاك رصيد الرسائل");
+  } catch (e) {
+    console.error("otp-cap-alert-failed", String(e).slice(0, 200));
   }
+}
 
-  if (deliver) {
+// يحجز إرسالاً في كل الحدود معاً قبل أي رسالة (SEC-007): الرقم بصيغته الموحدة (انتظار تصاعدي
+// وحد يومي)، والعنوان، والسقف العام. الحجز ذري، وتعذّره يرفض الإرسال.
+// النتيجة: { retryAfter } أو { response } جاهز للرفض
+async function reserveOtpSend(request, env, ctx, e164) {
+  let slot;
+  try {
+    slot = await atomicUpdate(otpGuardStore(env), guardIds.send(e164, callerIp(request)),
+      (records) => reserveSend(records, Date.now(), globalLimits(env)));
+  } catch (e) {
+    console.error("otp-guard-failed", String(e).slice(0, 200));
+    return { response: json({ error: "otp-unavailable", message: "تعذّر إرسال الرمز الآن، حاول بعد قليل" }, 503) };
+  }
+  if (!slot.limited) return { retryAfter: slot.retryAfter };
+  const global = slot.limited === "global";
+  if (global) await inBackground(ctx, alertOtpCap(env));
+  return {
+    response: json({ error: "rate-limited", retryAfter: slot.retryAfter, ...(global && { message: OTP_SEND_BUSY }) }, 429),
+  };
+}
+
+// يرسل الرمز ويعيد هل وصل للمزود. تفاصيل رد المزود للسجل وحده، لا للمتصفح
+async function deliverOtp(env, e164) {
+  try {
     const res = await authenticaFetch(env, "/api/v2/send-otp", {
       method: "POST",
       headers: {
@@ -1803,39 +1925,41 @@ async function sendOtpLimited(request, env, e164, deliver = true) {
       body: JSON.stringify({ method: "sms", phone: e164 }),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok || data.success !== true) {
-      return json({ error: "send-failed", detail: data }, res.ok ? 502 : res.status);
-    }
+    if (res.ok && data.success === true) return true;
+    console.error("otp-send-failed", res.status, JSON.stringify(data).slice(0, 300));
+  } catch (e) {
+    console.error("otp-send-unreachable", String(e).slice(0, 200));
   }
-
-  // تسجيل الإرسال وحساب وقت الإرسال التالي المسموح به
-  const newCount = (record?.count ?? 0) + 1;
-  const retryAfter = OTP_BACKOFF[Math.min(newCount - 1, OTP_BACKOFF.length - 1)];
-  if (kv) {
-    await Promise.all([
-      kv.put(phoneKey, JSON.stringify({ count: newCount, nextAllowedAt: now + retryAfter * 1000 }), {
-        expirationTtl: 86400,
-      }),
-      ipKey ? kv.put(ipKey, JSON.stringify(ipCount + 1), { expirationTtl: 7200 }) : null,
-    ]).catch(() => {});
-  }
-  return json({ ok: true, retryAfter });
+  return false;
 }
 
-async function handleOtpSend(request, env) {
+async function handleOtpSend(request, env, ctx) {
   const { e164, error } = await readOtpPhone(request);
   if (error) return error;
   if (!otpConfigured(env)) return json({ error: "otp-not-configured" }, 503);
-  return sendOtpLimited(request, env, e164);
+  const slot = await reserveOtpSend(request, env, ctx, e164);
+  if (slot.response) return slot.response;
+  if (!(await deliverOtp(env, e164))) {
+    return json({ error: "send-failed", message: "تعذّر إرسال الرمز، حاول بعد قليل" }, 502);
+  }
+  return json({ ok: true, retryAfter: slot.retryAfter });
 }
 
-// رمز استعادة كلمة مرور الموظف: يُرسل لرقم الموظف فقط، والإجابة واحدة لأي رقم (SEC-008)
-async function handleStaffOtpSend(request, env) {
+// رمز استعادة كلمة مرور الموظف: يُرسل لرقم الموظف فقط، والإجابة واحدة لأي رقم (SEC-008).
+// الحدود تُحجز قبل البحث عن الموظف، فتُطبَّق على كل رقم بالطريقة نفسها. والبحث والإرسال بعد
+// الرد، فلا يختلف الرد ولا وقته بين رقم موظف وغيره. تعذّر الإرسال يُسجَّل للخادم وحده، والرد
+// نجاح لأي رقم، فيعيد الموظف الطلب بعد مدة الانتظار
+async function handleStaffOtpSend(request, env, ctx) {
   const { e164, error } = await readOtpPhone(request);
   if (error) return error;
   if (!otpConfigured(env)) return json({ error: "otp-not-configured" }, 503);
-  const staff = await findStaffByPhone(env, e164);
-  return sendOtpLimited(request, env, e164, !staff.error);
+  const slot = await reserveOtpSend(request, env, ctx, e164);
+  if (slot.response) return slot.response;
+  await inBackground(ctx, (async () => {
+    const staff = await findStaffByPhone(env, e164);
+    if (!staff.error) await deliverOtp(env, e164);
+  })().catch((e) => console.error("staff-otp-send-failed", String(e).slice(0, 200))));
+  return json({ ok: true, retryAfter: slot.retryAfter });
 }
 
 async function handleOtpVerify(request, env) {
@@ -1848,43 +1972,28 @@ async function handleOtpVerify(request, env) {
   if (typeof phone !== "string" || typeof otp !== "string") {
     return json({ error: "phone-and-otp-required" }, 400);
   }
+  // الرقم بالتحقق نفسه الذي في الإرسال، وما يصل Authentica صيغته الموحدة لا ما أرسله المتصل
+  const parsed = parseOtpPhone(phone);
+  if (parsed.missing) return json({ error: "phone-and-otp-required" }, 400);
+  if (parsed.invalid) return invalidPhone();
+  if (otp.trim().length < 4 || otp.length > 12) return json({ verified: false });
   if (!otpConfigured(env)) return json({ error: "otp-not-configured" }, 503);
 
-  // رفض Authentica لمفتاحنا ليس خطأ من المستخدم، فلا يُعدّ عليه
-  const serviceAuthFailed = new Error("otp-service-auth-failed");
-  let check;
-  try {
-    check = await verifyOtpLimited(env, normalizePhone(phone.trim()), async () => {
-      const res = await authenticaFetch(env, "/api/v2/verify-otp", {
-        method: "POST",
-        headers: {
-          "X-Authorization": env.AUTHENTICA_KEY,
-          "Accept": "application/json",
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ phone: phone.trim(), otp: otp.trim() }),
-      });
-      if (res.status === 401) throw serviceAuthFailed;
-      const data = await res.json().catch(() => ({}));
-      return data.status === true;
-    });
-  } catch (e) {
-    if (e === serviceAuthFailed) return json({ error: "otp-service-auth-failed" }, 503);
-    throw e;
-  }
-  if (check.locked && !check.ok) return otpLockedResponse(check.retryAfter);
-  return json({ verified: check.ok === true });
+  const check = await verifyOtpLimited(request, env, parsed.e164, otp);
+  if (check.ok) return json({ verified: true });
+  if (check.locked || check.unavailable || check.serviceAuthFailed) return otpCheckFailure(check);
+  return json({ verified: false });
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: CORS_HEADERS });
     }
     const url = new URL(request.url);
     if (request.method !== "POST") return json({ error: "method-not-allowed" }, 405);
-    if (url.pathname === "/otp/send") return handleOtpSend(request, env);
-    if (url.pathname === "/staff/otp/send") return handleStaffOtpSend(request, env);
+    if (url.pathname === "/otp/send") return handleOtpSend(request, env, ctx);
+    if (url.pathname === "/staff/otp/send") return handleStaffOtpSend(request, env, ctx);
     if (url.pathname === "/otp/verify") return handleOtpVerify(request, env);
     if (url.pathname === "/orders") return handleCreateOrder(request, env);
     if (url.pathname === "/menu/option-availability") return handleOptionAvailability(request, env);
