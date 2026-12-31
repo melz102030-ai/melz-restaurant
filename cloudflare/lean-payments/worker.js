@@ -982,6 +982,10 @@ function moyasarClient(env) {
     getSettlement: (id) => call("/settlements/" + encodeURIComponent(id)),
     listSettlementLines: (id, page) =>
       call("/settlements/" + encodeURIComponent(id) + "/lines?page=" + encodeURIComponent(page)),
+    // رصيد ميسر الذي لم يُحوَّل بعد، والدفعات التي تغيّرت منذ وقت معيّن (بلا وقت: كل الدفعات)
+    getBalance: () => call("/balance"),
+    listPaymentsUpdatedSince: (since, page) =>
+      call("/payments?page=" + encodeURIComponent(page) + (since ? "&updated%5Bgt%5D=" + encodeURIComponent(since) : "")),
   };
 }
 

@@ -24,6 +24,75 @@ const halalas = (v) => {
 const riyal = (h) => h / 100;
 const time = (v) => (typeof v === "string" && Number.isFinite(Date.parse(v)) ? v : null);
 const text = (v) => (typeof v === "string" && v.trim() ? v.trim().slice(0, 80) : null);
+// وقت الطلب عندنا (نص ISO من Firestore، أو تاريخ في الاختبار)
+const orderTime = (o) => (o?.createdAt instanceof Date ? o.createdAt.toISOString() : time(o?.createdAt));
+
+// توقيت الرياض ثابت (+03:00 بلا توقيت صيفي)، فلا يتأثر العرض بتوقيت جهاز المستخدم
+const RIYADH_MS = 3 * 3600 * 1000;
+const DAY_MS = 24 * 3600 * 1000;
+const MONTHS = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
+
+// «26 ديسمبر 7:51 م» بتوقيت الرياض
+export function riyadhLabel(iso) {
+  const ms = Date.parse(iso ?? "");
+  if (!Number.isFinite(ms)) return null;
+  const d = new Date(ms + RIYADH_MS);
+  const h = d.getUTCHours();
+  const m = String(d.getUTCMinutes()).padStart(2, "0");
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${h % 12 || 12}:${m} ${h < 12 ? "ص" : "م"}`;
+}
+
+const lineTime = (l) => time(l.transacted_at) ?? time(l.transaction_date);
+
+// الفترة التي يشملها التحويل: من أقدم سطر إلى أحدثه
+function rangeView(from, to) {
+  if (!from || !to) return null;
+  return { from, to, text: `يشمل الطلبات من ${riyadhLabel(from)} إلى ${riyadhLabel(to)}` };
+}
+
+// خلاصة أسطر تحويل: فترته، ودفعات المبيعات فيه، ومبلغ الاسترجاعات لكل دفعة (بالهللة).
+// التحويل بعد إرساله لا يتغير، فتُحفظ خلاصته في ذاكرة النسخة (memo) ما دامت أسطره كاملة
+function summarize(lines) {
+  let from = null;
+  let to = null;
+  const sales = new Set();
+  const refunds = new Map();
+  for (const l of lines) {
+    const at = lineTime(l);
+    if (at && (!from || Date.parse(at) < Date.parse(from))) from = at;
+    if (at && (!to || Date.parse(at) > Date.parse(to))) to = at;
+    const id = typeof l.payment_id === "string" ? l.payment_id : null;
+    if (!id) continue;
+    const { type, gross } = readLine(l);
+    if (type === "payment") sales.add(id);
+    if (type === "refund" && gross !== null) refunds.set(id, (refunds.get(id) ?? 0) + Math.abs(gross));
+  }
+  return { from, to, sales, refunds };
+}
+
+const MEMO = new Map();
+const MEMO_MAX = 200;
+// حدود اتصالات ميسر للطلب الواحد (حد Cloudflare 50): صفحات أسطر كل تحويل، وصفحات أسطر
+// قائمة التحويلات كلها، وعدد التحويلات التي تُحسب فترتها في القائمة
+const SUMMARY_PAGES = 8;
+const LIST_LINE_PAGES = 24;
+const LIST_RANGES = 6;
+
+async function summaryOf(moyasar, memo, id, budget) {
+  if (memo.has(id)) return memo.get(id);
+  if (budget.left <= 0) return null;
+  const res = await loadLines(moyasar, id, Math.min(SUMMARY_PAGES, budget.left));
+  budget.left -= res.pages ?? 0;
+  if (!res.ok || !res.complete) return null;
+  const s = summarize(res.lines);
+  remember(memo, id, s);
+  return s;
+}
+
+function remember(memo, id, s) {
+  memo.set(id, s);
+  if (memo.size > MEMO_MAX) memo.delete(memo.keys().next().value);
+}
 
 // بنود التفصيل بترتيب عرضها. counted: يظهر عدد عملياته بجانب اسمه
 const ROWS = [
@@ -95,34 +164,47 @@ function settlementView(s) {
   };
 }
 
-export async function listSettlements({ profile, page }, { env, moyasar }) {
+// أحدث التحويلات أولاً
+async function loadSettlements(moyasar, page) {
+  const res = await moyasar.listSettlements(page);
+  if (!res.ok || !Array.isArray(res.body?.settlements)) return null;
+  const list = res.body.settlements
+    .filter((s) => typeof s?.id === "string" && ID_RE.test(s.id))
+    .sort((a, b) => Date.parse(time(b.created_at) ?? 0) - Date.parse(time(a.created_at) ?? 0));
+  return { list, next: res.body.meta?.next_page };
+}
+
+export async function listSettlements({ profile, page }, { env, moyasar, memo = MEMO }) {
   const denied = guard(env, profile);
   if (denied) return denied;
   const p = Number.isInteger(page) && page >= 1 && page <= 1000 ? page : 1;
-  const res = await moyasar.listSettlements(p);
-  if (!res.ok || !Array.isArray(res.body?.settlements)) return unavailable();
-  const settlements = res.body.settlements
-    .filter((s) => typeof s?.id === "string" && ID_RE.test(s.id))
-    .map(settlementView)
-    .sort((a, b) => Date.parse(b.createdAt ?? 0) - Date.parse(a.createdAt ?? 0));
-  const next = res.body.meta?.next_page;
+  const res = await loadSettlements(moyasar, p);
+  if (!res) return unavailable();
+  // فترة كل تحويل من أسطره، لأحدث التحويلات فقط وبحد للاتصالات. ما لم يُحسب يظهر عند فتحه
+  const budget = { left: LIST_LINE_PAGES };
+  const settlements = [];
+  for (const [i, s] of res.list.entries()) {
+    const sum = i < LIST_RANGES ? await summaryOf(moyasar, memo, s.id, budget) : memo.get(s.id) ?? null;
+    settlements.push({ ...settlementView(s), range: sum ? rangeView(sum.from, sum.to) : null });
+  }
+  const next = res.next;
   return reply(200, { settlements, nextPage: Number.isInteger(next) && next > p ? next : null });
 }
 
 // كل أسطر التحويل. ميسر تقسمها صفحات، وبلوغ الحد يجعل النتيجة "ناقصة" صراحة
-async function loadLines(moyasar, id) {
+async function loadLines(moyasar, id, maxPages = MAX_PAGES) {
   const lines = [];
   let page = 1;
-  for (let i = 0; i < MAX_PAGES; i++) {
+  for (let i = 0; i < maxPages; i++) {
     const res = await moyasar.listSettlementLines(id, page);
     const list = res.body?.lines ?? res.body?.settlement_lines;
-    if (!res.ok || !Array.isArray(list)) return { ok: false };
+    if (!res.ok || !Array.isArray(list)) return { ok: false, pages: i + 1 };
     lines.push(...list.filter((l) => l && typeof l === "object"));
     const next = res.body.meta?.next_page;
-    if (!next || list.length === 0) return { ok: true, complete: true, lines };
+    if (!next || list.length === 0) return { ok: true, complete: true, lines, pages: i + 1 };
     page = next;
   }
-  return { ok: true, complete: false, lines };
+  return { ok: true, complete: false, lines, pages: maxPages };
 }
 
 // بيانات الدفعة المرفقة (رقم الجلسة والمطعم): من السطر إن وُجدت، وإلا من الدفعة نفسها بحد أقصى
@@ -211,11 +293,14 @@ export function breakdown({ settlement, lines, complete, meta, orders, project }
     const order = typeof m.checkout_id === "string" ? orders.get(m.checkout_id) : null;
     const ours = paidOrder(order, paymentId);
     const foreign = typeof m.project === "string" && m.project !== project;
+    // وقت العملية في ميسر، وإلا وقت طلبنا
+    const at = lineTime(l) ?? (foreign ? null : orderTime(order));
     const item = {
       orderId: order?.id ?? null,
       orderNumber: order?.orderNumber ?? null,
       paymentId,
-      at: time(l.transacted_at) ?? time(l.transaction_date),
+      at,
+      atText: riyadhLabel(at),
       amount: riyal(gross),
       fee: riyal(fee),
       net: riyal(net),
@@ -247,7 +332,8 @@ export function breakdown({ settlement, lines, complete, meta, orders, project }
     records.push({ type, item });
   }
 
-  const s = settlementView(settlement);
+  const sum = summarize(lines);
+  const s = { ...settlementView(settlement), range: complete ? rangeView(sum.from, sum.to) : null };
   const amount = halalas(settlement.amount);
   const bankFee = halalas(settlement.fee) ?? 0;
   const out = [];
@@ -292,7 +378,7 @@ const cell = (v) => {
 // سطر لكل عملية في التحويل، ثم رسوم التحويل، فمجموع عمود الصافي يساوي الواصل للبنك.
 // يبدأ بعلامة الترميز ليقرأ Excel العربية
 function toCsv(records, bankFee, s) {
-  const header = ["البند", "رقم الطلب", "رقم عملية ميسر", "التاريخ", "مبلغ العملية", "رسوم ميسر", "الصافي"];
+  const header = ["البند", "رقم الطلب", "رقم عملية ميسر", "التاريخ والوقت", "مبلغ العملية", "رسوم ميسر", "الصافي"];
   const rows = records
     .sort((a, b) => Date.parse(a.item.at ?? 0) - Date.parse(b.item.at ?? 0))
     .map(({ type, item }) => [
@@ -308,7 +394,7 @@ function toCsv(records, bankFee, s) {
   return "\uFEFF" + [header, ...rows].map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n";
 }
 
-export async function showSettlement({ profile, id }, { env, store, moyasar }) {
+export async function showSettlement({ profile, id }, { env, store, moyasar, memo = MEMO }) {
   const denied = guard(env, profile);
   if (denied) return denied;
   if (typeof id !== "string" || !ID_RE.test(id)) return reply(400, { error: "invalid-id", message: "التحويل غير صالح" });
@@ -320,6 +406,7 @@ export async function showSettlement({ profile, id }, { env, store, moyasar }) {
 
   const res = await loadLines(moyasar, id);
   if (!res.ok) return unavailable();
+  if (res.complete) remember(memo, id, summarize(res.lines));
   const meta = await loadMetadata(moyasar, res.lines);
   const ids = [...new Set([...meta.values()].map((m) => m.checkout_id).filter((c) => typeof c === "string" && ID_RE.test(c)))];
   const orders = ids.length ? await loadOrders(store, ids) : new Map();
@@ -333,9 +420,196 @@ export async function showSettlement({ profile, id }, { env, store, moyasar }) {
   }));
 }
 
+// ===== لم يُحوَّل بعد: المال الموجود في ميسر خارج أي تحويل =====
+//
+// افتراضات (ردود ميسر الحقيقية للرصيد والدفعات لم تُرَ بعد):
+// - الرصيد (GET /balance) للحساب كله، بالهللة وبعد الرسوم. total = قيد المعالجة + بانتظار التحويل،
+//   وما قيد التحويل لا يظهر في قائمة التحويلات إلا بعد إرساله، فكل تحويل في القائمة خرج من الرصيد.
+// - الحد الفاصل: أحدث وقت عملية في أسطر أحدث تحويل. تُقرأ الدفعات التي تغيّرت منذ يومين قبله،
+//   ويُستبعد منها ما ظهر في أسطر آخر 3 تحويلات (المبيعة برقم دفعتها، والاسترجاع بمبلغه المحوَّل).
+// - المبيعة لم تُحوَّل إن لم تظهر في تلك الأسطر وأُنشئت بعد بداية الهامش. والاسترجاع لم يُحوَّل إن
+//   زاد المسترجع في الدفعة على ما حُوِّل منه ووقع بعد بداية الهامش، ولو كانت مبيعته حُوِّلت سابقاً.
+// - المطعم: metadata.project في الدفعة (رقم مشروع Firebase الذي يرفقه خادمنا عند إنشائها)، كما في
+//   المطابقة وصفحة الدفعات وأسطر التحويل. مشروع آخر = المطعم الآخر (الحساب واحد، D-017)، ودفعة
+//   بلا مشروع تُحسب لنا وتُعلَّم.
+// - الرسوم تقديرية: حقل fee في الدفعة (تقدير ميسر شاملاً الضريبة). رسوم الاسترجاع ورسوم العمليات
+//   الفاشلة لا تُقدَّر، فتظهر ضمن الفرق التقديري عن الرصيد.
+// - الفاشلة وغير المكتملة والمنتهية والمعلقة ليست مبيعات، والملغاة لا تُحسب أصلاً.
+const PENDING_SETTLEMENTS = 3;
+const PENDING_PAGES = 10;
+const MARGIN_MS = 2 * DAY_MS;
+const SALE = new Set(["paid", "captured", "refunded"]);
+const PENDING_ROWS = [
+  { key: "sales", label: "مبيعات لم تُحوَّل", counted: true },
+  { key: "refunds", label: "استرجاعات لم تُحوَّل", counted: true },
+  { key: "fees", label: "رسوم تقديرية" },
+  { key: "otherProject", label: "عمليات المطعم الآخر", counted: true },
+];
+
+// أجزاء الرصيد غير الصفرية. balances[] في الوضع الحي فقط، وبدونها يُشتق قيد المعالجة من الإجمالي
+function balanceParts(b) {
+  const total = halalas(b?.total);
+  const available = halalas(b?.available);
+  const list = Array.isArray(b?.balances) ? b.balances.filter((x) => x && typeof x === "object") : [];
+  const main = list.find((x) => x.currency === b.currency) ?? list[0];
+  const parts = main
+    ? [
+      ["processing", "قيد المعالجة", halalas(main.pending)],
+      ["available", "بانتظار التحويل القادم", halalas(main.available)],
+      ["inSettlement", "قيد التحويل", halalas(main.in_settlement)],
+    ]
+    : [
+      ["processing", "قيد المعالجة", total !== null && available !== null ? total - available : null],
+      ["available", "بانتظار التحويل القادم", available],
+    ];
+  return parts.filter(([, , v]) => v !== null && v !== 0).map(([key, label, v]) => ({ key, label, amount: riyal(v) }));
+}
+
+// تفصيل ما لم يُحوَّل من الدفعات، ومقارنته برصيد ميسر
+export function pendingBreakdown({ balance, payments, complete, cutoff, settled, orders, project }) {
+  const since = cutoff ? Date.parse(cutoff) - MARGIN_MS : null;
+  const after = (iso) => since === null || (iso !== null && Date.parse(iso) >= since);
+  const rows = new Map(PENDING_ROWS.map((r) => [r.key, { ...r, total: 0, items: [], ids: new Set() }]));
+  const seen = new Set();
+  let valid = complete;
+
+  for (const p of payments) {
+    if (!p || typeof p.id !== "string" || seen.has(p.id)) continue;
+    seen.add(p.id);
+    if (!SALE.has(p.status) || p.voided_at) continue;
+    const amount = halalas(p.amount);
+    if (amount === null) {
+      valid = false;
+      continue;
+    }
+    const m = p.metadata && typeof p.metadata === "object" ? p.metadata : {};
+    const foreign = typeof m.project === "string" && m.project !== project;
+    const order = !foreign && typeof m.checkout_id === "string" ? orders.get(m.checkout_id) : null;
+    const base = {
+      orderId: order?.id ?? null,
+      orderNumber: order?.orderNumber ?? null,
+      paymentId: p.id,
+      flagged: !foreign && !paidOrder(order, p.id),
+    };
+    const item = (at, amt, fee) => ({ ...base, at, atText: riyadhLabel(at), amount: riyal(amt), fee: riyal(fee), net: riyal(amt - fee) });
+    const put = (key, value, it) => {
+      if (value === 0) return;
+      const row = rows.get(key);
+      row.total += value;
+      row.ids.add(p.id);
+      row.items.push({ ...it, value: riyal(value) });
+    };
+
+    const createdAt = time(p.created_at);
+    const sold = !settled.sales.has(p.id) && after(createdAt);
+    const fee = sold ? Math.abs(halalas(p.fee) ?? 0) : 0;
+    const refundAt = time(p.refunded_at) ?? time(p.updated_at);
+    const owed = Math.max(0, (halalas(p.refunded) ?? 0) - (settled.refunds.get(p.id) ?? 0));
+    const back = owed > 0 && after(refundAt) ? owed : 0;
+
+    if (foreign) {
+      put("otherProject", (sold ? amount - fee : 0) - back, item(sold ? createdAt : refundAt, (sold ? amount : 0) - back, fee));
+      continue;
+    }
+    if (sold) {
+      put("sales", amount, item(createdAt, amount, fee));
+      put("fees", -fee, item(createdAt, amount, fee));
+    }
+    if (back) put("refunds", -back, item(refundAt, -back, 0));
+  }
+
+  let net = 0;
+  const out = [];
+  for (const r of rows.values()) {
+    if (r.total === 0) continue;
+    net += r.total;
+    r.items.sort((a, b) => Date.parse(a.at ?? 0) - Date.parse(b.at ?? 0));
+    out.push({ key: r.key, label: r.counted ? `${r.label} (${r.ids.size})` : r.label, total: riyal(r.total), items: r.items });
+  }
+  const total = halalas(balance?.total);
+  const difference = total === null ? null : net - total;
+  return {
+    currency: text(balance?.currency),
+    total: total === null ? null : riyal(total),
+    parts: balanceParts(balance),
+    cutoff,
+    rows: out,
+    net: riyal(net),
+    // الرسوم تقديرية حتى التحويل، فالفرق تقديري لا خطأ
+    matches: valid && difference === 0,
+    complete: valid,
+    difference: difference === null ? null : riyal(difference),
+  };
+}
+
+// الدفعات التي تغيّرت منذ وقت (بلا وقت: الأحدث)، بحد للصفحات
+async function loadChanged(moyasar, since) {
+  const list = [];
+  let page = 1;
+  for (let i = 0; i < PENDING_PAGES; i++) {
+    const res = await moyasar.listPaymentsUpdatedSince(since, page);
+    if (!res.ok || !Array.isArray(res.body?.payments)) return { ok: false };
+    list.push(...res.body.payments.filter((p) => p && typeof p === "object"));
+    const next = res.body.meta?.next_page;
+    if (!next || res.body.payments.length === 0) return { ok: true, complete: true, list };
+    page = next;
+  }
+  return { ok: true, complete: false, list };
+}
+
+// اتصالات ميسر في فتح واحد: الرصيد، وصفحة التحويلات، وأسطر آخر 3 تحويلات (24 صفحة كحد، وتُحفظ
+// في ذاكرة النسخة)، وصفحات الدفعات (10 كحد)، ثم قراءة واحدة للطلبات من Firestore
+export async function showPending({ profile }, { env, store, moyasar, memo = MEMO }) {
+  const denied = guard(env, profile);
+  if (denied) return denied;
+  const bal = await moyasar.getBalance();
+  const balance = bal.body?.balance ?? bal.body;
+  if (!bal.ok || !balance || typeof balance !== "object") return unavailable();
+  const recent = await loadSettlements(moyasar, 1);
+  if (!recent) return unavailable();
+
+  const budget = { left: PENDING_SETTLEMENTS * SUMMARY_PAGES };
+  const settled = { sales: new Set(), refunds: new Map() };
+  let complete = true;
+  let cutoff = null;
+  for (const [i, s] of recent.list.slice(0, PENDING_SETTLEMENTS).entries()) {
+    const sum = await summaryOf(moyasar, memo, s.id, budget);
+    if (i === 0) {
+      // أسطر أحدث تحويل لم تكتمل: وقت إنشائه حداً فاصلاً، والنتيجة ناقصة
+      cutoff = sum?.to ?? time(s.created_at);
+      if (!cutoff) return unavailable();
+    }
+    if (!sum) {
+      complete = false;
+      continue;
+    }
+    for (const id of sum.sales) settled.sales.add(id);
+    for (const [id, v] of sum.refunds) settled.refunds.set(id, (settled.refunds.get(id) ?? 0) + v);
+  }
+
+  const since = cutoff ? new Date(Date.parse(cutoff) - MARGIN_MS).toISOString() : null;
+  const got = await loadChanged(moyasar, since);
+  if (!got.ok) return unavailable();
+  const ids = [...new Set(got.list
+    .filter((p) => p.metadata?.project === env.FIREBASE_PROJECT_ID || typeof p.metadata?.project !== "string")
+    .map((p) => p.metadata?.checkout_id)
+    .filter((c) => typeof c === "string" && ID_RE.test(c)))];
+  const orders = ids.length ? await loadOrders(store, ids) : new Map();
+  return reply(200, pendingBreakdown({
+    balance,
+    payments: got.list,
+    complete: complete && got.complete,
+    cutoff,
+    settled,
+    orders,
+    project: env.FIREBASE_PROJECT_ID,
+  }));
+}
+
 export async function processSettlements({ profile, action, id, page }, ctx) {
   if (action === "list") return listSettlements({ profile, page }, ctx);
   if (action === "show") return showSettlement({ profile, id }, ctx);
+  if (action === "pending") return showPending({ profile }, ctx);
   const denied = guard(ctx.env, profile);
   return denied ?? reply(400, { error: "invalid-action" });
 }
