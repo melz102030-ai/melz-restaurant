@@ -42,9 +42,10 @@ service cloud.firestore {
     }
 
     // نفس أرقام مدراء النظام في lib/core/constants/system_admins.dart
+    // الرقمان بصيغها الأربع (0، 966، +966، 00966). نمط واحد بدل قائمة من ثمانية أرقام، لأن
+    // Firestore يعدّ كل عنصر في القائمة خطوة حساب، وحد القاعدة 1000 خطوة
     function isSuperPhone(phone) {
-      return phone in ['0561131125', '966561131125', '+966561131125', '00966561131125',
-                       '0544174551', '966544174551', '+966544174551', '00966544174551'];
+      return phone is string && phone.matches('(0|966|[+]966|00966)(561131125|544174551)');
     }
 
     function isSuperAdmin() { return isAdmin() && isSuperPhone(me().get('phone', '')); }
@@ -74,41 +75,46 @@ service cloud.firestore {
       return data.get('permissions', {}).get('clearHistory', false) == true;
     }
 
+    // للدوال والفروع التي لا تُقيَّم إلا بعد hasPerm، فالمتصل مدير مسجّل بلا شك: لا تعيد فحص
+    // isAdmin في كل مرة، لأن Firestore يرفض القاعدة إن تجاوزت 1000 خطوة حساب
+    function adminIsSuper() { return isSuperPhone(me().get('phone', '')); }
+    function adminIsSystem() { return adminIsSuper() || me().get('systemRole', 'none') == 'assistantAdmin'; }
+
+    // تُستدعى بعد hasPerm('users') وحدها
     function clearHistoryGrantUnchanged() {
-      return isSuperAdmin() ||
+      return adminIsSuper() ||
         clearHistoryGrant(request.resource.data) == clearHistoryGrant(resource.data);
     }
 
-    // صلاحيات مدير في ملف ما كما في hasPerm: الرقم الأعلى ومساعد المدير والخريطة الفارغة تعني
-    // كل الصلاحيات، عدا مسح السجل كما في canClearHistory
-    function holdsAllPerms(d) {
-      return d.get('role', '') == 'admin' && (isSuperPhone(d.get('phone', '')) ||
-        d.get('systemRole', 'none') == 'assistantAdmin' || d.get('permissions', {}).size() == 0);
-    }
-    function holdsClearHistory(d) {
-      return d.get('role', '') == 'admin' && (isSuperPhone(d.get('phone', '')) ||
-        d.get('permissions', {}).get('clearHistory', false) == true);
-    }
-    function permWithin(tp, mp, k) { return tp.get(k, false) != true || mp.get(k, false) == true; }
-
     // الهدف لا يملك صلاحية لا يملكها المتصل، فلا يعدّل مدير محدود ملف مدير أقوى ولا يحذفه
-    // (مطابقة لـ targetWithinCaller في الخادم)
+    // (مطابقة لـ targetWithinCaller في الخادم). تُستدعى من canManageUser وحدها بعد استبعاد المدير
+    // الأعلى ومساعده متصلاً وهدفاً، فلا تعيد فحص رقميهما. والقيم تُحسب مرة واحدة، لأن Firestore
+    // يرفض أي قاعدة تتجاوز 1000 خطوة حساب. الخريطة الفارغة تعني كل الصلاحيات كما في hasPerm،
+    // عدا مسح السجل فلا يملكه إلا من مُنحه صراحة كما في canClearHistory
     function targetWithinMine(t) {
-      let tp = t.get('permissions', {});
-      let mp = me().get('permissions', {});
-      return t.get('role', '') != 'admin' || (
-        (!holdsClearHistory(t) || holdsClearHistory(me())) &&
-        (holdsAllPerms(me()) || (!holdsAllPerms(t) &&
-          permWithin(tp, mp, 'dashboard') && permWithin(tp, mp, 'orders') && permWithin(tp, mp, 'menu') &&
-          permWithin(tp, mp, 'users') && permWithin(tp, mp, 'reports') && permWithin(tp, mp, 'settings') &&
-          permWithin(tp, mp, 'delivery') && permWithin(tp, mp, 'workHours') && permWithin(tp, mp, 'appearance') &&
-          permWithin(tp, mp, 'content') && permWithin(tp, mp, 'support') && permWithin(tp, mp, 'kitchen'))));
+      return t.get('role', '') != 'admin' || permsWithin(t.get('permissions', {}), me().get('permissions', {}));
+    }
+    function permsWithin(tp, mp) {
+      return (tp.get('clearHistory', false) != true || mp.get('clearHistory', false) == true) &&
+        (mp.size() == 0 || me().get('systemRole', 'none') == 'assistantAdmin' || (tp.size() > 0 &&
+          (tp.get('dashboard', false) != true || mp.get('dashboard', false) == true) &&
+          (tp.get('orders', false) != true || mp.get('orders', false) == true) &&
+          (tp.get('menu', false) != true || mp.get('menu', false) == true) &&
+          (tp.get('users', false) != true || mp.get('users', false) == true) &&
+          (tp.get('reports', false) != true || mp.get('reports', false) == true) &&
+          (tp.get('settings', false) != true || mp.get('settings', false) == true) &&
+          (tp.get('delivery', false) != true || mp.get('delivery', false) == true) &&
+          (tp.get('workHours', false) != true || mp.get('workHours', false) == true) &&
+          (tp.get('appearance', false) != true || mp.get('appearance', false) == true) &&
+          (tp.get('content', false) != true || mp.get('content', false) == true) &&
+          (tp.get('support', false) != true || mp.get('support', false) == true) &&
+          (tp.get('kitchen', false) != true || mp.get('kitchen', false) == true)));
     }
 
     // المدير الأعلى لا يعدّله غيره، ومساعد المدير لا يعدّله إلا نفسه والمدير الأعلى، ولا يعدّل
-    // أحد غيرهما مديراً يملك صلاحية لا يملكها هو
+    // أحد غيرهما مديراً يملك صلاحية لا يملكها هو. تُستدعى بعد hasPerm('users') وحدها
     function canManageUser(userId, target) {
-      return request.auth.uid == userId || isSuperAdmin() ||
+      return request.auth.uid == userId || adminIsSuper() ||
         (!isSuperPhone(target.get('phone', '')) &&
           target.get('systemRole', 'none') != 'assistantAdmin' &&
           targetWithinMine(target));
@@ -133,12 +139,12 @@ service cloud.firestore {
     }
 
     // صلاحيات المدير الممنوحة (البند 6): غير مدير النظام لا ينشئ مديراً بكل الصلاحيات (الخريطة
-    // الفارغة تعني الكل)، ولا يمنح صلاحية ليست عنده
+    // الفارغة تعني الكل)، ولا يمنح صلاحية ليست عنده. تُستدعى بعد hasPerm('users') وحدها
     function mayGrant(p, mine, k) { return p.get(k, false) != true || mine.get(k, false) == true; }
     function adminGrantOk(d) {
       let p = d.get('permissions', {});
       let mine = me().get('permissions', {});
-      return d.get('role', '') != 'admin' || isSystemAdmin() || (p.size() > 0 && (mine.size() == 0 || (
+      return d.get('role', '') != 'admin' || adminIsSystem() || (p.size() > 0 && (mine.size() == 0 || (
         mayGrant(p, mine, 'dashboard') && mayGrant(p, mine, 'orders') && mayGrant(p, mine, 'menu') &&
         mayGrant(p, mine, 'users') && mayGrant(p, mine, 'reports') && mayGrant(p, mine, 'settings') &&
         mayGrant(p, mine, 'delivery') && mayGrant(p, mine, 'workHours') && mayGrant(p, mine, 'appearance') &&
@@ -182,7 +188,7 @@ service cloud.firestore {
       // أو الأدمن عند إنشاء موظف مطبخ/مندوب من لوحة التحكم. ودرجة مدير النظام
       // ورقم المدير الأعلى لا يمنحهما عند الإنشاء إلا المدير الأعلى، كما في التعديل (SEC-002).
       allow create: if isSignedIn() && (
-        (hasPerm('users') && (isSuperAdmin() || (
+        (hasPerm('users') && (adminIsSuper() || (
           !clearHistoryGrant(request.resource.data) &&
           request.resource.data.get('systemRole', 'none') == 'none' &&
           !isSuperPhone(request.resource.data.get('phone', '')) &&
@@ -202,10 +208,10 @@ service cloud.firestore {
         (request.auth.uid == userId && privilegedFieldsUnchanged() && profileTextOk() && ownNameChangeOk() &&
           !request.resource.data.diff(resource.data).affectedKeys().hasAny(['phone'])) ||
         (hasPerm('users') && canManageUser(userId, resource.data) && clearHistoryGrantUnchanged() &&
-          (isSuperAdmin() ||
+          (adminIsSuper() ||
             request.resource.data.get('systemRole', 'none') == resource.data.get('systemRole', 'none')) &&
-          (request.auth.uid != userId || isSystemAdmin() || privilegedFieldsUnchanged()) &&
-          (isSuperAdmin() || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'permissions']) ||
+          (request.auth.uid != userId || adminIsSystem() || privilegedFieldsUnchanged()) &&
+          (adminIsSuper() || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'permissions']) ||
             adminGrantOk(request.resource.data)))
       );
 
