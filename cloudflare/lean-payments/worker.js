@@ -29,6 +29,7 @@ import {
 } from "./payments.js";
 import { nightlyReconciliation, processReconciliation } from "./reconcile.js";
 import { processTransactions } from "./transactions.js";
+import { processSettlements } from "./settlements.js";
 import {
   checkRestaurantState, processItemsAvailability, processKitchenHeartbeat, processMaintenance, processRestaurantStatus,
 } from "./staff-actions.js";
@@ -1012,6 +1013,15 @@ function moyasarClient(env) {
       method: "POST",
       body: JSON.stringify({ amount }),
     }),
+    // التحويلات البنكية وأسطرها، للقراءة فقط
+    listSettlements: (page) => call("/settlements?page=" + encodeURIComponent(page)),
+    getSettlement: (id) => call("/settlements/" + encodeURIComponent(id)),
+    listSettlementLines: (id, page) =>
+      call("/settlements/" + encodeURIComponent(id) + "/lines?page=" + encodeURIComponent(page)),
+    // رصيد ميسر الذي لم يُحوَّل بعد، والدفعات التي تغيّرت منذ وقت معيّن (بلا وقت: كل الدفعات)
+    getBalance: () => call("/balance"),
+    listPaymentsUpdatedSince: (since, page) =>
+      call("/payments?page=" + encodeURIComponent(page) + (since ? "&updated%5Bgt%5D=" + encodeURIComponent(since) : "")),
   };
 }
 
@@ -1059,6 +1069,30 @@ async function handleTransactions(request, env) {
   } catch (e) {
     console.error("transactions-failed", String(e).slice(0, 300));
     return json({ error: "transactions-failed", message: "تعذّر تحميل الدفعات، حاول بعد قليل" }, 502);
+  }
+}
+
+// صفحة تحويلات ميسر: من أين جاء مبلغ كل تحويل. قراءة فقط
+async function handleSettlements(request, env) {
+  if (!onlinePaymentsMode(env)) return onlineDisabled();
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: "invalid-body" }, 400);
+  }
+  const caller = await verifiedCustomer(request, env);
+  if (caller.error) return caller.error;
+  try {
+    const store = firestoreStore(env, () => getFirestoreAdminToken(env));
+    const { status, body: out } = await processSettlements(
+      { profile: caller.staffProfile, action: body?.action, id: body?.id, page: body?.page },
+      { env, store, moyasar: moyasarClient(env) },
+    );
+    return json(out, status);
+  } catch (e) {
+    console.error("settlements-failed", String(e).slice(0, 300));
+    return json({ error: "settlements-failed", message: "تعذّر تحميل التحويلات، حاول بعد قليل" }, 502);
   }
 }
 
@@ -2162,6 +2196,7 @@ export default {
     if (url.pathname === "/orders/refund/manual") return handleRefund(request, env, processManualRefund);
     if (url.pathname === "/payments/reconciliation") return handleReconciliation(request, env);
     if (url.pathname === "/payments/day") return handleTransactions(request, env);
+    if (url.pathname === "/payments/settlements") return handleSettlements(request, env);
     if (url.pathname === "/telegram/settings") return handleTelegramSettings(request, env);
     if (url.pathname === "/telegram/webhook") return handleTelegramWebhook(request, env);
     if (url.pathname === "/payments/moyasar/webhook") return handleMoyasarWebhook(request, env);

@@ -808,7 +808,7 @@ test("حساب ضيف ملفه «مدير» لا يسترجع ولا يطابق 
     }
     throw new Error(`اتصال غير متوقع: ${u}`);
   };
-  for (const path of ["/orders/refund", "/orders/refund/manual", "/payments/reconciliation", "/telegram/settings"]) {
+  for (const path of ["/orders/refund", "/orders/refund/manual", "/payments/reconciliation", "/payments/settlements", "/telegram/settings"]) {
     calls.length = 0;
     const res = await worker.fetch(new Request(`https://worker.test${path}`, {
       method: "POST",
