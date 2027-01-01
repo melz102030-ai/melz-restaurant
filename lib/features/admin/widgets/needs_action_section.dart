@@ -71,7 +71,7 @@ class NeedsActionSection extends ConsumerWidget {
           color: AppColors.error,
           title: 'فروقات مع ميسر',
           detail: mismatched.map((r) => r.day).take(3).join(' · '),
-          onTap: () => context.go('/admin/reconciliation'),
+          onTap: () => context.go('/admin/finance?tab=reconciliation'),
         ),
       if (transfers.isNotEmpty)
         _ActionRow(

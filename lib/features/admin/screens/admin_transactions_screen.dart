@@ -8,7 +8,7 @@ import '../../../core/constants/app_strings.dart';
 import '../../../core/models/reconciliation.dart' show riyadhDay;
 import '../../../core/services/transactions_service.dart';
 import '../../../shared/widgets/loading_widget.dart';
-import '../widgets/admin_nav_list.dart';
+import '../widgets/tab_actions_bar.dart';
 
 /// دفعات ميسر يوماً بيوم بتفاصيلها، للعرض فقط (D-047). اليوم بتوقيت الرياض كما في لوحة ميسر
 final _txnDayProvider = FutureProvider.autoDispose.family<TxnDay, String>(
@@ -131,10 +131,9 @@ class _AdminTransactionsScreenState extends ConsumerState<AdminTransactionsScree
   @override
   Widget build(BuildContext context) {
     final async = ref.watch(_txnDayProvider(_day));
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('الدفعات'),
-        leading: const AdminBackButton('/admin/more'),
+    // تبويب «العمليات» في صفحة المدفوعات (admin_finance_screen.dart)
+    return Column(children: [
+      TabActionsBar(
         actions: [
           PopupMenuButton<String>(
             tooltip: '',
@@ -165,7 +164,8 @@ class _AdminTransactionsScreenState extends ConsumerState<AdminTransactionsScree
           ),
         ],
       ),
-      body: async.when(
+      Expanded(
+        child: async.when(
         loading: () => const LoadingWidget(),
         error: (e, _) => EmptyState(
           message: e.toString().replaceFirst('Exception: ', ''),
@@ -184,8 +184,9 @@ class _AdminTransactionsScreenState extends ConsumerState<AdminTransactionsScree
                   ],
                 ),
               ),
+        ),
       ),
-    );
+    ]);
   }
 }
 

@@ -52,6 +52,8 @@ dependencies:
   flutter_colorpicker: ^1.1.0
 
   cupertino_icons: ^1.0.8
+  pdf: ^3.12.0
+  printing: ^5.13.1
 
 dev_dependencies:
   flutter_test:
@@ -63,6 +65,9 @@ flutter:
   uses-material-design: true
   assets:
     - assets/icon/
+    # خط عربي لملفات PDF (تقرير التحويلات). رخصة OFL في المجلد نفسه
+    - assets/fonts/Tajawal-Regular.ttf
+    - assets/fonts/Tajawal-Bold.ttf
 
 # يولّد أيقونة التطبيق لأندرويد من شعار المطعم الفعلي (assets/icon/icon.png)
 # — الشعار يحتوي خلفية بنفسجية مصمتة بالفعل فلا حاجة لأيقونة adaptive منفصلة.

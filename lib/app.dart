@@ -295,18 +295,20 @@ final _routerProvider = Provider<GoRouter>((ref) {
             path: '/admin/reports',
             builder: (_, __) => _adminPage(() => admin.AdminReportsScreen()),
           ),
+          // المدفوعات: العمليات والمطابقة والتحويلات تبويبات في صفحة واحدة
           GoRoute(
-            path: '/admin/transactions',
-            builder: (_, __) => _adminPage(() => admin.AdminTransactionsScreen()),
+            path: '/admin/finance',
+            builder: (_, state) => _adminPage(() => admin.AdminFinanceScreen(
+                initialTab: admin.financeTabFrom(state.uri.queryParameters['tab']))),
           ),
           GoRoute(
-            path: '/admin/settlements',
-            builder: (_, __) => _adminPage(() => admin.AdminSettlementsScreen()),
+            path: '/admin/finance/report',
+            builder: (_, __) => _adminPage(() => admin.AdminTransfersReportScreen()),
           ),
-          GoRoute(
-            path: '/admin/reconciliation',
-            builder: (_, __) => _adminPage(() => admin.AdminReconciliationScreen()),
-          ),
+          // روابطها القديمة (ومنها تنبيهات تيليجرام وروابط الرئيسية)
+          GoRoute(path: '/admin/transactions', redirect: (_, __) => '/admin/finance?tab=operations'),
+          GoRoute(path: '/admin/reconciliation', redirect: (_, __) => '/admin/finance?tab=reconciliation'),
+          GoRoute(path: '/admin/settlements', redirect: (_, __) => '/admin/finance?tab=transfers'),
           GoRoute(
             path: '/admin/telegram',
             builder: (_, __) => _adminPage(() => admin.AdminTelegramScreen()),
@@ -421,6 +423,7 @@ const Map<String, String> _adminRoutePermissions = {
   '/admin/reconciliation': Perm.orders,
   '/admin/transactions': Perm.orders,
   '/admin/settlements': Perm.orders,
+  '/admin/finance': Perm.orders,
   '/admin/telegram': Perm.settings,
   '/admin/support': Perm.support,
   '/admin/settings': Perm.settings,

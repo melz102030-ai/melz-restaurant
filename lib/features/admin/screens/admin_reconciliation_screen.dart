@@ -9,7 +9,7 @@ import '../../../core/models/reconciliation.dart';
 import '../../../core/services/order_service.dart';
 import '../../../shared/widgets/loading_widget.dart';
 import '../providers/admin_provider.dart';
-import '../widgets/admin_nav_list.dart';
+import '../widgets/tab_actions_bar.dart';
 
 /// مطابقة الطلبات الإلكترونية بدفعات ميسر، يوماً بيوم. تكشف الفرق ولا تغيّر شيئاً
 class AdminReconciliationScreen extends ConsumerStatefulWidget {
@@ -56,10 +56,9 @@ class _AdminReconciliationScreenState extends ConsumerState<AdminReconciliationS
   @override
   Widget build(BuildContext context) {
     final today = riyadhDay(DateTime.now());
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('المطابقة'),
-        leading: const AdminBackButton('/admin/more'),
+    // تبويب «المطابقة» في صفحة المدفوعات (admin_finance_screen.dart)
+    return Column(children: [
+      TabActionsBar(
         actions: [
           IconButton(
             tooltip: 'يوم آخر',
@@ -81,7 +80,8 @@ class _AdminReconciliationScreenState extends ConsumerState<AdminReconciliationS
           ),
         ],
       ),
-      body: ref.watch(reconciliationsProvider).when(
+      Expanded(
+        child: ref.watch(reconciliationsProvider).when(
             loading: () => const LoadingWidget(),
             error: (_, __) =>
                 const EmptyState(message: 'تعذّر تحميل المطابقات', icon: Icons.error_outline),
@@ -100,8 +100,9 @@ class _AdminReconciliationScreenState extends ConsumerState<AdminReconciliationS
                           _call(days[i].day, () => OrderService.reviewReconciliation(days[i].day)),
                     ),
                   ),
-          ),
-    );
+            ),
+      ),
+    ]);
   }
 }
 

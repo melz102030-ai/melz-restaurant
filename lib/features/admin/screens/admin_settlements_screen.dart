@@ -4,13 +4,14 @@ import 'dart:html' as html;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/services/settlements_service.dart';
 import '../../../shared/widgets/loading_widget.dart';
-import '../widgets/admin_nav_list.dart';
+import '../widgets/tab_actions_bar.dart';
 
 /// تحويلات ميسر البنكية: من أين جاء مبلغ كل تحويل. للعرض فقط، والحساب في الخادم
 final _detailProvider = FutureProvider.autoDispose.family<SettlementDetail, String>(
@@ -125,11 +126,15 @@ class _AdminSettlementsScreenState extends State<AdminSettlementsScreen> {
           ],
         ),
       );
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('تحويلات ميسر'),
-        leading: const AdminBackButton('/admin/more'),
+    // تبويب «التحويلات» في صفحة المدفوعات (admin_finance_screen.dart)
+    return Column(children: [
+      TabActionsBar(
         actions: [
+          TextButton.icon(
+            onPressed: () => context.go('/admin/finance/report'),
+            icon: const Icon(Icons.summarize_outlined, size: 18),
+            label: const Text('تقرير'),
+          ),
           IconButton(
             tooltip: 'تحديث',
             icon: const Icon(Icons.refresh),
@@ -137,8 +142,8 @@ class _AdminSettlementsScreenState extends State<AdminSettlementsScreen> {
           ),
         ],
       ),
-      body: body,
-    );
+      Expanded(child: body),
+    ]);
   }
 }
 
