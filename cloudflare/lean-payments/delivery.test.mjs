@@ -418,3 +418,207 @@ test("تتبع العميل: سؤال واحد للشركة في مدة الذا
   assert.deepEqual(a, b);
   assert.deepEqual(a.driver, { lat: 21.5, lng: 39.2 });
 });
+
+// ─── إعادة الإرسال، ووقت التشغيل، و«لم يقبله مندوب»، والدفع، والأوقات ─────────
+
+const later = (min) => new Date(NOW.getTime() + min * 60_000);
+
+test("إعادة الإرسال بعد إلغاء الشركة: رقم جديد عندهم، والقديم محفوظ، وإشعاراته تعود لطلبنا", async () => {
+  const store = memory([sent()]);
+  await applyStatus(store.s.orders.get("ord1"), { status_id: 10 }, { store, now: NOW });
+  assert.match(store.s.events[0].text, /ألغته شركة التوصيل، أعد إرساله أو ألغه من المطبخ/);
+  const client = fakeClient({ create: created(777) });
+  // الفحص الدوري لا يعيد الإرسال وحده
+  assert.deepEqual(await dispatchOrder("ord1", { store, client, cfg: CFG, now: NOW }), { skipped: "already-sent" });
+  assert.deepEqual(await dispatchOrder("ord1", { store, client, cfg: CFG, now: NOW, manual: true }), { sent: "777" });
+  assert.equal(client.calls[0].body.client_order_id, "ord1-r1");
+  let d = store.s.orders.get("ord1").delivery;
+  assert.deepEqual([d.ref, d.state, d.active, d.clientId, d.resends], ["777", "sent", true, "ord1-r1", 1]);
+  assert.deepEqual(d.prevRefs, ["5254700"]);
+  assert.equal(d.times.cancelled, undefined);
+  assert.equal(d.times.sent, NOW.toISOString());
+
+  const env = { ALSHROUQ_WEBHOOK_TOKEN: SECRET };
+  const hit = (event) => processDeliveryWebhook({ authorization: SECRET, event }, { env, store, now: later(1) });
+  // الرقم القديم لا يغير شيئاً، والجديد باللاحقة يعود لطلبنا
+  assert.deepEqual((await hit({ order_id: 5254700, client_order_id: "ord1", status_id: 6 })).body, { ok: true, ignored: "unknown-order" });
+  assert.deepEqual((await hit({ order_id: 5254700, client_order_id: "ord1-r1", status_id: 6 })).body, { ok: true, ignored: "unknown-order" });
+  assert.deepEqual((await hit({ order_id: 777, client_order_id: "ord1-r1", status_id: 17 })).body, { ok: true, changed: true });
+  d = store.s.orders.get("ord1").delivery;
+  assert.deepEqual([d.state, d.statusId], ["accepted", 17]);
+
+  // إلغاء ثانٍ ثم إعادة: r2، والرقمان محفوظان
+  await applyStatus(store.s.orders.get("ord1"), { status_id: 10 }, { store, now: later(2) });
+  const c2 = fakeClient({ create: created(888) });
+  assert.deepEqual(await dispatchOrder("ord1", { store, client: c2, cfg: CFG, now: later(3), manual: true }), { sent: "888" });
+  assert.equal(c2.calls[0].body.client_order_id, "ord1-r2");
+  assert.deepEqual(store.s.orders.get("ord1").delivery.prevRefs, ["5254700", "777"]);
+});
+
+test("إعادة الإرسال: فشلها يبقي الرقم الجديد للمحاولة التالية، ولا يعيد الإرسال بعد إلغائنا", async () => {
+  const store = memory([sent({}, { state: "cancelled", statusId: 10, active: false })]);
+  const fail = fakeClient({ create: { ok: false, status: 503, data: {}, message: "down" } });
+  assert.deepEqual(await dispatchOrder("ord1", { store, client: fail, cfg: CFG, now: NOW, manual: true }), { failed: "http-503" });
+  let d = store.s.orders.get("ord1").delivery;
+  assert.deepEqual([d.ref, d.state, d.clientId, d.prevRefs], [null, "failed", "ord1-r1", ["5254700"]]);
+  assert.match(store.s.events.at(-1).text, /أعد إرساله أو ألغه من المطبخ/);
+  const ok = fakeClient({ create: created(999) });
+  assert.deepEqual(await dispatchOrder("ord1", { store, client: ok, cfg: CFG, now: later(2) }), { sent: "999" });
+  assert.equal(ok.calls[0].body.client_order_id, "ord1-r1");
+  d = store.s.orders.get("ord1").delivery;
+  assert.deepEqual([d.clientId, d.resends, d.prevRefs], ["ord1-r1", 1, ["5254700"]]);
+  // ألغيناه نحن عندهم: لا إعادة
+  const ours = memory([sent({}, { state: "cancelled", active: false, cancelRequested: true })]);
+  assert.deepEqual(await dispatchOrder("ord1", { store: ours, client: ok, cfg: CFG, now: NOW, manual: true }), { skipped: "already-sent" });
+});
+
+test("سبب عدم الإرسال يصل للمطبخ بكلام واضح", async () => {
+  const store = memory([order({ customerPhone: "12" })]);
+  const ctx = { env: {}, store, client: fakeClient(), cfg: CFG, now: NOW };
+  const r = await processDeliverySync({ profile: KITCHEN, orderId: "ord1", manual: true }, ctx);
+  assert.deepEqual(r.body, { ok: true, failed: "invalid-phone", message: "رقم جوال العميل غير صحيح" });
+  assert.match(store.s.events[0].text, /رقم جوال العميل غير صحيح/);
+});
+
+test("وقت التشغيل: ما قُبل قبل تشغيل الشركة أو معه مندوبنا لا يُرسل لها", async () => {
+  const env = { ALSHROUQ_BASE_URL: "https://staging.alshrouqsse.org/api/integration/", ALSHROUQ_BRANCH_ID: "9999927653021", ALSHROUQ_TOKEN: "tok_abcdefgh", ALSHROUQ_WEBHOOK_TOKEN: SECRET };
+  const store = memory([
+    order({ id: "old1", estimatedSetAt: new Date(NOW.getTime() - 60_000).toISOString() }),
+    order({ id: "drv1", estimatedSetAt: later(1).toISOString(), driverId: "u9" }),
+    order({ id: "new1", estimatedSetAt: later(1).toISOString() }),
+  ], { enabled: false, mode: "full" });
+  let mode = {};
+  store.patchSettings = async (f) => { mode = { ...mode, ...f }; store.s.mode = f.driverSystemMode; };
+  await processDeliverySettings({ profile: ADMIN, body: { action: "set", enabled: true } }, { env, store, now: NOW });
+  assert.equal(new Date(store.s.settings.companySince).getTime(), NOW.getTime());
+  assert.equal(mode.companySince.getTime(), NOW.getTime());
+  // تشغيل ثانٍ وهو شغال لا يغير الوقت
+  await processDeliverySettings({ profile: ADMIN, body: { action: "set", enabled: true } }, { env, store, now: later(5) });
+  assert.equal(new Date(store.s.settings.companySince).getTime(), NOW.getTime());
+
+  const client = fakeClient({ create: created(55) });
+  const out = await runDeliveryCheck({ store, client, cfg: CFG, now: later(2) });
+  assert.deepEqual(out.map((r) => r.id), ["new1"]);
+  assert.equal(client.calls.length, 1);
+  assert.equal(store.s.orders.get("old1").delivery, undefined);
+  assert.equal(store.s.orders.get("drv1").delivery, undefined);
+  assert.deepEqual(await dispatchOrder("old1", { store, client, cfg: CFG, now: later(2), manual: true }), { skipped: "before-company" });
+});
+
+test("لم يقبله مندوب: تنبيه واحد بعد 5 دقائق من الإرسال، ولو توقف السؤال الدوري", async () => {
+  const store = memory([sent({}, { sentAt: NOW.toISOString(), lastUpdateAt: NOW.toISOString() })]);
+  const client = fakeClient({ get: { ok: true, status: 200, data: { status_id: 2 }, message: "" } });
+  await runDeliveryCheck({ store, client, cfg: CFG, now: later(4), poll: false });
+  assert.equal(store.s.events.length, 0);
+  await runDeliveryCheck({ store, client, cfg: CFG, now: later(5), poll: false });
+  await runDeliveryCheck({ store, client, cfg: CFG, now: later(9), poll: false });
+  assert.deepEqual(store.s.events.map((e) => e.text), ["طلب #1520: لم يقبله مندوب بعد"]);
+  assert.equal(store.s.orders.get("ord1").delivery.noDriverAlerted, true);
+  assert.equal(client.calls.length, 0);
+  // المقبول لا ينبه
+  const ok = memory([sent({}, { sentAt: NOW.toISOString(), statusId: 17, rank: 2, state: "accepted" })]);
+  await runDeliveryCheck({ store: ok, client, cfg: CFG, now: later(10), poll: false });
+  assert.equal(ok.s.events.length, 0);
+});
+
+test("الجاهزية: المطبخ يسجل وقتها مرة، وغير المقبول ينبه فوراً مرة واحدة", async () => {
+  const store = memory([sent({ status: "ready" }, { sentAt: NOW.toISOString() })]);
+  const ctx = { env: {}, store, client: fakeClient(), cfg: CFG, now: later(1) };
+  const r = await processDeliverySync({ profile: KITCHEN, orderId: "ord1", body: { event: "ready" } }, ctx);
+  assert.deepEqual(r.body, { ok: true, ready: true, noDriver: true });
+  let d = store.s.orders.get("ord1").delivery;
+  assert.equal(d.times.ready, later(1).toISOString());
+  assert.deepEqual(store.s.events.map((e) => e.text), ["طلب #1520: جاهز ولم يقبله مندوب بعد"]);
+  await processDeliverySync({ profile: KITCHEN, orderId: "ord1", body: { event: "ready" } }, { ...ctx, now: later(3) });
+  await runDeliveryCheck({ store, client: fakeClient(), cfg: CFG, now: later(8), poll: false });
+  d = store.s.orders.get("ord1").delivery;
+  assert.equal(d.times.ready, later(1).toISOString());
+  assert.equal(store.s.events.length, 1);
+  // مقبول: الوقت فقط بلا تنبيه، وغير الجاهز لا يُسجَّل
+  const acc = memory([sent({ status: "ready" }, { statusId: 17, rank: 2, state: "accepted" })]);
+  await processDeliverySync({ profile: KITCHEN, orderId: "ord1", body: { event: "ready" } }, { ...ctx, store: acc });
+  assert.equal(acc.s.events.length, 0);
+  assert.ok(acc.s.orders.get("ord1").delivery.times.ready);
+  const prep = memory([sent()]);
+  const p = await processDeliverySync({ profile: KITCHEN, orderId: "ord1", body: { event: "ready" } }, { ...ctx, store: prep });
+  assert.equal(p.body.skipped, "not-eligible");
+  assert.equal(prep.s.orders.get("ord1").delivery.times, undefined);
+});
+
+test("الدفع غير المؤكد: حالة «بانتظار تأكيد» وتنبيه مرة، ثم يُرسل بعد التأكيد", async () => {
+  const store = memory([order({ paymentMethod: "manualBankTransfer", paymentStatus: "pending" })]);
+  const client = fakeClient({ create: created(66) });
+  assert.deepEqual(await dispatchOrder("ord1", { store, client, cfg: CFG, now: NOW }), { skipped: "awaiting-payment" });
+  assert.equal(store.s.orders.get("ord1").delivery.state, "waiting-payment");
+  await runDeliveryCheck({ store, client, cfg: CFG, now: later(1) });
+  assert.deepEqual(store.s.events.map((e) => e.text), ["طلب #1520: بانتظار تأكيد التحويل، يُرسل للمندوب بعد تأكيده"]);
+  assert.equal(client.calls.length, 0);
+  store.s.orders.get("ord1").paymentStatus = "paid";
+  await runDeliveryCheck({ store, client, cfg: CFG, now: later(2) });
+  const d = store.s.orders.get("ord1").delivery;
+  assert.deepEqual([d.ref, d.state, d.active], ["66", "sent", true]);
+  const online = memory([order({ paymentMethod: "mada", paymentStatus: "pending" })]);
+  await dispatchOrder("ord1", { store: online, client, cfg: CFG, now: NOW });
+  assert.match(online.s.events[0].text, /بانتظار تأكيد الدفع/);
+});
+
+test("أوقات المراحل: أول وقت فقط، من الإشعار ومن السؤال الدوري", async () => {
+  const store = memory([sent({}, { lastUpdateAt: NOW.toISOString() })]);
+  const env = { ALSHROUQ_WEBHOOK_TOKEN: SECRET };
+  const hook = (status_id, at) => processDeliveryWebhook({ authorization: SECRET, event: { order_id: 5254700, client_order_id: "ord1", status_id } }, { env, store, now: at });
+  await hook(17, later(1));
+  await hook(16, later(3));
+  await hook(17, later(4));
+  let t = store.s.orders.get("ord1").delivery.times;
+  assert.deepEqual(t, { accepted: later(1).toISOString(), atRestaurant: later(3).toISOString() });
+  // السؤال الدوري (الطلب لم يتحدث منذ مدة) يسجل الاستلام
+  const client = fakeClient({ get: { ok: true, status: 200, data: { status_id: 6 }, message: "" } });
+  await runDeliveryCheck({ store, client, cfg: CFG, now: later(10) });
+  t = store.s.orders.get("ord1").delivery.times;
+  assert.equal(t.pickedUp, later(10).toISOString());
+  assert.equal(t.accepted, later(1).toISOString());
+  await hook(8, later(12));
+  await hook(9, later(15));
+  t = store.s.orders.get("ord1").delivery.times;
+  assert.deepEqual([t.atCustomer, t.delivered], [later(12).toISOString(), later(15).toISOString()]);
+  // إلغاء منا يسجل وقته
+  const can = memory([sent({ status: "cancelled" })]);
+  await cancelDelivery(can.s.orders.get("ord1"), { store: can, client: fakeClient(), now: NOW });
+  assert.equal(can.s.orders.get("ord1").delivery.times.cancelled, NOW.toISOString());
+});
+
+test("إيقاف السؤال الدوري: لا orders/get، والإرسال والإلغاء يعملان", async () => {
+  const stale = new Date(NOW.getTime() - 10 * 60_000).toISOString();
+  const store = memory([
+    order({ id: "new1" }),
+    sent({ id: "can1", status: "cancelled" }, { ref: "11" }),
+    sent({ id: "old1" }, { ref: "22", lastUpdateAt: stale, statusId: 17, rank: 2, state: "accepted" }),
+  ]);
+  const client = fakeClient({ create: created(99), get: { ok: true, status: 200, data: { status_id: 6 }, message: "" } });
+  await runDeliveryCheck({ store, client, cfg: CFG, now: NOW, poll: false });
+  assert.deepEqual(client.calls.map((c) => c.name).sort(), ["cancel", "create"]);
+  assert.equal(store.s.orders.get("old1").status, "preparing");
+  // تتبع العميل للقراءة فقط: لا يكتب شيئاً
+  const { processDeliveryTrack } = await import("./delivery.js");
+  const before = store.s.patches.length;
+  const cache = { get: async () => undefined, put: async () => {} };
+  await processDeliveryTrack(store.s.orders.get("old1"), { client: { track: async () => ({ ok: true, data: { status_id: 9 } }), get: async () => ({ ok: false }) }, cache, etaUnit: "minutes", now: NOW });
+  assert.equal(store.s.patches.length, before);
+  assert.equal(store.s.orders.get("old1").status, "preparing");
+});
+
+test("تتبع العميل: المندوب عند العميل مرحلة خاصة بلا وقت متوقع", async () => {
+  const { trackingView } = await import("./delivery.js");
+  const base = order({ deliveryLat: 21.6, deliveryLng: 39.1, delivery: { ref: "77", active: true, rank: 5, statusId: 8, driverName: "Ahmed Ali" } });
+  const v = trackingView(base, { driver: { lat: 21.5, lng: 39.2 }, eta: { pickup: 0, delivery: 2 } }, { etaUnit: "minutes", now: NOW });
+  assert.equal(v.stage, "atCustomer");
+  assert.deepEqual(v.driver, { lat: 21.5, lng: 39.2 });
+  assert.equal("etaMinutes" in v, false);
+});
+
+test("موجود عندهم مسبقاً ثم ألغيناه: تنبيه واحد لإلغائه من لوحتهم", async () => {
+  const store = memory([order({ status: "cancelled", delivery: { state: "unknown", error: "duplicate", active: false } })]);
+  assert.deepEqual(await cancelDelivery(store.s.orders.get("ord1"), { store, client: fakeClient(), now: NOW }), { alerted: true });
+  assert.deepEqual(await cancelDelivery(store.s.orders.get("ord1"), { store, client: fakeClient(), now: NOW }), { skipped: true });
+  assert.equal(store.s.events.length, 1);
+});

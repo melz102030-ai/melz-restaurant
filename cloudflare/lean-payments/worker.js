@@ -35,7 +35,7 @@ import {
 } from "./staff-actions.js";
 import { handleUpdate, processTelegramSettings, quotaDayStart, runAlerts, sendOnceAlert, validWebhook } from "./telegram.js";
 import {
-  alshrouqClient, deliveryConfig, processDeliverySettings, processDeliverySync, processDeliveryTrack, processDeliveryWebhook,
+  alshrouqClient, deliveryConfig, isStagingProvider, processDeliverySettings, processDeliverySync, processDeliveryTrack, processDeliveryWebhook,
   runDeliveryCheck,
 } from "./delivery.js";
 
@@ -1159,9 +1159,11 @@ const MAX_WEBHOOK_BYTES = 64 * 1024;
 
 // ─── ربط التوصيل مع الشروق (delivery.js، D-050) ─────────────────────────────
 
+// ALSHROUQ_POLL = "off" (بيئة التجربة وحدها): لا سؤال دوري عن الحالة، فتأتي من إشعاراتهم فقط.
+// بدون المتغير (الإنتاج) السؤال يعمل كما كان
 const deliveryContext = (env, store) => {
   const cfg = deliveryConfig(env);
-  return { env, store, cfg, client: cfg ? alshrouqClient(cfg) : null, now: new Date() };
+  return { env, store, cfg, client: cfg ? alshrouqClient(cfg) : null, now: new Date(), poll: env.ALSHROUQ_POLL !== "off" };
 };
 
 async function handleDeliveryStaff(request, env, process) {
@@ -1201,6 +1203,13 @@ async function handleDeliveryWebhook(request, env) {
     const store = firestoreStore(env, lazyToken);
     const { status, body } = await processDeliveryWebhook(
       { authorization: request.headers.get("Authorization"), event }, { env, store, now: new Date() });
+    // بيئة التجربة: سطر لكل إشعار، بلا اسم العميل ولا جواله ولا عنوانه
+    if (isStagingProvider(env)) {
+      console.log("delivery-webhook", JSON.stringify({
+        order: event?.client_order_id ?? null, ref: event?.order_id ?? null, status_id: event?.status_id ?? null,
+        http: status, changed: body?.changed ?? null, ignored: body?.ignored ?? null,
+      }));
+    }
     return json(body, status);
   } catch (e) {
     console.error("delivery-webhook-failed", String(e).slice(0, 200));

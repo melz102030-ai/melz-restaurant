@@ -23,7 +23,20 @@ export const STATUS = {
   22: { rank: 0, label: "إلغاء قيد المعالجة" },
 };
 const PICKED_UP = 4;
+const AT_CUSTOMER = 5;
 const DELIVERED = 6;
+const ACCEPTED = 2;
+
+// أول وقت لكل مرحلة (delivery.times)، يكتبه الخادم وحده ولا يُستبدل. «ready» من المطبخ
+const TIME_KEY = { 17: "accepted", 16: "atRestaurant", 6: "pickedUp", 8: "atCustomer", 9: "delivered", 10: "cancelled" };
+export function stampTime(times, key, now) {
+  const t = times && typeof times === "object" ? { ...times } : {};
+  if (key && !t[key]) t[key] = now.toISOString();
+  return t;
+}
+// بعد 5 دقائق من الإرسال بلا قبول: تنبيه واحد، والمطبخ يحسبها بنفسه من sentAt
+export const NO_DRIVER_MS = 5 * 60_000;
+const notAccepted = (d) => d.active === true && !!d.ref && rankOf(d) < ACCEPTED;
 
 const OUR_RANK = { pending: 0, confirmed: 1, preparing: 2, ready: 3, outForDelivery: 4, delivered: 5, cancelled: 9 };
 const DISPATCH_STATUSES = new Set(["preparing", "ready"]);
@@ -83,7 +96,7 @@ export function driverDetails(order) {
   return note ? `${parts.join(" - ")}\n${note}` : parts.join(" - ");
 }
 
-export function createPayload(order, cfg) {
+export function createPayload(order, cfg, clientId = order.id) {
   const pay = collection(order);
   if (!pay.paymentType) return pay;
   const phone = formatPhone(order.customerPhone);
@@ -95,7 +108,7 @@ export function createPayload(order, cfg) {
   return {
     body: {
       branch_id: cfg.branchId,
-      client_order_id: order.id,
+      client_order_id: clientId,
       payment_type: pay.paymentType,
       value: pay.value,
       customer_name: clip(order.customerName, 80) || "عميل",
@@ -170,6 +183,7 @@ export async function applyStatus(order, event, { store, now }) {
     rank: Math.max(prevRank, known && !known.cancelled ? known.rank : 0),
     lastUpdateAt: now,
     ...driverInfo(event.driver),
+    times: stampTime(d.times, TIME_KEY[statusId], now),
   };
   const fields = {};
   const our = order.status;
@@ -180,7 +194,7 @@ export async function applyStatus(order, event, { store, now }) {
     next.state = "cancelled";
     next.active = false;
     if (our !== "cancelled" && d.cancelRequested !== true) {
-      notes.push(`طلب ${num(order)}: ألغته شركة التوصيل، تواصل معهم أو أعد إرساله من المطبخ`);
+      notes.push(`طلب ${num(order)}: ألغته شركة التوصيل، أعد إرساله أو ألغه من المطبخ`);
     }
   } else if (known && known.rank >= DELIVERED) {
     next.state = "delivered";
@@ -219,6 +233,47 @@ const eligible = (order) =>
   DISPATCH_STATUSES.has(order.status) &&
   !(Array.isArray(order.unavailableItemIds) && order.unavailableItemIds.length > 0);
 
+// بعد تشغيل الشركة يُرسل لها ما قُبل بعد تشغيلها فقط. الأقدم، وما معه مندوب من مناديبنا،
+// يبقى مع النظام السابق. بلا وقت تشغيل محفوظ (تشغيل قديم) لا تصفية، كما كان
+const acceptedAt = (o) => new Date(o.estimatedSetAt ?? o.createdAt ?? 0).getTime();
+export function companyOwns(order, settings) {
+  if (order.driverId) return false;
+  const since = settings?.companySince ? new Date(settings.companySince).getTime() : NaN;
+  return !Number.isFinite(since) || acceptedAt(order) >= since;
+}
+
+// إعادة الإرسال بعد إلغاء الشركة: يرفضون رقم طلب مكرراً، فيُرسل برقم جديد (<id>-r<n>)،
+// ويُحفظ رقمهم القديم للمراجعة. إشعاراتهم تعود لطلبنا بحذف اللاحقة
+const MAX_PREV_REFS = 5;
+const canResend = (d) =>
+  !!d.ref && d.active !== true && d.cancelRequested !== true && (d.state === "cancelled" || d.state === "failed");
+const clientIdOf = (orderId, d) => (typeof d.clientId === "string" && d.clientId ? d.clientId : orderId);
+export const orderIdFromClient = (id) => String(id ?? "").replace(/-r\d{1,3}$/, "");
+function resendBase(orderId, d) {
+  const n = Number(d.resends ?? 0) + 1;
+  return {
+    ...d,
+    ref: null,
+    active: false,
+    statusId: null,
+    statusLabel: null,
+    rank: 0,
+    driverName: null,
+    driverPhone: null,
+    noDriverAlerted: false,
+    pickupAlerted: false,
+    attempts: 0,
+    prevRefs: [...(Array.isArray(d.prevRefs) ? d.prevRefs : []), d.ref].slice(-MAX_PREV_REFS),
+    resends: n,
+    clientId: `${orderId}-r${n}`,
+    times: d.times?.ready ? { ready: d.times.ready } : {},
+  };
+}
+const carry = (d) =>
+  Object.fromEntries(Object.entries({ prevRefs: d.prevRefs, resends: d.resends, clientId: d.clientId }).filter(([, v]) => v != null));
+
+const paymentWaitText = (o) => (o.paymentMethod === "manualBankTransfer" ? "بانتظار تأكيد التحويل" : "بانتظار تأكيد الدفع");
+
 // إرسال واحد للطلب. القفل (delivery_dispatch/{id}) يمنع أن يرسله المطبخ والفحص الدوري
 // في اللحظة نفسها، ورقم طلبنا عندهم (client_order_id) يمنع التكرار من جهتهم
 export async function dispatchOrder(orderId, { store, client, cfg, now, manual = false }) {
@@ -229,18 +284,28 @@ export async function dispatchOrder(orderId, { store, client, cfg, now, manual =
   const order = await store.getOrder(orderId);
   if (!order) return { skipped: "not-found" };
   const d = order.delivery ?? {};
-  if (d.ref) return { skipped: "already-sent" };
+  const resend = manual && canResend(d);
+  if (d.ref && !resend) return { skipped: "already-sent" };
   if (d.state === "unknown") return { skipped: "needs-review" };
   if (!eligible(order)) return { skipped: "not-eligible" };
+  if (!d.ref && !d.state && !companyOwns(order, settings)) return { skipped: "before-company" };
   if (!manual && d.nextAttemptAt && new Date(d.nextAttemptAt) > now) return { skipped: "backoff" };
   if (!manual && Number(d.attempts ?? 0) >= MAX_ATTEMPTS) return { skipped: "gave-up" };
 
   const payload = createPayload(order, cfg);
+  if (payload.wait === "awaiting-payment") {
+    // يُسجَّل مرة واحدة، ويُرسل في الفحص الدوري التالي لتأكيد الدفع
+    if (d.state !== "waiting-payment" && !d.ref) {
+      await store.patchOrder(order.id, { delivery: { ...d, state: "waiting-payment", active: false, lastUpdateAt: now } });
+      await alert(store, now, `طلب ${num(order)}: ${paymentWaitText(order)}، يُرسل للمندوب بعد تأكيده`);
+    }
+    return { skipped: payload.wait };
+  }
   if (payload.wait) return { skipped: payload.wait };
   if (payload.fail) {
     if (d.error !== payload.fail) {
       await store.patchOrder(order.id, { delivery: { ...d, state: "failed", error: payload.fail, active: false, lastUpdateAt: now } });
-      await alert(store, now, `طلب ${num(order)}: لم يُرسل لشركة التوصيل (${FAIL_TEXT[payload.fail] ?? payload.fail})`);
+      await alert(store, now, `طلب ${num(order)}: لم يُرسل لشركة التوصيل (${FAIL_TEXT[payload.fail] ?? payload.fail})، ألغه من المطبخ أو أرسله من لوحتهم`);
     }
     return { failed: payload.fail };
   }
@@ -249,9 +314,11 @@ export async function dispatchOrder(orderId, { store, client, cfg, now, manual =
   try {
     // من أخذ القفل قبلنا ربما أرسله للتو: نقرأ الطلب من جديد قبل الإرسال
     const fresh = await store.getOrder(order.id);
-    if (!fresh || fresh.delivery?.ref || !eligible(fresh)) return { skipped: "already-sent" };
-    const fd = fresh.delivery ?? {};
-    const sending = createPayload(fresh, cfg);
+    const fd0 = fresh?.delivery ?? {};
+    const again = resend && fd0.ref === d.ref && canResend(fd0);
+    if (!fresh || (fd0.ref && !again) || !eligible(fresh)) return { skipped: "already-sent" };
+    const fd = again ? resendBase(fresh.id, fd0) : fd0;
+    const sending = createPayload(fresh, cfg, clientIdOf(fresh.id, fd));
     if (!sending.body) return { skipped: sending.wait ?? sending.fail };
     const attempts = Number(fd.attempts ?? 0) + 1;
     const res = await client.create(sending.body);
@@ -259,6 +326,7 @@ export async function dispatchOrder(orderId, { store, client, cfg, now, manual =
     if (res.ok && ref != null) {
       await store.patchOrder(order.id, {
         delivery: {
+          ...carry(fd),
           ref: String(ref),
           state: "sent",
           statusId: Number(res.data.status_id ?? res.data.data?.status_id ?? 1),
@@ -272,6 +340,7 @@ export async function dispatchOrder(orderId, { store, client, cfg, now, manual =
           attempts,
           error: null,
           active: true,
+          times: stampTime(fd.times, "sent", now),
         },
       });
       return { sent: String(ref) };
@@ -279,7 +348,7 @@ export async function dispatchOrder(orderId, { store, client, cfg, now, manual =
     if (res.status === 404 && /already exists/i.test(res.message)) {
       // أُرسل من قبل ولم يُحفظ رقمه عندنا: لا نعيد الإرسال، والموظف يراجع لوحتهم
       await store.patchOrder(order.id, { delivery: { ...fd, state: "unknown", error: "duplicate", attempts, active: false, lastUpdateAt: now } });
-      await alert(store, now, `طلب ${num(order)}: موجود عند شركة التوصيل مسبقاً، راجعه في لوحتهم`);
+      await alert(store, now, `طلب ${num(order)}: موجود عند شركة التوصيل مسبقاً، راجعه في لوحتهم أو ألغه من المطبخ`);
       return { failed: "duplicate" };
     }
     const error = res.status === 0 ? "network" : `http-${res.status}`;
@@ -297,7 +366,7 @@ export async function dispatchOrder(orderId, { store, client, cfg, now, manual =
       },
     });
     if (attempts === 1 || attempts === MAX_ATTEMPTS) {
-      await alert(store, now, `طلب ${num(order)}: تعذّر إرساله لشركة التوصيل${attempts === MAX_ATTEMPTS ? " بعد عدة محاولات" : ""}، أعد الإرسال من المطبخ أو تواصل مع شركة التوصيل`);
+      await alert(store, now, `طلب ${num(order)}: تعذّر إرساله لشركة التوصيل${attempts === MAX_ATTEMPTS ? " بعد عدة محاولات" : ""}، أعد إرساله أو ألغه من المطبخ`);
     }
     return { failed: error };
   } finally {
@@ -312,10 +381,50 @@ const FAIL_TEXT = {
   "invalid-total": "مبلغ الطلب غير صحيح",
 };
 
+// سبب عدم الإرسال بكلام الموظف، لرسالة زر «إعادة الإرسال»
+const SYNC_TEXT = {
+  ...FAIL_TEXT,
+  "awaiting-payment": "بانتظار تأكيد الدفع",
+  "needs-review": "موجود عند شركة التوصيل، راجع لوحتهم",
+  duplicate: "موجود عند شركة التوصيل، راجع لوحتهم",
+  "in-flight": "جارٍ الإرسال، انتظر قليلاً",
+  "not-eligible": "الطلب ليس في مرحلة الإرسال",
+  "before-company": "الطلب مع نظام المناديب السابق",
+  "own-drivers": "نظام المناديب الحالي ليس شركة التوصيل",
+  disabled: "ربط شركة التوصيل متوقف",
+  "not-configured": "ربط شركة التوصيل غير مضبوط",
+  "already-sent": "أُرسل من قبل",
+};
+function withMessage(out) {
+  if (out.sent) return out;
+  const code = out.failed ?? out.skipped;
+  const message = SYNC_TEXT[code] ?? (out.failed ? "تعذّر الاتصال بشركة التوصيل، حاول بعد قليل" : null);
+  return message ? { ...out, message } : out;
+}
+
+// ما يستحق المحاولة في الفحص الدوري، بلا اتصال: لا تُشغل الخانات الخمس طلبات لن تُرسل
+// (مهلة، أو محاولات منتهية، أو بيانات ناقصة، أو دفع لم يتأكد، أو مع النظام السابق)
+function due(o, settings, now) {
+  const d = o.delivery ?? {};
+  if (!eligible(o) || d.ref || d.state === "unknown") return false;
+  if (!d.state && !companyOwns(o, settings)) return false;
+  if (d.nextAttemptAt && new Date(d.nextAttemptAt) > now) return false;
+  if (Number(d.attempts ?? 0) >= MAX_ATTEMPTS) return false;
+  if (d.state === "failed" && FAIL_TEXT[d.error]) return false;
+  if (d.state === "waiting-payment" && collection(o).wait) return false;
+  return true;
+}
+
 // ─── إلغاء طلب ألغيناه ──────────────────────────────────────────────────────
 // قبل الاستلام يُلغى عندهم، وبعده يُنبَّه الموظف فقط
 export async function cancelDelivery(order, { store, client, now }) {
   const d = order.delivery ?? {};
+  // «موجود عندهم مسبقاً» بلا رقم عندنا: لا نستطيع إلغاءه عندهم، فيُنبَّه الموظف مرة
+  if (!d.ref && d.state === "unknown" && order.status === "cancelled" && !d.cancelAlerted) {
+    await store.patchOrder(order.id, { delivery: { ...d, cancelAlerted: true, lastUpdateAt: now } });
+    await alert(store, now, `طلب ${num(order)}: ملغى عندنا، ألغه من لوحة شركة التوصيل إن كان عندهم`);
+    return { alerted: true };
+  }
   if (!d.ref || d.active !== true || order.status !== "cancelled" || d.cancelRequested === true) return { skipped: true };
   const picked = rankOf(d) >= PICKED_UP;
   if (picked) {
@@ -328,7 +437,10 @@ export async function cancelDelivery(order, { store, client, now }) {
   const res = await client.cancel(d.ref, "Branch cancel orders");
   if (res.ok) {
     await store.patchOrder(order.id, {
-      delivery: { ...d, cancelRequested: true, state: "cancelled", active: false, statusLabel: "أُلغي عند شركة التوصيل", lastUpdateAt: now },
+      delivery: {
+        ...d, cancelRequested: true, state: "cancelled", active: false, statusLabel: "أُلغي عند شركة التوصيل", lastUpdateAt: now,
+        times: stampTime(d.times, "cancelled", now),
+      },
     });
     return { cancelled: true };
   }
@@ -340,12 +452,14 @@ export async function cancelDelivery(order, { store, client, now }) {
 // ─── الفحص الدوري (كل دقيقة، فقط إن كان الربط مفعلاً) ─────────────────────
 // يرسل ما لم يُرسل (قبول من الإدارة مثلاً)، ويلغي ما أُلغي عندنا، ويسأل عن الطلب الذي
 // لم يصل إشعاره منذ دقائق، فلا يعلق طلب إن ضاع إشعار
-export async function runDeliveryCheck({ store, client, cfg, now }) {
+// poll: false (ALSHROUQ_POLL = "off" في بيئة التجربة) يوقف سؤالهم عن الحالة فقط، فتأتي كل
+// حالة من إشعاراتهم. الإرسال وإعادة المحاولة والإلغاء وتنبيه «لم يقبله مندوب» تبقى
+export async function runDeliveryCheck({ store, client, cfg, now, poll = true }) {
   const settings = await store.getDeliverySettings();
   if (settings?.enabled !== true || !cfg) return [];
   const results = [];
   const candidates = (await store.listDispatchCandidates())
-    .filter((o) => eligible(o) && !o.delivery?.ref && o.delivery?.state !== "unknown")
+    .filter((o) => due(o, settings, now))
     .slice(0, PER_TICK);
   for (const o of candidates) {
     results.push({ id: o.id, ...(await dispatchOrder(o.id, { store, client, cfg, now })) });
@@ -356,6 +470,11 @@ export async function runDeliveryCheck({ store, client, cfg, now }) {
       results.push({ id: o.id, ...(await cancelDelivery(o, { store, client, now })) });
       continue;
     }
+    if (noDriverDue(o, now)) {
+      o.delivery = await alertNoDriver(o, { store, now }, false);
+      results.push({ id: o.id, noDriver: true });
+    }
+    if (poll === false) continue;
     const last = new Date(o.delivery?.lastUpdateAt ?? 0).getTime();
     if (polls >= PER_TICK || now.getTime() - last < STALE_MS) continue;
     polls++;
@@ -370,6 +489,20 @@ export async function runDeliveryCheck({ store, client, cfg, now }) {
     }
   }
   return results;
+}
+
+// لم يقبله مندوب بعد 5 دقائق من الإرسال: تنبيه واحد
+function noDriverDue(o, now) {
+  const d = o.delivery ?? {};
+  if (!notAccepted(d) || d.noDriverAlerted === true || o.status === "delivered" || o.status === "cancelled") return false;
+  const sent = new Date(d.sentAt ?? NaN).getTime();
+  return Number.isFinite(sent) && now.getTime() - sent >= NO_DRIVER_MS;
+}
+async function alertNoDriver(order, { store, now }, ready) {
+  const next = { ...order.delivery, noDriverAlerted: true };
+  await store.patchOrder(order.id, { delivery: next });
+  await alert(store, now, `طلب ${num(order)}: ${ready ? "جاهز ولم يقبله مندوب بعد" : "لم يقبله مندوب بعد"}`);
+  return next;
 }
 
 // ─── إشعاراتهم (Webhook) ────────────────────────────────────────────────────
@@ -390,9 +523,12 @@ export async function processDeliveryWebhook({ authorization, event }, { env, st
   const given = String(authorization ?? "").replace(/^Bearer\s+/i, "").trim();
   if (secret.length < 24 || !given || !(await sameSecret(given, secret))) return reply(401, { error: "unauthorized" });
   if (!event || typeof event !== "object") return reply(400, { error: "invalid-body" });
-  const id = String(event.client_order_id ?? "");
-  if (!ID_RE.test(id) || event.order_id == null) return reply(200, { ok: true, ignored: "unknown-order" });
-  const order = await store.getOrder(id);
+  const raw = String(event.client_order_id ?? "");
+  if (!ID_RE.test(raw) || event.order_id == null) return reply(200, { ok: true, ignored: "unknown-order" });
+  // بعد إعادة الإرسال رقمنا عندهم <id>-r<n>: يعود لطلبنا بحذف اللاحقة
+  const id = orderIdFromClient(raw);
+  let order = await store.getOrder(id);
+  if (!order && id !== raw) order = await store.getOrder(raw);
   // يجب أن يطابق رقم طلبهم ما حفظناه عند الإرسال
   if (!order || order.delivery?.ref !== String(event.order_id)) return reply(200, { ok: true, ignored: "unknown-order" });
   const out = await applyStatus(order, event, { store, now });
@@ -404,7 +540,7 @@ export async function processDeliveryWebhook({ authorization, event }, { env, st
 const runsOrders = (p) => p?.role === "kitchen" || hasAdminPermission(p, "orders") || hasAdminPermission(p, "kitchen");
 
 // المطبخ بعد القبول أو الإلغاء، وزر «إعادة الإرسال»: الخادم يقرر ماذا يفعل بالطلب
-export async function processDeliverySync({ profile, orderId, manual }, ctx) {
+export async function processDeliverySync({ profile, orderId, manual, body }, ctx) {
   if (!runsOrders(profile)) return reply(403, { error: "forbidden", message: "ليست لديك صلاحية لهذا" });
   if (typeof orderId !== "string" || !ID_RE.test(orderId)) return reply(400, { error: "invalid-body" });
   const order = await ctx.store.getOrder(orderId);
@@ -413,7 +549,27 @@ export async function processDeliverySync({ profile, orderId, manual }, ctx) {
     if ((await ctx.store.getDeliverySettings())?.enabled !== true || !ctx.cfg) return reply(200, { ok: true, skipped: "disabled" });
     return reply(200, { ok: true, ...(await cancelDelivery(order, ctx)) });
   }
-  return reply(200, { ok: true, ...(await dispatchOrder(orderId, { ...ctx, manual: manual === true })) });
+  if (body?.event === "ready") return reply(200, { ok: true, ...withMessage(await markReady(order, ctx)) });
+  return reply(200, { ok: true, ...withMessage(await dispatchOrder(orderId, { ...ctx, manual: manual === true })) });
+}
+
+// المطبخ جهّز الطلب: يُسجَّل وقت الجاهزية، وإن لم يقبله مندوب بعد يُنبَّه الموظف فوراً.
+// وما لم يُرسل بعد يُحاول إرساله كالمعتاد
+async function markReady(order, ctx) {
+  const { store, now } = ctx;
+  if (order.orderType !== "delivery" || order.status !== "ready") return { skipped: "not-eligible" };
+  const settings = await store.getDeliverySettings();
+  if (settings?.enabled !== true) return { skipped: "disabled" };
+  if (!companyMode(await store.getSettings())) return { skipped: "own-drivers" };
+  const d = order.delivery ?? {};
+  if (!d.state && !companyOwns(order, settings)) return { skipped: "before-company" };
+  const next = { ...d, times: stampTime(d.times, "ready", now) };
+  const noDriver = notAccepted(d) && d.noDriverAlerted !== true;
+  if (noDriver) next.noDriverAlerted = true;
+  if (noDriver || !d.times?.ready) await store.patchOrder(order.id, { delivery: next });
+  if (noDriver) await alert(store, now, `طلب ${num(order)}: جاهز ولم يقبله مندوب بعد`);
+  if (d.ref) return { ready: true, noDriver };
+  return { ready: true, ...(await dispatchOrder(order.id, { ...ctx, manual: false })) };
 }
 
 // نظام المناديب واحد فقط في كل وقت (قرار المالك): مناديبنا (full أو whatsapp) أو الشركة
@@ -439,13 +595,17 @@ export async function processDeliverySettings({ profile, body }, { env, store, n
     }
     const mode = body.enabled ? "company" : OWN_DRIVER_MODES.includes(body.mode) ? body.mode : "full";
     const next = { ...(current ?? {}), enabled: body.enabled, changedAt: now };
+    // وقت التشغيل: ما قُبل قبله يبقى مع النظام السابق. يُحفظ أيضاً في إعداد المطعم ليراه المطبخ
+    const starting = body.enabled && current?.enabled !== true;
+    if (starting) next.companySince = now;
+    const modeFields = starting ? { driverSystemMode: mode, companySince: now } : { driverSystemMode: mode };
     // الإرسال يشترط المفتاح والوضع معاً. الترتيب يجعل فشل الكتابة الثانية يترك مناديبنا
     // شغالين والإرسال متوقفاً، لا طلباً بلا مندوب
     if (body.enabled) {
       await store.saveDeliverySettings(next);
-      await store.patchSettings({ driverSystemMode: mode });
+      await store.patchSettings(modeFields);
     } else {
-      await store.patchSettings({ driverSystemMode: mode });
+      await store.patchSettings(modeFields);
       await store.saveDeliverySettings(next);
     }
     return reply(200, { ...view(next), mode });
@@ -489,16 +649,19 @@ export function liveFromResponse(res) {
 const firstName = (name) => clip(name, 60).split(" ")[0] || null;
 
 // ما يُرسل لصفحة العميل. قبل الاستلام: الوقت المتوقع وحده (باقي التحضير أو وصول المندوب
-// للمطعم، أيهما أطول، ثم التوصيل). بعده: موقع المندوب ووقت وصوله
+// للمطعم، أيهما أطول، ثم التوصيل). بعده: موقع المندوب ووقت وصوله. وعند وصوله للعميل
+// (حالتهم 8): المرحلة atCustomer بلا وقت متوقع
 export function trackingView(order, live, { etaUnit, now }) {
   const d = order.delivery ?? {};
   if (!d.ref || d.active !== true || order.status === "cancelled" || order.status === "delivered") return { active: false };
-  const picked = rankOf(d) >= PICKED_UP;
-  const view = { active: true, stage: picked ? "onTheWay" : "toRestaurant", driverName: firstName(d.driverName) };
+  const rank = rankOf(d);
+  const picked = rank >= PICKED_UP;
+  const stage = rank >= AT_CUSTOMER ? "atCustomer" : picked ? "onTheWay" : "toRestaurant";
+  const view = { active: true, stage, driverName: firstName(d.driverName) };
   const dest = coordPair(order.deliveryLat, order.deliveryLng);
   if (dest) view.destination = dest;
   if (picked && live?.driver) view.driver = live.driver;
-  const delivery = etaMinutes(live?.eta?.delivery, etaUnit);
+  const delivery = stage === "atCustomer" ? null : etaMinutes(live?.eta?.delivery, etaUnit);
   if (delivery !== null) {
     if (picked) {
       view.etaMinutes = delivery;
@@ -514,6 +677,7 @@ export function trackingView(order, live, { etaUnit, now }) {
   return view;
 }
 
+// للقراءة فقط: لا يكتب حالة الطلب ولا التوصيل، فمع إيقاف السؤال الدوري تبقى الإشعارات وحدها مصدر الحالة
 export async function processDeliveryTrack(order, { client, cache, etaUnit, now }) {
   const d = order.delivery ?? {};
   if (!client || !d.ref || d.active !== true) return trackingView(order, null, { etaUnit, now });
