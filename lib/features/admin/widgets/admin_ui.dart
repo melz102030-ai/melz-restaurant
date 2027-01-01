@@ -292,6 +292,9 @@ class AdminChoiceRow<T> extends StatelessWidget {
   final String? sheetTitle;
   final Widget? below;
   final Widget Function(BuildContext sheetContext)? sheetFooter;
+
+  /// داخل نافذة أو نموذج بلا بطاقة: خلفية الحقل الخفيفة
+  final bool filled;
   const AdminChoiceRow({
     super.key,
     required this.icon,
@@ -302,6 +305,7 @@ class AdminChoiceRow<T> extends StatelessWidget {
     this.sheetTitle,
     this.below,
     this.sheetFooter,
+    this.filled = false,
   });
 
   String? get _valueLabel {
@@ -324,13 +328,20 @@ class AdminChoiceRow<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AdminRow(
+    final row = AdminRow(
       icon: icon,
       label: label,
       value: _valueLabel,
       below: below,
       chevron: true,
       onTap: onSelected == null ? null : () => _open(context),
+    );
+    if (!filled) return row;
+    return Material(
+      color: AppColors.inputField,
+      borderRadius: BorderRadius.circular(12),
+      clipBehavior: Clip.antiAlias,
+      child: row,
     );
   }
 }
