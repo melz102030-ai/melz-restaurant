@@ -730,6 +730,11 @@ class _AdminOrderCardState extends State<_AdminOrderCard> {
                             Divider(height: 16, color: line),
                             DeliveryStatusChip(raw: raw),
                           ],
+                          // المسافة بالطريق ورسوم شركة التوصيل، للموظفين وحدهم
+                          if (showDelivery && raw.routeLabel != null) ...[
+                            if (raw.hasCompany) const SizedBox(height: 6) else Divider(height: 16, color: line),
+                            DeliveryRouteLine(raw: raw),
+                          ],
                           if (raw != null && raw.timeline.length > 1) ...[
                             const SizedBox(height: 8),
                             DeliveryTimeline(raw: raw),

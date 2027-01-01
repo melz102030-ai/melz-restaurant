@@ -8,6 +8,8 @@ import '../../../core/models/order_model.dart';
 /// وأوقات المراحل، تُقرأ من المستند مباشرة بلا تعديل نموذج الطلب
 class OrderDeliveryRaw {
   final Map<String, dynamic> delivery;
+  /// المسافة بالطريق ورسوم شركة التوصيل عند إنشاء الطلب (deliveryRoute، يكتبه الخادم وحده)
+  final Map<String, dynamic> route;
   final DateTime? createdAt;
   final DateTime? acceptedAt;
   final String? address;
@@ -18,6 +20,7 @@ class OrderDeliveryRaw {
 
   const OrderDeliveryRaw({
     required this.delivery,
+    this.route = const {},
     this.createdAt,
     this.acceptedAt,
     this.address,
@@ -29,8 +32,10 @@ class OrderDeliveryRaw {
 
   factory OrderDeliveryRaw.fromMap(Map<String, dynamic> m) {
     final d = m['delivery'];
+    final r = m['deliveryRoute'];
     return OrderDeliveryRaw(
       delivery: d is Map ? Map<String, dynamic>.from(d) : const {},
+      route: r is Map ? Map<String, dynamic>.from(r) : const {},
       createdAt: readTime(m['createdAt']),
       acceptedAt: readTime(m['estimatedSetAt']),
       address: m['deliveryAddress'] as String?,
@@ -91,6 +96,21 @@ class OrderDeliveryRaw {
     if (state == 'waiting-payment' || noDriverYet) return AppColors.warning;
     if (state == 'pickedUp' || state == 'delivered') return AppColors.success;
     return AppColors.statusOutForDelivery;
+  }
+
+  /// «المسافة 13 كم · رسوم الشركة 18.11 ر.س» للموظفين وحدهم، أو null بلا مسافة محفوظة
+  String? get routeLabel {
+    final km = (route['distanceKm'] as num?)?.toDouble();
+    if (km == null) return null;
+    final fees = ((route['totalFees'] ?? route['fees']) as num?)?.toDouble();
+    final parts = ['المسافة ${_short(km, 1)} كم'];
+    if (fees != null) parts.add('رسوم الشركة ${_short(fees, 2)} ر.س');
+    return parts.join(' · ');
+  }
+
+  static String _short(double v, int digits) {
+    final s = v.toStringAsFixed(digits);
+    return s.contains('.') ? s.replaceFirst(RegExp(r'\.?0+$'), '') : s;
   }
 
   /// المراحل بأول وقت لكل منها، بترتيب وقوعها
@@ -169,6 +189,18 @@ class DeliveryStatusChip extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+class DeliveryRouteLine extends StatelessWidget {
+  final OrderDeliveryRaw raw;
+  const DeliveryRouteLine({super.key, required this.raw});
+
+  @override
+  Widget build(BuildContext context) {
+    final label = raw.routeLabel;
+    if (label == null) return const SizedBox.shrink();
+    return Text(label, style: TextStyle(color: AppColors.textSecondary, fontSize: 12, fontWeight: FontWeight.w600));
   }
 }
 

@@ -15,6 +15,7 @@ import '../../../core/providers/delivery_location_cache_provider.dart';
 import '../../../core/providers/delivery_zone_provider.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../../../core/services/auth_service.dart';
+import '../../../core/services/delivery_coverage_service.dart';
 import '../../../shared/widgets/app_button.dart';
 import '../models/delivery_location_result.dart';
 
@@ -59,6 +60,9 @@ class _DeliveryLocationPickerScreenState
   Timer? _geocodeDebounce;
   String? _detectedAddress;
   bool _reverseGeocoding = false;
+  // فحص المسافة بالطريق عند التأكيد (وضع شركة التوصيل)، والموقع الذي رُفض آخر مرة
+  bool _checkingRoute = false;
+  ll.LatLng? _routeRejected;
 
   @override
   void initState() {
@@ -234,7 +238,26 @@ class _DeliveryLocationPickerScreenState
     }
   }
 
+  bool get _routeOutside =>
+      _routeRejected != null &&
+      _routeRejected!.latitude == _center.latitude &&
+      _routeRejected!.longitude == _center.longitude;
+
   Future<void> _confirm() async {
+    // وضع شركة التوصيل: المسافة الفعلية بالطريق عند التأكيد فقط، لا مع كل تحريك للخريطة.
+    // بلا دخول يُترك للخادم عند إرسال الطلب
+    final point = _center;
+    if (ref.read(settingsProvider).driverSystemMode == 'company' && ref.read(authProvider) != null) {
+      setState(() => _checkingRoute = true);
+      final covered = await DeliveryCoverageService.covered(point.latitude, point.longitude);
+      if (!mounted) return;
+      setState(() {
+        _checkingRoute = false;
+        _routeRejected = covered ? null : point;
+      });
+      if (!covered || _center != point) return;
+    }
+
     final extra = _noteCtrl.text.trim();
     final combinedAddress = [
       if (_detectedAddress != null && _detectedAddress!.trim().isNotEmpty) _detectedAddress!.trim(),
@@ -287,7 +310,7 @@ class _DeliveryLocationPickerScreenState
           1000;
     }
     final isOutsideArea =
-        maxRadiusKm != null && (distanceFromRestaurantKm ?? 0) > maxRadiusKm;
+        (maxRadiusKm != null && (distanceFromRestaurantKm ?? 0) > maxRadiusKm) || _routeOutside;
 
     return Scaffold(
       appBar: AppBar(
@@ -579,7 +602,8 @@ class _DeliveryLocationPickerScreenState
                   icon: Icons.check_circle,
                   width: double.infinity,
                   color: isOutsideArea ? AppColors.textHint : null,
-                  onPressed: isOutsideArea ? null : _confirm,
+                  isLoading: _checkingRoute,
+                  onPressed: isOutsideArea || _checkingRoute ? null : _confirm,
                 ),
               ],
             ),
