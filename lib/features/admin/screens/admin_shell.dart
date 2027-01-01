@@ -12,6 +12,7 @@ import '../../../core/services/auth_service.dart';
 import '../admin_nav.dart' hide visibleMoreSections;
 import '../admin_nav.dart' as nav show visibleMoreSections;
 import '../widgets/admin_nav_list.dart';
+import '../widgets/admin_more_cards.dart';
 import '../widgets/new_version_banner.dart';
 import '../widgets/payment_alert_banner.dart';
 
@@ -291,15 +292,37 @@ class _AdminShellState extends ConsumerState<AdminShell> {
   }
 }
 
-/// صفحة «المزيد»: بقية شاشات الإدارة بحسب صلاحيات المستخدم
+/// صفحة «المزيد»: خمس بطاقات بحسب صلاحيات المستخدم، وكل بطاقة تفتح صفحة شاشاتها
+/// (?s=<معرّف البطاقة>)، أو الشاشة نفسها إن لم يكن فيها غيرها
 class AdminMoreScreen extends ConsumerWidget {
   const AdminMoreScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final sections = _AdminShellState.visibleMoreSections(ref.watch(authProvider));
+    final id = GoRouterState.of(context).uri.queryParameters['s'];
+    final section = sections.where((s) => s.id == id).firstOrNull;
+    if (section != null) {
+      return Scaffold(
+        appBar: AppBar(
+          title: Row(mainAxisSize: MainAxisSize.min, children: [
+            Text(section.title),
+            if (section.sensitive) ...[
+              const SizedBox(width: 6),
+              Icon(Icons.lock_outline, size: 16, color: AppColors.textHint),
+            ],
+          ]),
+          leading: const AdminBackButton(adminMoreRoute),
+        ),
+        body: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+          children: [AdminNavCard(items: section.items)],
+        ),
+      );
+    }
     return Scaffold(
       appBar: AppBar(title: const Text('المزيد'), automaticallyImplyLeading: false),
-      body: AdminNavSections(sections: _AdminShellState.visibleMoreSections(ref.watch(authProvider))),
+      body: AdminMoreCards(sections: sections),
     );
   }
 }
@@ -317,7 +340,6 @@ class _SystemRoleBadge extends StatelessWidget {
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.18),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: color.withValues(alpha: 0.5)),
       ),
       child: Text(
         label,
