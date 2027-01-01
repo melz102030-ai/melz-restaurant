@@ -5,6 +5,7 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/services/order_service.dart';
 import '../../../shared/widgets/loading_widget.dart';
 import '../widgets/admin_nav_list.dart';
+import '../widgets/admin_ui.dart';
 
 /// ربط مجموعة تيليجرام للإدارة، واختيار التنبيهات التي تصلها
 class AdminTelegramScreen extends StatefulWidget {
@@ -139,11 +140,10 @@ class TelegramSettingsView extends StatelessWidget {
   });
 
   Widget _card(List<Widget> children, {EdgeInsets? padding}) => Container(
-        margin: const EdgeInsets.only(bottom: 12),
         padding: padding ?? const EdgeInsets.all(16),
         decoration: BoxDecoration(
           color: AppColors.cardBackground,
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(kAdminRadius),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
       );
@@ -158,7 +158,7 @@ class TelegramSettingsView extends StatelessWidget {
     final command = code == null ? null : '/link${bot.isEmpty ? '' : '@$bot'} $code';
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: kAdminPagePadding,
       children: [
         _card([
           Row(
@@ -237,6 +237,7 @@ class TelegramSettingsView extends StatelessWidget {
             ],
           ),
         ]),
+        const AdminSectionHeader('التنبيهات'),
         _card(
           [
             for (final MapEntry(:key, :value) in _alertLabels.entries)

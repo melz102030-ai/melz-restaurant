@@ -4,9 +4,9 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/models/settings_model.dart';
 import '../../../core/models/work_shift_model.dart';
 import '../../../core/services/settings_service.dart';
-import '../../../shared/widgets/app_button.dart';
 import '../../../shared/widgets/loading_widget.dart';
 import '../widgets/admin_nav_list.dart';
+import '../widgets/admin_ui.dart';
 
 Future<String?> _pickTimeString(BuildContext context, String initial) async {
   final parts = initial.split(':');
@@ -34,6 +34,23 @@ class _AdminWorkingHoursScreenState extends ConsumerState<AdminWorkingHoursScree
   bool _isSaving = false;
   // الأصل عرض فقط، والتعديل بزره. غير null = وضع التعديل، وفيه الساعات قبله للإلغاء
   Map<String, List<WorkShift>>? _beforeEdit;
+  // الساعات القديمة (نطاق واحد) لم تُحفظ بالأيام بعد، فحفظها ولو بلا تعديل له أثر
+  bool _detailedSaved = true;
+
+  // «حفظ» يظهر في وضع التعديل عند اختلاف الساعات عمّا قبله
+  bool get _dirty {
+    final before = _beforeEdit;
+    if (before == null) return false;
+    if (!_detailedSaved) return true;
+    for (final d in kWeekDays) {
+      final a = _hours[d.$1]!, b = before[d.$1] ?? const <WorkShift>[];
+      if (a.length != b.length) return true;
+      for (var i = 0; i < a.length; i++) {
+        if (a[i].open != b[i].open || a[i].close != b[i].close) return true;
+      }
+    }
+    return false;
+  }
 
   // قوائم الأيام تُستبدل ولا تُعدَّل في مكانها، فنسخة الخريطة تكفي
   void _startEdit() => setState(() => _beforeEdit = Map.of(_hours));
@@ -64,6 +81,7 @@ class _AdminWorkingHoursScreenState extends ConsumerState<AdminWorkingHoursScree
           _hours[d.$1] = [shift];
         }
       }
+      _detailedSaved = settings.hasDetailedHours;
       _isLoaded = true;
     });
   }
@@ -133,7 +151,10 @@ class _AdminWorkingHoursScreenState extends ConsumerState<AdminWorkingHoursScree
         ),
       );
       if (mounted) {
-        setState(() => _beforeEdit = null);
+        setState(() {
+          _beforeEdit = null;
+          _detailedSaved = true;
+        });
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
           content: Text('تم حفظ ساعات العمل'),
           backgroundColor: AppColors.success,
@@ -153,7 +174,7 @@ class _AdminWorkingHoursScreenState extends ConsumerState<AdminWorkingHoursScree
   @override
   Widget build(BuildContext context) {
     if (!_isLoaded) {
-      return const Scaffold(body: LoadingWidget(message: 'تحميل ساعات العمل...'));
+      return const Scaffold(body: LoadingWidget());
     }
 
     if (_beforeEdit == null) {
@@ -170,7 +191,7 @@ class _AdminWorkingHoursScreenState extends ConsumerState<AdminWorkingHoursScree
           ],
         ),
         body: ListView(
-          padding: const EdgeInsets.all(16),
+          padding: kAdminPagePadding,
           children: [_WeekCard(hours: _hours)],
         ),
       );
@@ -184,8 +205,10 @@ class _AdminWorkingHoursScreenState extends ConsumerState<AdminWorkingHoursScree
           TextButton(onPressed: _isSaving ? null : _cancelEdit, child: const Text('إلغاء')),
         ],
       ),
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
+      floatingActionButton: AdminSaveButton(visible: _dirty, busy: _isSaving, onPressed: _save),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: kAdminPagePadding,
         children: [
           for (final d in kWeekDays)
             _DayCard(
@@ -197,15 +220,6 @@ class _AdminWorkingHoursScreenState extends ConsumerState<AdminWorkingHoursScree
               onEditShiftTime: (i, isOpen) => _editShiftTime(d.$1, i, isOpen),
               onCopyToAll: () => _copyToAll(d.$1, d.$2),
             ),
-          const SizedBox(height: 24),
-          AppButton(
-            label: 'حفظ ساعات العمل',
-            icon: Icons.save,
-            width: double.infinity,
-            isLoading: _isSaving,
-            onPressed: _save,
-          ),
-          const SizedBox(height: 32),
         ],
       ),
     );
@@ -223,7 +237,7 @@ class _WeekCard extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
         color: AppColors.cardBackground,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(kAdminRadius),
       ),
       child: Column(
         children: [
@@ -300,11 +314,11 @@ class _DayCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final isClosed = shifts.isEmpty;
     return Container(
-      margin: const EdgeInsets.only(bottom: 10),
+      margin: const EdgeInsets.only(bottom: kAdminCardGap),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: AppColors.cardBackground,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(kAdminRadius),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

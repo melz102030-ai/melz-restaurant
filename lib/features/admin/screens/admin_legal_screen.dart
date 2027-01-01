@@ -4,9 +4,9 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/models/legal_document_model.dart';
 import '../../../core/providers/legal_provider.dart';
 import '../../../core/services/legal_service.dart';
-import '../../../shared/widgets/app_button.dart';
 import '../../../shared/widgets/loading_widget.dart';
 import '../widgets/admin_nav_list.dart';
+import '../widgets/admin_ui.dart';
 
 class AdminLegalScreen extends ConsumerStatefulWidget {
   const AdminLegalScreen({super.key});
@@ -75,24 +75,40 @@ class _DocEditor extends StatefulWidget {
 class _DocEditorState extends State<_DocEditor> {
   List<_SectionEditor>? _editors;
   bool _saving = false;
+  String? _savedKey;
+
+  // نص الأقسام كلها، فيظهر «حفظ» عند اختلافه عن المحفوظ فقط
+  String get _key => (_editors ?? const <_SectionEditor>[])
+      .map((e) => '${e.heading.text}\u0000${e.body.text}')
+      .join('\u0001');
+  bool get _dirty => _editors != null && _key != _savedKey;
+
+  _SectionEditor _editor(String heading, String body) {
+    final e = _SectionEditor(
+      heading: TextEditingController(text: heading),
+      body: TextEditingController(text: body),
+    );
+    e.heading.addListener(_markDirty);
+    e.body.addListener(_markDirty);
+    return e;
+  }
+
+  void _markDirty() {
+    if (mounted) setState(() {});
+  }
 
   void _loadEditors(LegalDocumentModel? doc) {
     if (_editors != null) return; // لا تُعيد التهيئة إذا كان المستخدم يعدّل
     _editors = (doc?.sections ?? const <LegalSection>[])
-        .map((s) => _SectionEditor(
-              heading: TextEditingController(text: s.heading),
-              body: TextEditingController(text: s.body),
-            ))
+        .map((s) => _editor(s.heading, s.body))
         .toList();
+    _savedKey = _key;
   }
 
   void _addSection() {
     setState(() {
       _editors ??= [];
-      _editors!.add(_SectionEditor(
-        heading: TextEditingController(),
-        body: TextEditingController(),
-      ));
+      _editors!.add(_editor('', ''));
     });
   }
 
@@ -103,6 +119,7 @@ class _DocEditorState extends State<_DocEditor> {
   Future<void> _save(String title) async {
     if (_editors == null) return;
     setState(() => _saving = true);
+    final key = _key;
     try {
       final doc = LegalDocumentModel(
         id: widget.docId,
@@ -117,6 +134,7 @@ class _DocEditorState extends State<_DocEditor> {
       );
       await LegalService.saveDocument(doc);
       if (mounted) {
+        setState(() => _savedKey = key);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('تم الحفظ'), backgroundColor: Colors.green),
         );
@@ -145,43 +163,26 @@ class _DocEditorState extends State<_DocEditor> {
   }
 
   Widget _buildForm(String title) {
-    return Column(
-      children: [
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              if (_editors != null)
-                for (int i = 0; i < _editors!.length; i++)
-                  _SectionCard(
-                    index: i,
-                    editor: _editors![i],
-                    onRemove: () => _removeSection(i),
-                  ),
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                icon: const Icon(Icons.add),
-                label: const Text('إضافة قسم'),
-                onPressed: _addSection,
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
+      floatingActionButton:
+          AdminSaveButton(visible: _dirty, busy: _saving, onPressed: () => _save(title)),
+      body: ListView(
+        padding: kAdminPagePadding,
+        children: [
+          if (_editors != null)
+            for (int i = 0; i < _editors!.length; i++)
+              _SectionCard(
+                index: i,
+                editor: _editors![i],
+                onRemove: () => _removeSection(i),
               ),
-            ],
+          AdminCard(
+            child: AdminRow(icon: Icons.add_rounded, label: 'إضافة قسم', onTap: _addSection),
           ),
-        ),
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            border: Border(top: BorderSide(color: AppColors.surfaceLight)),
-          ),
-          child: AppButton(
-            label: 'حفظ التغييرات',
-            icon: Icons.save_outlined,
-            width: double.infinity,
-            onPressed: () => _save(title),
-            isLoading: _saving,
-          ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -205,11 +206,9 @@ class _SectionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      color: AppColors.cardBackground,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      child: Padding(
+    return Padding(
+      padding: const EdgeInsets.only(bottom: kAdminCardGap),
+      child: AdminCard(
         padding: const EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -263,7 +262,7 @@ class _SectionCard extends StatelessWidget {
               minLines: 3,
               style: TextStyle(color: AppColors.textSecondary, fontSize: 13, height: 1.6),
               decoration: InputDecoration(
-                hintText: 'نص القسم...',
+                hintText: 'نص القسم',
                 hintStyle: TextStyle(color: AppColors.textHint),
                 filled: true,
                 fillColor: AppColors.background.withValues(alpha: 0.5),

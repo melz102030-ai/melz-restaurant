@@ -9,6 +9,7 @@ import '../../../core/services/settings_service.dart';
 import '../../../core/services/splash_image_service.dart';
 import '../../../shared/utils/async_utils.dart';
 import '../widgets/admin_nav_list.dart';
+import '../widgets/admin_ui.dart';
 
 final _adminSplashImagesProvider = StreamProvider<List<SplashImageModel>>((ref) {
   return SplashImageService.streamImages();
@@ -26,38 +27,19 @@ class AdminSplashScreen extends ConsumerWidget {
         title: const Text('صور شاشة البداية'),
         leading: const AdminBackButton('/admin/more'),
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
-                color: AppColors.cardBackground,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'عرض الصور في شاشة البداية',
-                      style: TextStyle(
-                          color: AppColors.textPrimary, fontWeight: FontWeight.w600, fontSize: 13.5),
-                    ),
-                  ),
-                  Switch(
-                    value: settings.splashCollageEnabled,
-                    onChanged: (v) => SettingsService.updateSettings(
-                        settings.copyWith(splashCollageEnabled: v)),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-            const _SplashImagesGrid(),
-          ],
-        ),
+      body: ListView(
+        padding: kAdminPagePadding,
+        children: [
+          AdminMasterSwitch(
+            icon: Icons.auto_awesome_outlined,
+            label: 'عرض الصور في شاشة البداية',
+            value: settings.splashCollageEnabled,
+            onChanged: (v) =>
+                SettingsService.updateSettings(settings.copyWith(splashCollageEnabled: v)),
+          ),
+          const SizedBox(height: kAdminCardGap),
+          const AdminCard(padding: EdgeInsets.all(16), child: _SplashImagesGrid()),
+        ],
       ),
     );
   }
