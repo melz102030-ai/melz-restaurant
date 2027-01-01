@@ -12,8 +12,8 @@ import '../../../core/providers/settings_provider.dart';
 import '../../../core/services/app_theme_service.dart';
 import '../../../core/services/cloudinary_service.dart';
 import '../../../core/services/settings_service.dart';
-import '../../../shared/widgets/app_button.dart';
 import '../widgets/admin_nav_list.dart';
+import '../widgets/admin_ui.dart';
 
 class AdminAppearanceScreen extends ConsumerStatefulWidget {
   const AdminAppearanceScreen({super.key});
@@ -227,14 +227,55 @@ class _AdminAppearanceScreenState extends ConsumerState<AdminAppearanceScreen> {
           ),
         ],
       ),
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
+      floatingActionButton: AdminSaveButton(
+        visible: hasChanges,
+        busy: _isSaving,
+        onPressed: () => _save(settings),
+      ),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: kAdminPagePadding,
         children: [
           // معاينة حية
           _PreviewCard(settings: settings),
-          const SizedBox(height: 16),
 
-          _Fold(title: 'الألوان', children: [
+          const AdminSectionHeader('الشكل'),
+          AdminCard.rows(children: [
+            AdminChoiceRow<String>(
+              icon: Icons.font_download_outlined,
+              label: 'الخط',
+              value: settings.fontFamily,
+              options: [
+                for (final f in AppThemeSettings.availableFonts)
+                  (value: f, label: f, icon: Icons.text_fields_rounded),
+              ],
+              onSelected: (f) => _update(current, (s) => s.copyWith(fontFamily: f)),
+            ),
+            AdminChoiceRow<CardStyle>(
+              icon: Icons.rounded_corner_rounded,
+              label: 'شكل البطاقات',
+              value: settings.cardStyle,
+              options: const [
+                (value: CardStyle.rounded, label: 'حواف دائرية', icon: Icons.crop_square),
+                (value: CardStyle.sharp, label: 'حواف حادة', icon: Icons.crop_din),
+              ],
+              onSelected: (v) => _update(current, (s) => s.copyWith(cardStyle: v)),
+            ),
+            AdminChoiceRow<MenuDisplayStyle>(
+              icon: Icons.view_agenda_outlined,
+              label: 'عرض الأصناف',
+              value: settings.menuDisplayStyle,
+              options: const [
+                (value: MenuDisplayStyle.list, label: 'قائمة', icon: Icons.view_list),
+                (value: MenuDisplayStyle.grid, label: 'شبكة', icon: Icons.grid_view),
+                (value: MenuDisplayStyle.horizontal, label: 'كروت أفقية', icon: Icons.view_carousel_outlined),
+              ],
+              onSelected: (v) => _update(current, (s) => s.copyWith(menuDisplayStyle: v)),
+            ),
+          ]),
+
+          const AdminSectionHeader('الألوان'),
+          AdminCard.rows(children: [
             _ColorRow(
               label: 'اللون الأساسي',
               color: Color(settings.primaryColor),
@@ -254,7 +295,7 @@ class _AdminAppearanceScreenState extends ConsumerState<AdminAppearanceScreen> {
                   (c) => _update(current, (s) => s.copyWith(backgroundColor: c.toARGB32()))),
             ),
             _ColorRow(
-              label: 'لون بطاقات الأصناف والواجهات العلوية',
+              label: 'لون البطاقات والواجهات العلوية',
               color: Color(settings.cardColor),
               onTap: () => _pickColor(context, Color(settings.cardColor),
                   (c) => _update(current, (s) => s.copyWith(cardColor: c.toARGB32()))),
@@ -272,118 +313,50 @@ class _AdminAppearanceScreenState extends ConsumerState<AdminAppearanceScreen> {
                   (c) => _update(current, (s) => s.copyWith(inputFieldColor: c.toARGB32()))),
             ),
             _ColorRow(
-              label: 'خلفية أصناف الصور الشفافة (موحَّدة)',
+              label: 'خلفية الصور الشفافة',
               color: Color(settings.transparentItemBgColor),
               onTap: () => _pickColor(context, Color(settings.transparentItemBgColor),
                   (c) => _update(current, (s) => s.copyWith(transparentItemBgColor: c.toARGB32()))),
             ),
           ]),
 
-          const SizedBox(height: 24),
-          _SectionTitle('الخط'),
-          const SizedBox(height: 10),
-          _FontPicker(
-            selected: settings.fontFamily,
-            onChanged: (f) => _update(current, (s) => s.copyWith(fontFamily: f)),
-          ),
-
-          const SizedBox(height: 24),
-          _SectionTitle('شكل البطاقات'),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: _StyleChip(
-                  label: 'حواف دائرية',
-                  icon: Icons.crop_square,
-                  selected: settings.cardStyle == CardStyle.rounded,
-                  onTap: () => _update(current, (s) => s.copyWith(cardStyle: CardStyle.rounded)),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _StyleChip(
-                  label: 'حواف حادة',
-                  icon: Icons.crop_din,
-                  selected: settings.cardStyle == CardStyle.sharp,
-                  onTap: () => _update(current, (s) => s.copyWith(cardStyle: CardStyle.sharp)),
-                ),
-              ),
-            ],
-          ),
-
-          const SizedBox(height: 24),
-          _SectionTitle('طريقة عرض الأصناف للعميل'),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: _StyleChip(
-                  label: 'قائمة',
-                  icon: Icons.view_list,
-                  selected: settings.menuDisplayStyle == MenuDisplayStyle.list,
-                  onTap: () =>
-                      _update(current, (s) => s.copyWith(menuDisplayStyle: MenuDisplayStyle.list)),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _StyleChip(
-                  label: 'شبكة',
-                  icon: Icons.grid_view,
-                  selected: settings.menuDisplayStyle == MenuDisplayStyle.grid,
-                  onTap: () =>
-                      _update(current, (s) => s.copyWith(menuDisplayStyle: MenuDisplayStyle.grid)),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _StyleChip(
-                  label: 'كروت أفقية',
-                  icon: Icons.view_carousel_outlined,
-                  selected: settings.menuDisplayStyle == MenuDisplayStyle.horizontal,
-                  onTap: () => _update(
-                      current, (s) => s.copyWith(menuDisplayStyle: MenuDisplayStyle.horizontal)),
-                ),
-              ),
-            ],
-          ),
-
-          const SizedBox(height: 24),
-          _SectionTitle('الشعار وصورة الغلاف'),
-          const SizedBox(height: 10),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: _ImagePicker(
-                  label: 'شعار المطعم',
-                  bytes: _logoBytes,
-                  networkUrl: restaurantSettings.logoUrl,
-                  onPick: () => _pickBrandImage(true),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _ImagePicker(
-                  label: 'صورة الغلاف',
-                  bytes: _coverBytes,
-                  networkUrl: restaurantSettings.coverUrl,
-                  onPick: () => _pickBrandImage(false),
-                  aspectRatio: 2,
-                ),
-              ),
-            ],
-          ),
-
-          const SizedBox(height: 16),
-          _Fold(title: 'أيقونات لعبة "احمِ القلب"', children: [
-            Row(
+          const AdminSectionHeader('الشعار والغلاف'),
+          AdminCard(
+            padding: const EdgeInsets.all(16),
+            child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
                   child: _ImagePicker(
-                    label: 'شكل اللاعب (القلب)',
+                    label: 'شعار المطعم',
+                    bytes: _logoBytes,
+                    networkUrl: restaurantSettings.logoUrl,
+                    onPick: () => _pickBrandImage(true),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _ImagePicker(
+                    label: 'صورة الغلاف',
+                    bytes: _coverBytes,
+                    networkUrl: restaurantSettings.coverUrl,
+                    onPick: () => _pickBrandImage(false),
+                    aspectRatio: 2,
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          const AdminSectionHeader('أيقونات لعبة الانتظار'),
+          AdminCard(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: _ImagePicker(
+                    label: 'اللاعب (القلب)',
                     bytes: _gameHeartBytes,
                     networkUrl: restaurantSettings.gameHeartImageUrl,
                     onPick: () => _pickGameImage(true),
@@ -392,7 +365,7 @@ class _AdminAppearanceScreenState extends ConsumerState<AdminAppearanceScreen> {
                 const SizedBox(width: 12),
                 Expanded(
                   child: _ImagePicker(
-                    label: 'شكل العقبة',
+                    label: 'العقبة',
                     bytes: _gameObstacleBytes,
                     networkUrl: restaurantSettings.gameObstacleImageUrl,
                     onPick: () => _pickGameImage(false),
@@ -400,50 +373,9 @@ class _AdminAppearanceScreenState extends ConsumerState<AdminAppearanceScreen> {
                 ),
               ],
             ),
-          ]),
-
-          const SizedBox(height: 32),
-          AppButton(
-            label: 'حفظ',
-            icon: Icons.check_circle,
-            width: double.infinity,
-            isLoading: _isSaving,
-            onPressed: hasChanges ? () => _save(settings) : null,
           ),
-          const SizedBox(height: 32),
         ],
       ),
-    );
-  }
-}
-
-// قسم مطوي يُفتح عند الحاجة
-class _Fold extends StatelessWidget {
-  final String title;
-  final List<Widget> children;
-  const _Fold({required this.title, required this.children});
-
-  @override
-  Widget build(BuildContext context) => ExpansionTile(
-        title: _SectionTitle(title),
-        tilePadding: EdgeInsets.zero,
-        childrenPadding: const EdgeInsets.only(bottom: 8),
-        shape: const Border(),
-        collapsedShape: const Border(),
-        // الصور المختارة والألوان محفوظة في الشاشة، لا في القسم
-        children: children,
-      );
-}
-
-class _SectionTitle extends StatelessWidget {
-  final String text;
-  const _SectionTitle(this.text);
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      text,
-      style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 16),
     );
   }
 }
@@ -458,117 +390,31 @@ class _ColorRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 8),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        decoration: BoxDecoration(
-          color: AppColors.cardBackground,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppColors.surfaceLight),
-        ),
+      child: Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 12, 12),
         child: Row(
           children: [
             Container(
-              width: 32,
-              height: 32,
+              width: 24,
+              height: 24,
               decoration: BoxDecoration(
                 color: color,
                 shape: BoxShape.circle,
-                border: Border.all(color: Colors.black.withOpacity(0.1)),
+                border: Border.all(color: Colors.black.withValues(alpha: 0.08)),
               ),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: 16),
             Expanded(
               child: Text(label,
-                  style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.w600)),
+                  style: TextStyle(
+                      color: AppColors.textPrimary, fontSize: 14.5, fontWeight: FontWeight.w600)),
             ),
             Text(
               '#${color.toARGB32().toRadixString(16).substring(2).toUpperCase()}',
               style: TextStyle(color: AppColors.textHint, fontSize: 12),
             ),
-            const SizedBox(width: 6),
+            const SizedBox(width: 4),
             Icon(Icons.chevron_left, color: AppColors.textHint),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _FontPicker extends StatelessWidget {
-  final String selected;
-  final ValueChanged<String> onChanged;
-  const _FontPicker({required this.selected, required this.onChanged});
-
-  @override
-  Widget build(BuildContext context) {
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: AppThemeSettings.availableFonts.map((font) {
-        final isSelected = font == selected;
-        final style = appFont(font, fontWeight: FontWeight.w600, fontSize: 15);
-        final labelColor = isSelected ? Colors.white : AppColors.textPrimary;
-        final hintColor = isSelected ? Colors.white.withValues(alpha: 0.75) : AppColors.textHint;
-        return GestureDetector(
-          onTap: () => onChanged(font),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            decoration: BoxDecoration(
-              color: isSelected ? AppColors.purple : AppColors.cardBackground,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: isSelected ? AppColors.purple : AppColors.surfaceLight),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // معاينة الخط بنص عربي فعلي بدل اسم الخط اللاتيني
-                Text('نص عربي', style: style.copyWith(color: labelColor)),
-                const SizedBox(height: 2),
-                Text(font, style: TextStyle(color: hintColor, fontSize: 10)),
-              ],
-            ),
-          ),
-        );
-      }).toList(),
-    );
-  }
-}
-
-class _StyleChip extends StatelessWidget {
-  final String label;
-  final IconData icon;
-  final bool selected;
-  final VoidCallback onTap;
-  const _StyleChip({
-    required this.label,
-    required this.icon,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 14),
-        decoration: BoxDecoration(
-          color: selected ? AppColors.purple.withOpacity(0.1) : AppColors.cardBackground,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: selected ? AppColors.purple : AppColors.surfaceLight, width: selected ? 1.5 : 1),
-        ),
-        child: Column(
-          children: [
-            Icon(icon, color: selected ? AppColors.purple : AppColors.textHint),
-            const SizedBox(height: 6),
-            Text(label,
-                style: TextStyle(
-                  color: selected ? AppColors.purple : AppColors.textSecondary,
-                  fontWeight: selected ? FontWeight.bold : FontWeight.normal,
-                  fontSize: 13,
-                )),
           ],
         ),
       ),
@@ -595,8 +441,7 @@ class _PreviewCard extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: background,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: primary.withOpacity(0.3)),
+        borderRadius: BorderRadius.circular(kAdminRadius),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -682,13 +527,9 @@ class _ImagePicker extends StatelessWidget {
               decoration: BoxDecoration(
                 color: AppColors.surfaceLight,
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: hasImage ? AppColors.purple : AppColors.purpleDark,
-                  width: hasImage ? 2 : 1,
-                ),
               ),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(11),
+                borderRadius: BorderRadius.circular(12),
                 child: bytes != null
                     ? Image.memory(bytes!, fit: BoxFit.cover)
                     : networkUrl != null
@@ -706,7 +547,7 @@ class _ImagePicker extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(top: 4),
             child: Text(
-              bytes != null ? 'صورة جديدة - اضغط حفظ' : 'محفوظة',
+              bytes != null ? 'لم تُحفظ بعد' : 'محفوظة',
               style: TextStyle(
                 color: bytes != null ? AppColors.warning : AppColors.success,
                 fontSize: 10,
