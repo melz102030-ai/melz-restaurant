@@ -407,7 +407,6 @@ class _ClosingReportCardState extends ConsumerState<_ClosingReportCard> {
       decoration: BoxDecoration(
         color: AppColors.cardBackground,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.surfaceLight),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -691,7 +690,6 @@ class _SummaryPanel extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.cardBackground,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: line),
       ),
       child: Column(
         children: [

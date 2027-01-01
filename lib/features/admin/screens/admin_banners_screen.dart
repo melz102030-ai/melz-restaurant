@@ -75,11 +75,6 @@ class _BannerTile extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.cardBackground,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: banner.isActive
-              ? Colors.black.withValues(alpha: 0.06)
-              : AppColors.error.withValues(alpha: 0.3),
-        ),
       ),
       child: Row(
         children: [
@@ -330,7 +325,6 @@ class _BannerDialogState extends ConsumerState<_BannerDialog> {
                         decoration: BoxDecoration(
                           color: AppColors.surfaceLight,
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: AppColors.purpleDark),
                         ),
                         child: _imageBytes != null
                             ? ClipRRect(
@@ -414,7 +408,6 @@ class _BannerDialogState extends ConsumerState<_BannerDialog> {
                   decoration: BoxDecoration(
                     color: Colors.red.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.red.withValues(alpha: 0.4)),
                   ),
                   child: Text(_error!, style: TextStyle(color: Colors.red, fontSize: 12)),
                 ),

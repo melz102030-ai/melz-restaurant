@@ -158,7 +158,6 @@ class AdminDashboard extends ConsumerWidget {
                     clipBehavior: Clip.antiAlias,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(14),
-                      side: BorderSide(color: AppColors.textPrimary.withValues(alpha: 0.07)),
                     ),
                     child: Column(
                       children: [
@@ -207,7 +206,6 @@ class _TodayPanel extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.cardBackground,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: line),
       ),
       child: IntrinsicHeight(
         child: Row(

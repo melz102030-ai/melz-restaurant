@@ -278,11 +278,6 @@ class _MenuItemTile extends ConsumerWidget {
       decoration: BoxDecoration(
         color: AppColors.cardBackground,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: item.isAvailable
-              ? Colors.black.withValues(alpha: 0.06)
-              : AppColors.error.withValues(alpha: 0.3),
-        ),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
@@ -484,7 +479,6 @@ class _CategoryTile extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.cardBackground,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.black.withValues(alpha: 0.06)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -867,7 +861,6 @@ class _MenuItemDialogState extends ConsumerState<_MenuItemDialog>
                     decoration: BoxDecoration(
                       color: Colors.red.withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: Colors.red.withValues(alpha: 0.4)),
                     ),
                     child: Text(_saveError!,
                         style: TextStyle(color: Colors.red, fontSize: 12)),
@@ -910,7 +903,6 @@ class _MenuItemDialogState extends ConsumerState<_MenuItemDialog>
               decoration: BoxDecoration(
                 color: AppColors.surfaceLight,
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.purpleDark),
               ),
               child: _imageBytes != null
                   ? ClipRRect(
@@ -1373,7 +1365,6 @@ class _OptionGroupTile extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.cardBackground,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.black.withValues(alpha: 0.06)),
       ),
       child: ExpansionTile(
         // الاسم والشارتان كانتا بصف أفقي واحد مع أزرار تعديل/حذف/سحب على
@@ -1785,7 +1776,6 @@ class _OptionGroupDialogState extends State<_OptionGroupDialog> {
                   decoration: BoxDecoration(
                     color: Colors.red.withValues(alpha: 0.08),
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.red.withValues(alpha: 0.35)),
                   ),
                   child: Text(_error!,
                       style: TextStyle(color: Colors.red, fontSize: 12)),
@@ -1848,7 +1838,6 @@ class _OptionRow extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.cardBackground,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.surfaceLight),
       ),
       child: Row(
         children: [
@@ -2147,7 +2136,6 @@ class _CategoryDialogState extends ConsumerState<_CategoryDialog> {
               decoration: BoxDecoration(
                 color: AppColors.surfaceLight,
                 borderRadius: BorderRadius.circular(44),
-                border: Border.all(color: AppColors.purpleDark),
               ),
               child: _imageBytes != null
                   ? ClipOval(child: Image.memory(_imageBytes!, fit: BoxFit.contain))
@@ -2218,7 +2206,6 @@ class _ImageBgSectionState extends ConsumerState<_ImageBgSection> {
       decoration: BoxDecoration(
         color: AppColors.surfaceLight.withValues(alpha: 0.6),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.purple.withValues(alpha: 0.2)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -2372,15 +2359,6 @@ class _CatChip extends StatelessWidget {
               : null,
           color: selected ? null : AppColors.surfaceLight,
           borderRadius: BorderRadius.circular(20),
-          boxShadow: selected
-              ? [
-                  BoxShadow(
-                    color: AppColors.purple.withValues(alpha: 0.3),
-                    blurRadius: 6,
-                    offset: const Offset(0, 2),
-                  )
-                ]
-              : null,
         ),
         child: Text(
           label,
@@ -2486,11 +2464,6 @@ class _ComboManageTile extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.cardBackground,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: combo.isActive
-              ? AppColors.purple.withOpacity(0.18)
-              : AppColors.divider,
-        ),
       ),
       child: Row(
         children: [
@@ -2680,7 +2653,7 @@ class _ComboEditDialogState extends ConsumerState<_ComboEditDialog> {
                     deleteIcon: const Icon(Icons.close, size: 15),
                     onDeleted: () => setState(() => _includedNames.remove(name)),
                     backgroundColor: AppColors.purple.withOpacity(0.1),
-                    side: BorderSide(color: AppColors.purple.withOpacity(0.4)),
+                    side: BorderSide.none,
                     padding: EdgeInsets.zero,
                     materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   )).toList(),
@@ -2742,8 +2715,7 @@ class _ComboEditDialogState extends ConsumerState<_ComboEditDialog> {
                                 setState(() => _linkedItemIds.remove(id)),
                             backgroundColor:
                                 AppColors.purple.withOpacity(0.1),
-                            side: BorderSide(
-                                color: AppColors.purple.withOpacity(0.4)),
+                            side: BorderSide.none,
                             padding: EdgeInsets.zero,
                             materialTapTargetSize:
                                 MaterialTapTargetSize.shrinkWrap,

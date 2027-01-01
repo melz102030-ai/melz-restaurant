@@ -102,7 +102,6 @@ class NeedsActionSection extends ConsumerWidget {
             clipBehavior: Clip.antiAlias,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(20),
-              side: BorderSide(color: Colors.black.withValues(alpha: 0.06)),
             ),
             child: Column(
               children: [

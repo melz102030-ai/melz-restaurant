@@ -211,7 +211,6 @@ class _Summary extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.cardBackground,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.black.withValues(alpha: 0.06)),
       ),
       child: Column(
         children: [
@@ -268,7 +267,6 @@ class _TxnRow extends StatelessWidget {
         color: AppColors.cardBackground,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
-          side: BorderSide(color: Colors.black.withValues(alpha: 0.06)),
         ),
         child: InkWell(
           borderRadius: BorderRadius.circular(12),

@@ -164,7 +164,6 @@ class _SettlementTile extends StatelessWidget {
         color: AppColors.cardBackground,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
-          side: BorderSide(color: Colors.black.withValues(alpha: 0.06)),
         ),
         child: InkWell(
           borderRadius: BorderRadius.circular(12),

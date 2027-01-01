@@ -36,7 +36,6 @@ class AdminSplashScreen extends ConsumerWidget {
               decoration: BoxDecoration(
                 color: AppColors.cardBackground,
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.purple.withOpacity(0.2)),
               ),
               child: Row(
                 children: [
@@ -152,7 +151,6 @@ class _SplashImagesGridState extends ConsumerState<_SplashImagesGrid> {
             decoration: BoxDecoration(
               color: AppColors.surfaceLight,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.purpleDark),
             ),
             child: _uploading
                 ? const Center(

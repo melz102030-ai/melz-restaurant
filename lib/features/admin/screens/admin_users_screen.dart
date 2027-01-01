@@ -159,7 +159,6 @@ class _RoleHeader extends StatelessWidget {
             decoration: BoxDecoration(
               color: colors[role]!.withOpacity(0.1),
               borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: colors[role]!.withOpacity(0.3)),
             ),
             child: Text(
               '${labels[role]} ($count)',
@@ -212,11 +211,6 @@ class _UserTile extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.cardBackground,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: isLocked
-              ? Colors.amber.withValues(alpha: 0.4)
-              : color.withOpacity(0.2),
-        ),
       ),
       child: Row(
         children: [
@@ -627,7 +621,6 @@ class _SmallBadge extends StatelessWidget {
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.15),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: color.withValues(alpha: 0.4)),
       ),
       child: Text(label,
           style: TextStyle(color: color, fontSize: 9, fontWeight: FontWeight.w700)),
