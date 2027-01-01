@@ -15,6 +15,7 @@ import '../../../shared/utils/async_utils.dart';
 import '../../../shared/utils/format_utils.dart';
 import '../../../shared/widgets/admin_action_widgets.dart';
 import '../../../shared/widgets/loading_widget.dart';
+import '../widgets/admin_ui.dart';
 
 const _uuid = Uuid();
 
@@ -447,47 +448,22 @@ class _PopupAdDialogEditorState extends ConsumerState<_PopupAdDialogEditor> {
                       ),
                     ],
                     const SizedBox(height: 16),
-                    Text('عند الضغط على الإعلان، الانتقال إلى:',
-                        style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        TypeChip(
-                          label: 'لا شيء',
-                          icon: Icons.block,
-                          selected: _linkType == PopupAdLinkType.none,
-                          onTap: () => setState(() {
-                            _linkType = PopupAdLinkType.none;
-                            _linkId = null;
-                          }),
-                        ),
-                        TypeChip(
-                          label: 'فئة',
-                          icon: Icons.category_outlined,
-                          selected: _linkType == PopupAdLinkType.category,
-                          onTap: () => setState(() {
-                            _linkType = PopupAdLinkType.category;
-                            _linkId = null;
-                          }),
-                        ),
-                        TypeChip(
-                          label: 'صنف',
-                          icon: Icons.fastfood_outlined,
-                          selected: _linkType == PopupAdLinkType.item,
-                          onTap: () => setState(() {
-                            _linkType = PopupAdLinkType.item;
-                            _linkId = null;
-                          }),
-                        ),
-                        TypeChip(
-                          label: 'رابط خارجي',
-                          icon: Icons.link,
-                          selected: _linkType == PopupAdLinkType.url,
-                          onTap: () => setState(() => _linkType = PopupAdLinkType.url),
-                        ),
+                    AdminChoiceRow<PopupAdLinkType>(
+                      filled: true,
+                      icon: Icons.link_rounded,
+                      label: 'عند الضغط',
+                      value: _linkType,
+                      options: const [
+                        (value: PopupAdLinkType.none, label: 'لا شيء', icon: Icons.block),
+                        (value: PopupAdLinkType.category, label: 'فئة', icon: Icons.category_outlined),
+                        (value: PopupAdLinkType.item, label: 'صنف', icon: Icons.fastfood_outlined),
+                        (value: PopupAdLinkType.url, label: 'رابط خارجي', icon: Icons.link),
                       ],
+                      onSelected: (v) => setState(() {
+                        _linkType = v;
+                        // الرابط الخارجي لا يمسح الاختيار السابق، كما كان
+                        if (v != PopupAdLinkType.url) _linkId = null;
+                      }),
                     ),
                     if (_linkType == PopupAdLinkType.category) ...[
                       const SizedBox(height: 12),

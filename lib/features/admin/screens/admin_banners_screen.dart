@@ -13,6 +13,7 @@ import '../../../features/customer/providers/menu_provider.dart';
 import '../../../shared/utils/async_utils.dart';
 import '../../../shared/widgets/admin_action_widgets.dart';
 import '../../../shared/widgets/loading_widget.dart';
+import '../widgets/admin_ui.dart';
 
 const _uuid = Uuid();
 
@@ -352,46 +353,20 @@ class _BannerDialogState extends ConsumerState<_BannerDialog> {
                       ),
                     ),
                     const SizedBox(height: 16),
-                    Text('ربط البانر بـ:', style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TypeChip(
-                            label: 'لا شيء',
-                            icon: Icons.block,
-                            selected: _linkType == BannerLinkType.none,
-                            onTap: () => setState(() {
-                              _linkType = BannerLinkType.none;
-                              _linkId = null;
-                            }),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: TypeChip(
-                            label: 'فئة',
-                            icon: Icons.category_outlined,
-                            selected: _linkType == BannerLinkType.category,
-                            onTap: () => setState(() {
-                              _linkType = BannerLinkType.category;
-                              _linkId = null;
-                            }),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: TypeChip(
-                            label: 'صنف',
-                            icon: Icons.fastfood_outlined,
-                            selected: _linkType == BannerLinkType.item,
-                            onTap: () => setState(() {
-                              _linkType = BannerLinkType.item;
-                              _linkId = null;
-                            }),
-                          ),
-                        ),
+                    AdminChoiceRow<BannerLinkType>(
+                      filled: true,
+                      icon: Icons.link_rounded,
+                      label: 'ربط البانر',
+                      value: _linkType,
+                      options: const [
+                        (value: BannerLinkType.none, label: 'لا شيء', icon: Icons.block),
+                        (value: BannerLinkType.category, label: 'فئة', icon: Icons.category_outlined),
+                        (value: BannerLinkType.item, label: 'صنف', icon: Icons.fastfood_outlined),
                       ],
+                      onSelected: (v) => setState(() {
+                        _linkType = v;
+                        _linkId = null;
+                      }),
                     ),
                     if (_linkType == BannerLinkType.category) ...[
                       const SizedBox(height: 12),

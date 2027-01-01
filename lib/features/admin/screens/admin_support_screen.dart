@@ -8,8 +8,8 @@ import '../../../core/models/support_ticket_model.dart';
 import '../../../core/providers/auth_provider.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../../../core/services/support_service.dart';
-import '../../../shared/widgets/admin_action_widgets.dart';
 import '../../../shared/widgets/loading_widget.dart';
+import '../widgets/admin_ui.dart';
 import '../widgets/settings_form.dart';
 
 class AdminSupportScreen extends ConsumerWidget {
@@ -119,23 +119,16 @@ class _SupportSettingsDialogState extends ConsumerState<SupportSettingsDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              TypeChip(
-                label: 'داخل التطبيق',
-                icon: Icons.forum_outlined,
-                selected: _mode == 'app',
-                onTap: () => setState(() => _mode = 'app'),
-              ),
-              TypeChip(
-                label: 'عبر واتساب',
-                icon: Icons.chat_outlined,
-                selected: _mode == 'whatsapp',
-                onTap: () => setState(() => _mode = 'whatsapp'),
-              ),
+          AdminChoiceRow<String>(
+            filled: true,
+            icon: Icons.support_agent_outlined,
+            label: 'الدعم',
+            value: _mode,
+            options: const [
+              (value: 'app', label: 'داخل التطبيق', icon: Icons.forum_outlined),
+              (value: 'whatsapp', label: 'عبر واتساب', icon: Icons.chat_outlined),
             ],
+            onSelected: (v) => setState(() => _mode = v),
           ),
           if (_mode == 'whatsapp') ...[
             const SizedBox(height: 16),

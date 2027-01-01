@@ -18,6 +18,7 @@ import '../../../core/providers/app_theme_provider.dart';
 import '../../../shared/utils/async_utils.dart';
 import '../../../shared/utils/format_utils.dart';
 import '../../../shared/widgets/admin_action_widgets.dart';
+import '../widgets/admin_ui.dart';
 import '../../../shared/widgets/loading_widget.dart';
 import '../../../core/models/combo_model.dart';
 import '../../../core/services/combo_service.dart';
@@ -1629,65 +1630,30 @@ class _OptionGroupDialogState extends State<_OptionGroupDialog> {
                           hintText: 'مثال: الصوص، الحجم، الإضافات'),
                     ),
                     const SizedBox(height: 14),
-                    Text('نوع المجموعة:',
-                        style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TypeChip(
-                            label: 'عادية',
-                            icon: Icons.tune,
-                            selected: _kind == OptionGroupKind.normal,
-                            onTap: () => _setKind(OptionGroupKind.normal),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: TypeChip(
-                            label: 'حجم',
-                            icon: Icons.straighten,
-                            selected: _kind == OptionGroupKind.size,
-                            onTap: () => _setKind(OptionGroupKind.size),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: TypeChip(
-                            label: 'أصناف',
-                            icon: Icons.apps,
-                            selected: _kind == OptionGroupKind.units,
-                            onTap: () => _setKind(OptionGroupKind.units),
-                          ),
-                        ),
+                    AdminChoiceRow<OptionGroupKind>(
+                      filled: true,
+                      icon: Icons.category_outlined,
+                      label: 'نوع المجموعة',
+                      value: _kind,
+                      options: const [
+                        (value: OptionGroupKind.normal, label: 'عادية', icon: Icons.tune),
+                        (value: OptionGroupKind.size, label: 'حجم', icon: Icons.straighten),
+                        (value: OptionGroupKind.units, label: 'أصناف', icon: Icons.apps),
                       ],
+                      onSelected: _setKind,
                     ),
                     if (_kind == OptionGroupKind.normal) ...[
                     const SizedBox(height: 14),
-                    // Type selector
-                    Text('نوع الاختيار:',
-                        style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TypeChip(
-                            label: 'اختيار واحد',
-                            icon: Icons.radio_button_checked,
-                            selected: _type == OptionGroupType.single,
-                            onTap: () => setState(() => _type = OptionGroupType.single),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: TypeChip(
-                            label: 'اختيار متعدد',
-                            icon: Icons.check_box,
-                            selected: _type == OptionGroupType.multiple,
-                            onTap: () => setState(() => _type = OptionGroupType.multiple),
-                          ),
-                        ),
+                    AdminChoiceRow<OptionGroupType>(
+                      filled: true,
+                      icon: Icons.checklist_rounded,
+                      label: 'نوع الاختيار',
+                      value: _type,
+                      options: const [
+                        (value: OptionGroupType.single, label: 'اختيار واحد', icon: Icons.radio_button_checked),
+                        (value: OptionGroupType.multiple, label: 'اختيار متعدد', icon: Icons.check_box),
                       ],
+                      onSelected: (v) => setState(() => _type = v),
                     ),
                     const SizedBox(height: 12),
                     // Required toggle
