@@ -132,9 +132,18 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
     super.didUpdateWidget(old);
     _syncPaymentPoll();
 
-    if (old.order.status != OrderStatus.ready &&
+    // الاستلام من المطعم: «جاهز» تعني تعال خذه. التوصيل: «جاهز» تعني ينتظر المندوب، فلا
+    // يُقال للعميل «استلم طلبك»، بل يُنبَّه حين يخرج الطلب إليه
+    final isPickup = widget.order.orderType == OrderType.pickup;
+    if (isPickup &&
+        old.order.status != OrderStatus.ready &&
         widget.order.status == OrderStatus.ready) {
-      _notifyOrderReady();
+      _notifyOrder('طلبك جاهز!', 'يمكنك الآن استلام طلبك #${widget.order.orderNumberLabel}');
+    }
+    if (!isPickup &&
+        old.order.status != OrderStatus.outForDelivery &&
+        widget.order.status == OrderStatus.outForDelivery) {
+      _notifyOrder('طلبك في الطريق إليك', 'طلبك #${widget.order.orderNumberLabel} مع المندوب الآن');
     }
 
     if (_needsChoice(widget.order) && !_needsChoice(old.order)) {
@@ -295,12 +304,9 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
     context.go('/home');
   }
 
-  void _notifyOrderReady() {
+  void _notifyOrder(String title, String body) {
     try {
-      js.context.callMethod('showOrderReadyNotification', [
-        'طلبك جاهز!',
-        'يمكنك الآن استلام طلبك #${widget.order.orderNumberLabel}',
-      ]);
+      js.context.callMethod('showOrderReadyNotification', [title, body]);
     } catch (_) {}
   }
 
@@ -489,7 +495,10 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
                       ],
                     );
                   }),
-                ] else if (!isRefunded && order.estimatedTime != null) ...[
+                  // وقت التحضير لا معنى له بعد خروج الطلب للتوصيل
+                ] else if (!isRefunded &&
+                    order.estimatedTime != null &&
+                    order.status != OrderStatus.outForDelivery) ...[
                   const SizedBox(height: 4),
                   Text(
                     'الوقت المتوقع: ${order.estimatedTime}',
