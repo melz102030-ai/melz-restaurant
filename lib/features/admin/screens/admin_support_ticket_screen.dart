@@ -6,6 +6,7 @@ import '../../../core/providers/auth_provider.dart';
 import '../../../core/services/support_service.dart';
 import '../../../shared/widgets/loading_widget.dart';
 import '../../support/widgets/support_thread_view.dart';
+import '../widgets/order_delivery_info.dart';
 
 class AdminSupportTicketScreen extends ConsumerWidget {
   final String ticketId;
@@ -40,10 +41,12 @@ class AdminSupportTicketScreen extends ConsumerWidget {
                       child: Text('${ticket.customerName} · ${ticket.customerPhone}',
                           style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                     ),
-                    Text(ticket.category, style: const TextStyle(fontSize: 12)),
+                    Text(ticket.reason == null ? ticket.category : '${ticket.category} · ${ticket.reason}',
+                        style: const TextStyle(fontSize: 12)),
                   ],
                 ),
               ),
+              if (ticket.orderId != null) _LinkedOrder(orderId: ticket.orderId!, fallbackNumber: ticket.orderNumber),
               Expanded(
                 child: SupportThreadView(
                   ticket: ticket,
@@ -69,6 +72,53 @@ class AdminSupportTicketScreen extends ConsumerWidget {
           );
         },
       ),
+    );
+  }
+}
+
+/// الطلب المرتبط بالتذكرة: رقمه والمندوب وأوقات مراحله
+class _LinkedOrder extends StatelessWidget {
+  final String orderId;
+  final int? fallbackNumber;
+  const _LinkedOrder({required this.orderId, this.fallbackNumber});
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<OrderDeliveryRaw?>(
+      stream: OrderDeliveryRaw.watch(orderId),
+      builder: (context, snap) {
+        final raw = snap.data;
+        final n = raw?.orderNumber ?? fallbackNumber;
+        final driver = raw?.driverName;
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.receipt_long_outlined, size: 16),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      [
+                        if (n != null) 'طلب #${n.toString().padLeft(4, '0')}',
+                        if (raw?.status != null) staffStatusFromName(raw!.status!),
+                        if (driver != null) 'المندوب $driver',
+                      ].join(' · '),
+                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5),
+                    ),
+                  ),
+                ],
+              ),
+              if (raw != null && raw.timeline.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                DeliveryTimeline(raw: raw),
+              ],
+            ],
+          ),
+        );
+      },
     );
   }
 }

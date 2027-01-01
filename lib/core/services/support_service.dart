@@ -11,6 +11,9 @@ class SupportService {
     required String customerPhone,
     required String category,
     required String message,
+    String? orderId,
+    int? orderNumber,
+    String? reason,
   }) async {
     final ref = _db.collection(_col).doc();
     final now = DateTime.now();
@@ -23,6 +26,9 @@ class SupportService {
       status: SupportTicketStatus.open,
       createdAt: now,
       updatedAt: now,
+      orderId: orderId,
+      orderNumber: orderNumber,
+      reason: reason,
       messages: [
         SupportMessage(
           senderRole: SupportSenderRole.customer,

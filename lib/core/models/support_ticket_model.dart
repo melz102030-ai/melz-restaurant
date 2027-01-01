@@ -54,6 +54,10 @@ class SupportTicketModel {
   final DateTime createdAt;
   final DateTime updatedAt;
   final List<SupportMessage> messages;
+  // الطلب المرتبط بالتذكرة (اختياري)، وسبب مشكلة التوصيل إن اختاره العميل
+  final String? orderId;
+  final int? orderNumber;
+  final String? reason;
 
   const SupportTicketModel({
     required this.id,
@@ -65,6 +69,9 @@ class SupportTicketModel {
     required this.createdAt,
     required this.updatedAt,
     required this.messages,
+    this.orderId,
+    this.orderNumber,
+    this.reason,
   });
 
   // آخر رسالة — تُعرض كمعاينة في قائمة التذاكر
@@ -89,6 +96,9 @@ class SupportTicketModel {
       messages: (map['messages'] as List? ?? [])
           .map((m) => SupportMessage.fromMap(Map<String, dynamic>.from(m as Map)))
           .toList(),
+      orderId: map['orderId'] as String?,
+      orderNumber: (map['orderNumber'] as num?)?.toInt(),
+      reason: map['reason'] as String?,
     );
   }
 
@@ -102,6 +112,9 @@ class SupportTicketModel {
       'createdAt': Timestamp.fromDate(createdAt),
       'updatedAt': Timestamp.fromDate(updatedAt),
       'messages': messages.map((m) => m.toMap()).toList(),
+      if (orderId != null) 'orderId': orderId,
+      if (orderNumber != null) 'orderNumber': orderNumber,
+      if (reason != null) 'reason': reason,
     };
   }
 }
