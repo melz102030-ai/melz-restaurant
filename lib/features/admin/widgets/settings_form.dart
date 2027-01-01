@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/models/settings_model.dart';
 import '../../../core/services/settings_service.dart';
+import '../../customer/screens/delivery_location_picker_screen.dart';
 
 /// يحفظ حقول شاشة واحدة فوق أحدث نسخة من الإعدادات، فلا تتغيّر حقول شاشة أخرى.
 /// true عند النجاح
@@ -22,6 +23,22 @@ Future<bool> saveSettings(
         content: Text('تعذّر الحفظ، حاول مجدداً'), backgroundColor: AppColors.error));
     return false;
   }
+}
+
+/// اختيار موقع المطعم على الخريطة وحفظه. من «معلومات المطعم» وصفحة التوصيل
+Future<void> pickRestaurantLocation(BuildContext context, RestaurantSettings settings) async {
+  // الملّاح الجذر: داخل لوحة الإدارة كانت الشاشة تُفتح محصورة تحت الشريط الجانبي
+  final result = await Navigator.of(context, rootNavigator: true).push<DeliveryLocationResult>(
+    MaterialPageRoute(
+      builder: (_) => DeliveryLocationPickerScreen(
+        initialLat: settings.restaurantLat,
+        initialLng: settings.restaurantLng,
+      ),
+    ),
+  );
+  if (result == null || !context.mounted) return;
+  await saveSettings(context,
+      (current) => current.copyWith(restaurantLat: result.lat, restaurantLng: result.lng));
 }
 
 class SettingsSectionTitle extends StatelessWidget {

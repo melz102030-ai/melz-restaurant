@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_animate/flutter_animate.dart';
-import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart' as ll;
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_permissions.dart';
@@ -20,13 +19,35 @@ import '../../../core/services/settings_service.dart';
 import '../../../shared/utils/async_utils.dart';
 import '../../../shared/widgets/loading_widget.dart';
 import '../../../shared/utils/format_utils.dart';
-import '../../../shared/widgets/admin_action_widgets.dart';
 import '../widgets/admin_nav_list.dart';
+import '../widgets/admin_ui.dart';
 import 'admin_delivery_integration_screen.dart';
 import '../widgets/settings_form.dart';
 
-class AdminDeliveryZonesScreen extends ConsumerWidget {
+/// خيارات نظام المناديب. القيم المحفوظة كما هي (company / full / whatsapp)، والأسماء للعرض فقط
+const List<AdminChoice<String>> driverSystemChoices = [
+  (value: 'company', label: 'شركة التوصيل', icon: Icons.local_shipping_outlined),
+  (value: 'full', label: 'مناديبنا عبر التطبيق', icon: Icons.phonelink_setup_outlined),
+  (value: 'whatsapp', label: 'مناديبنا عبر واتساب', icon: Icons.chat_outlined),
+];
+
+class AdminDeliveryZonesScreen extends ConsumerStatefulWidget {
   const AdminDeliveryZonesScreen({super.key});
+
+  @override
+  ConsumerState<AdminDeliveryZonesScreen> createState() => _AdminDeliveryZonesScreenState();
+}
+
+class _AdminDeliveryZonesScreenState extends ConsumerState<AdminDeliveryZonesScreen> {
+  late final _feeCtrl = TextEditingController(text: ref.read(settingsProvider).deliveryFee.toString());
+  bool _feeDirty = false;
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _feeCtrl.dispose();
+    super.dispose();
+  }
 
   // كل تعديل هنا يجلب أحدث نسخة من الإعدادات قبل الكتابة مباشرة، بدل الاعتماد
   // على النسخة المُشاهَدة في build() التي قد تكون تجاوزها الزمن
@@ -96,179 +117,188 @@ class AdminDeliveryZonesScreen extends ConsumerWidget {
     await SettingsService.updateSettings(current.copyWith(deliveryFee: fee));
   }
 
+  // «حفظ» الصفحة: الحقل الوحيد الذي لا يُحفظ فوراً هو رسم التوصيل الثابت
+  Future<void> _save() async {
+    final fee = parseAmount(_feeCtrl.text);
+    if (fee == null || fee < 0) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('أدخل رسم توصيل صحيح (رقم موجب)'),
+        backgroundColor: AppColors.error,
+      ));
+      return;
+    }
+    setState(() => _saving = true);
+    try {
+      await _updateFlatFee(fee);
+      if (mounted) setState(() => _feeDirty = false);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('تعذّر الحفظ، حاول مجدداً'), backgroundColor: AppColors.error));
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final settings = ref.watch(settingsProvider);
     final zonesAsync = ref.watch(deliveryZonesProvider);
     final zones = zonesAsync.valueOrNull ?? const <DeliveryZone>[];
+    // الرسم المحفوظ يظهر في الحقل ما لم يكن فيه تعديل لم يُحفظ
+    ref.listen(settingsProvider.select((s) => s.deliveryFee), (_, next) {
+      if (!_feeDirty) _feeCtrl.text = next.toString();
+    });
 
     // صفحة التوصيل كلها: نظام المناديب والمناطق لصلاحية التوصيل، وربط الشركة لصلاحية الإعدادات
     final user = ref.watch(authProvider);
     final canZones = user?.hasPermission(Perm.delivery) ?? false;
     final canCompany = user?.hasPermission(Perm.settings) ?? false;
-    final zonesOn = canZones && settings.deliveryEnabled;
+    final on = canZones && settings.deliveryEnabled;
+    final company = settings.driverSystemMode == 'company';
+    final byDistance = settings.useDeliveryZones;
+    // الرسم الثابت يبقى للجميع حين لا تُسعَّر بالمسافة، أو بلا نطاقات بعد
+    final showFlatFee = !byDistance || zones.isEmpty;
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('التوصيل'),
         leading: const AdminBackButton('/admin/more'),
-        actions: [
-          if (zonesOn)
-            IconButton(
-              onPressed: () => showDialog(context: context, builder: (_) => const _ZoneDialog()),
-              icon: Icon(Icons.add_location_alt),
-              tooltip: 'إضافة نطاق',
-            ),
-        ],
+      ),
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
+      floatingActionButton: AdminSaveButton(
+        visible: on && showFlatFee && _feeDirty,
+        busy: _saving,
+        onPressed: _save,
       ),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: kAdminPagePadding,
         children: [
-          if (canZones) ...[
-            const SettingsSectionTitle(title: 'نظام المناديب', icon: Icons.delivery_dining_outlined),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: AppColors.cardBackground,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.black.withOpacity(0.06)),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('تفعيل التوصيل',
-                            style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.w600)),
-                      ],
-                    ),
-                  ),
-                  Switch(
-                    value: settings.deliveryEnabled,
-                    activeColor: AppColors.purple,
-                    onChanged: _updateDeliveryEnabled,
-                  ),
-                ],
+          if (canZones)
+            AdminMasterSwitch(
+              label: 'التوصيل',
+              icon: Icons.delivery_dining_outlined,
+              value: settings.deliveryEnabled,
+              onChanged: _updateDeliveryEnabled,
+            ),
+          // بقية إعدادات التوصيل لا أثر لها وهو متوقف
+          if (on) ...[
+            const SizedBox(height: kAdminCardGap),
+            AdminCard(
+              child: AdminChoiceRow<String>(
+                icon: Icons.groups_outlined,
+                label: 'نظام المناديب',
+                value: settings.driverSystemMode,
+                options: driverSystemChoices,
+                onSelected: (mode) => _updateDriverSystem(context, mode),
+                below: company && canCompany ? const DeliveryIntegrationStatusLine() : null,
+                sheetFooter: canCompany ? deliveryIntegrationDetailsRow : null,
               ),
             ),
-            // بقية إعدادات التوصيل لا أثر لها وهو متوقف
-            if (settings.deliveryEnabled) ...[
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  TypeChip(
-                    label: 'النظام الكامل',
-                    icon: Icons.phonelink_setup_outlined,
-                    selected: settings.driverSystemMode == 'full',
-                    onTap: () => _updateDriverSystem(context, 'full'),
-                  ),
-                  TypeChip(
-                    label: 'مناديب عبر واتساب',
-                    icon: Icons.chat_outlined,
-                    selected: settings.driverSystemMode == 'whatsapp',
-                    onTap: () => _updateDriverSystem(context, 'whatsapp'),
-                  ),
-                  TypeChip(
-                    label: 'مناديب شركة التوصيل',
-                    icon: Icons.local_shipping_outlined,
-                    selected: settings.driverSystemMode == 'company',
-                    onTap: () => _updateDriverSystem(context, 'company'),
-                  ),
+          ],
+          // صاحب صلاحية الإعدادات وحدها يرى حالة الربط وتفاصيله
+          if (canCompany && !canZones)
+            AdminCard(
+              child: AdminRow(
+                icon: Icons.local_shipping_outlined,
+                label: 'شركة التوصيل',
+                below: const DeliveryIntegrationStatusLine(),
+                chevron: true,
+                onTap: () => showDeliveryIntegrationDetails(context),
+              ),
+            ),
+          if (on) ...[
+            const SizedBox(height: kAdminCardGap),
+            AdminCard.rows(children: [
+              AdminRow(
+                icon: Icons.location_on_outlined,
+                label: 'موقع المطعم',
+                value: settings.hasRestaurantLocation ? 'محدد' : 'غير محدد',
+                valueColor: settings.hasRestaurantLocation ? null : AppColors.error,
+                chevron: true,
+                onTap: () => pickRestaurantLocation(context, settings),
+              ),
+              AdminChoiceRow<bool>(
+                icon: Icons.sell_outlined,
+                label: 'طريقة الرسوم',
+                value: byDistance,
+                options: const [
+                  (value: false, label: 'ثابتة', icon: Icons.payments_outlined),
+                  (value: true, label: 'حسب المسافة', icon: Icons.social_distance_outlined),
                 ],
+                onSelected: settings.hasRestaurantLocation ? _updateUseDeliveryZones : null,
               ),
-            ],
-          ],
-          if (canCompany) ...[
-            if (canZones) const SizedBox(height: 24),
-            const SettingsSectionTitle(title: 'ربط الشركة', icon: Icons.local_shipping_outlined),
-            const DeliveryIntegrationSection(),
-          ],
-          if (zonesOn) ...[
-            const SizedBox(height: 24),
-            const SettingsSectionTitle(title: 'المناطق والرسوم', icon: Icons.map_outlined),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: AppColors.cardBackground,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.black.withOpacity(0.06)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (!settings.hasRestaurantLocation)
-                    InkWell(
-                      onTap: () => context.go('/admin/settings/restaurant'),
-                      child: Text('حدد موقع المطعم من «معلومات المطعم»',
-                          style: TextStyle(color: AppColors.warning, fontSize: 13)),
-                    ),
-                  if (settings.hasRestaurantLocation) ...[
-                    _ZonesMap(
+              if (showFlatFee)
+                Padding(
+                  padding: const EdgeInsetsDirectional.fromSTEB(16, 10, 16, 14),
+                  child: Row(
+                    children: [
+                      Icon(Icons.payments_outlined, size: 22, color: AppColors.purple),
+                      const SizedBox(width: 18),
+                      Expanded(
+                        child: Text('رسم التوصيل',
+                            style: TextStyle(
+                                color: AppColors.textPrimary,
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w600)),
+                      ),
+                      SizedBox(
+                        width: 120,
+                        child: TextField(
+                          controller: _feeCtrl,
+                          textAlign: TextAlign.center,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          style: TextStyle(color: AppColors.textPrimary),
+                          onChanged: (_) => setState(() => _feeDirty = true),
+                          decoration: InputDecoration(
+                            isDense: true,
+                            suffix: Text(AppStrings.sar),
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              // التسعير بالمسافة: الخريطة والنطاقات في نفس البطاقة
+              if (byDistance) ...[
+                if (settings.hasRestaurantLocation)
+                  Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: _ZonesMap(
                       centerLat: settings.restaurantLat!,
                       centerLng: settings.restaurantLng!,
                       zones: zones,
                     ),
+                  ),
+                ...zonesAsync.when(
+                  loading: () => const [Padding(padding: EdgeInsets.all(24), child: LoadingWidget())],
+                  error: (e, _) => [
+                    Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text('خطأ: $e', style: TextStyle(color: AppColors.error)),
+                    ),
                   ],
-                  Divider(height: 28, color: AppColors.surfaceLight),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('التسعير حسب المسافة',
-                                style: TextStyle(
-                                    color: AppColors.textPrimary, fontWeight: FontWeight.w600)),
-                          ],
+                  data: (zones) => [
+                    if (zones.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        child: Center(
+                          child: Text('لا توجد نطاقات بعد',
+                              style: TextStyle(color: AppColors.textHint, fontSize: 13)),
                         ),
                       ),
-                      Switch(
-                        value: settings.useDeliveryZones,
-                        activeColor: AppColors.purple,
-                        onChanged: settings.hasRestaurantLocation ? _updateUseDeliveryZones : null,
-                      ),
-                    ],
-                  ),
-                  Divider(height: 28, color: AppColors.surfaceLight),
-                  _FlatFeeRow(
-                    initialFee: settings.deliveryFee,
-                    onSave: _updateFlatFee,
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 20),
-            Text(
-              'نطاقات المسافة والأسعار',
-              style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 16),
-            ),
-            const SizedBox(height: 10),
-
-            zonesAsync.when(
-              loading: () => const Padding(padding: EdgeInsets.all(24), child: LoadingWidget()),
-              error: (e, _) => Padding(
-                padding: const EdgeInsets.all(24),
-                child: Text('خطأ: $e', style: TextStyle(color: AppColors.error)),
-              ),
-              data: (zones) {
-                if (zones.isEmpty) {
-                  return const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 24),
-                    child: EmptyState(
-                      message: 'لا توجد نطاقات بعد\nبدون نطاقات سيُستخدم رسم التوصيل الثابت للجميع',
-                      icon: Icons.map_outlined,
-                    ),
-                  );
-                }
-                return Column(
-                  children: zones.asMap().entries.map((e) => _ZoneTile(zone: e.value, index: e.key)).toList(),
-                );
-              },
-            ),
+                    for (final e in zones.asMap().entries) _ZoneTile(zone: e.value, index: e.key),
+                  ],
+                ),
+                AdminRow(
+                  icon: Icons.add_location_alt_outlined,
+                  label: 'إضافة نطاق',
+                  onTap: () => showDialog(context: context, builder: (_) => const _ZoneDialog()),
+                ),
+              ],
+            ]),
           ],
         ],
       ),
@@ -375,41 +405,30 @@ class _ZoneTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.cardBackground,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.black.withOpacity(0.06)),
-      ),
+    return Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 6, 8, 6),
       child: Row(
         children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: AppColors.purple.withOpacity(0.1),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(Icons.social_distance, color: AppColors.purple, size: 20),
-          ),
-          const SizedBox(width: 12),
+          Icon(Icons.social_distance_outlined, color: AppColors.purple, size: 22),
+          const SizedBox(width: 18),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(zone.name,
-                    style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.bold)),
+                    style: TextStyle(
+                        color: AppColors.textPrimary, fontSize: 14.5, fontWeight: FontWeight.w600)),
                 Text(
                   'حتى ${zone.maxDistanceKm.toStringAsFixed(1)} كم · ${zone.fee.toStringAsFixed(2)} ${AppStrings.sar}',
-                  style: TextStyle(color: AppColors.textHint, fontSize: 12),
+                  style: TextStyle(color: AppColors.textHint, fontSize: 12.5),
                 ),
               ],
             ),
           ),
           IconButton(
             onPressed: () => showDialog(context: context, builder: (_) => _ZoneDialog(zone: zone)),
-            icon: Icon(Icons.edit, color: AppColors.textSecondary, size: 20),
+            icon: Icon(Icons.edit_outlined, color: AppColors.textSecondary, size: 20),
+            tooltip: 'تعديل',
           ),
           IconButton(
             onPressed: () => showDialog(
@@ -431,80 +450,11 @@ class _ZoneTile extends StatelessWidget {
               ),
             ),
             icon: Icon(Icons.delete_outline, color: AppColors.error, size: 20),
+            tooltip: 'حذف',
           ),
         ],
       ),
     ).animate(delay: Duration(milliseconds: index * 40)).fadeIn();
-  }
-}
-
-// رسم التوصيل الثابت — يُستخدم فقط عند إيقاف "التسعير حسب المسافة" أعلاه
-class _FlatFeeRow extends StatefulWidget {
-  final double initialFee;
-  final ValueChanged<double> onSave;
-  const _FlatFeeRow({required this.initialFee, required this.onSave});
-
-  @override
-  State<_FlatFeeRow> createState() => _FlatFeeRowState();
-}
-
-class _FlatFeeRowState extends State<_FlatFeeRow> {
-  late final _feeCtrl = TextEditingController(text: widget.initialFee.toString());
-  bool _dirty = false;
-
-  @override
-  void dispose() {
-    _feeCtrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('رسم التوصيل الثابت',
-                  style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.w600)),
-              const SizedBox(height: 8),
-              TextField(
-                controller: _feeCtrl,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                style: TextStyle(color: AppColors.textPrimary),
-                onChanged: (_) => setState(() => _dirty = true),
-                decoration: InputDecoration(
-                  isDense: true,
-                  suffix: Text(AppStrings.sar),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(width: 12),
-        IconButton.filled(
-          onPressed: _dirty
-              ? () {
-                  final fee = parseAmount(_feeCtrl.text);
-                  if (fee == null || fee < 0) {
-                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                      content: Text('أدخل رسم توصيل صحيح (رقم موجب)'),
-                      backgroundColor: AppColors.error,
-                    ));
-                    return;
-                  }
-                  widget.onSave(fee);
-                  setState(() => _dirty = false);
-                }
-              : null,
-          icon: const Icon(Icons.check),
-          tooltip: 'حفظ رسم التوصيل',
-        ),
-      ],
-    );
   }
 }
 
@@ -606,7 +556,6 @@ class _ZoneDialogState extends State<_ZoneDialog> {
               decoration: BoxDecoration(
                 color: AppColors.error.withOpacity(0.1),
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: AppColors.error.withOpacity(0.3)),
               ),
               child: Text(_error!, style: TextStyle(color: AppColors.error, fontSize: 12.5)),
             ),

@@ -4,107 +4,146 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../../../core/services/delivery_integration_service.dart';
+import '../widgets/admin_ui.dart';
 
-/// تشغيل ربط التوصيل مع شركة المناديب وإيقافه (D-050). مطفأ افتراضياً، وإيقافه فوري.
-/// قسم «ربط الشركة» في صفحة التوصيل (admin_delivery_zones_screen.dart)
-class DeliveryIntegrationSection extends ConsumerStatefulWidget {
-  const DeliveryIntegrationSection({super.key});
+/// حالة ربط التوصيل مع شركة المناديب (D-050) من الخادم، لصاحب صلاحية الإعدادات.
+/// تبديل نظام المناديب يشغّل الربط أو يوقفه، فتُقرأ الحالة من جديد عند تغيّره
+final deliveryIntegrationStatusProvider = FutureProvider.autoDispose<Map<String, dynamic>>((ref) {
+  ref.watch(settingsProvider.select((s) => s.driverSystemMode));
+  return DeliveryIntegrationService.call({'action': 'status'});
+});
+
+/// متصل: الربط مشغَّل، ومفتاح الربط ومفتاح الإشعارات مضافان في الخادم
+bool deliveryIntegrationConnected(Map<String, dynamic> s) =>
+    s['enabled'] == true && s['configured'] == true && s['webhookReady'] == true;
+
+/// سطر الحالة تحت «نظام المناديب» حين تكون شركة التوصيل. يفتح تفاصيل الربط
+class DeliveryIntegrationStatusLine extends ConsumerWidget {
+  const DeliveryIntegrationStatusLine({super.key});
 
   @override
-  ConsumerState<DeliveryIntegrationSection> createState() => _DeliveryIntegrationSectionState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final status = ref.watch(deliveryIntegrationStatusProvider);
+    return InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: () => showDeliveryIntegrationDetails(context),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: status.when(
+          loading: () => const SizedBox(
+              width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 1.5)),
+          error: (_, __) => Text('تعذّر التحقق من الربط',
+              style: TextStyle(color: AppColors.textHint, fontSize: 12.5)),
+          data: (s) => deliveryIntegrationConnected(s)
+              ? const AdminStatusDot(ok: true, text: 'متصل')
+              : const AdminStatusDot(ok: false, text: 'غير متصل'),
+        ),
+      ),
+    );
+  }
 }
 
-class _DeliveryIntegrationSectionState extends ConsumerState<DeliveryIntegrationSection> {
-  Map<String, dynamic>? _state;
-  bool _busy = false;
-  bool _failed = false;
+/// صف «تفاصيل الربط» داخل نافذة نظام المناديب
+Widget deliveryIntegrationDetailsRow(BuildContext sheetContext) {
+  return Padding(
+    padding: const EdgeInsets.only(top: 6),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Divider(height: 1, color: AppColors.surfaceLight),
+        const SizedBox(height: 6),
+        Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(14),
+          clipBehavior: Clip.antiAlias,
+          child: AdminRow(
+            icon: Icons.link_rounded,
+            label: 'تفاصيل الربط',
+            chevron: true,
+            onTap: () {
+              final navigator = Navigator.of(sheetContext);
+              navigator.pop();
+              showDeliveryIntegrationDetails(navigator.context);
+            },
+          ),
+        ),
+      ],
+    ),
+  );
+}
 
-  @override
-  void initState() {
-    super.initState();
-    _call({'action': 'status'});
-  }
+/// تفاصيل ربط شركة التوصيل: البيئة وحالة المفاتيح
+Future<void> showDeliveryIntegrationDetails(BuildContext context) {
+  return showModalBottomSheet<void>(
+    context: context,
+    useRootNavigator: true,
+    showDragHandle: true,
+    backgroundColor: AppColors.cardBackground,
+    elevation: 0,
+    shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+    builder: (_) => const SafeArea(child: _IntegrationDetails()),
+  );
+}
 
-  Future<void> _call(Map<String, dynamic> body) async {
-    if (_busy) return;
-    setState(() => _busy = true);
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      final res = await DeliveryIntegrationService.call(body);
-      if (!mounted) return;
-      setState(() {
-        _state = res;
-        _failed = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _failed = _state == null);
-      messenger.showSnackBar(SnackBar(
-          content: Text(e is DeliveryIntegrationException ? e.message : 'تعذّر الاتصال، حاول بعد قليل'),
-          backgroundColor: AppColors.error));
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
+class _IntegrationDetails extends ConsumerWidget {
+  const _IntegrationDetails();
 
-  Widget _row(IconData icon, String text, bool ok) => Padding(
-        padding: const EdgeInsets.only(top: 10),
+  Widget _line(IconData icon, String text, bool ok) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
         child: Row(children: [
-          Icon(icon, size: 18, color: ok ? AppColors.success : AppColors.textSecondary),
-          const SizedBox(width: 8),
-          Expanded(child: Text(text, style: TextStyle(color: AppColors.textSecondary, fontSize: 13))),
+          Icon(icon, size: 20, color: ok ? AppColors.success : AppColors.textHint),
+          const SizedBox(width: 12),
+          Expanded(
+              child: Text(text, style: TextStyle(color: AppColors.textPrimary, fontSize: 14))),
         ]),
       );
 
   @override
-  Widget build(BuildContext context) {
-    // تبديل نظام المناديب في القسم الأول يشغّل الربط أو يوقفه، فتُقرأ حالته من جديد
-    ref.listen(settingsProvider.select((s) => s.driverSystemMode), (prev, next) {
-      if (prev != next) _call({'action': 'status'});
-    });
-    final s = _state;
-    if (s == null) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 16),
-        child: Center(
-          child: _failed
-              ? Text('تعذّر تحميل الإعداد', style: TextStyle(color: AppColors.textSecondary, fontSize: 13))
-              : const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2)),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final status = ref.watch(deliveryIntegrationStatusProvider);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+      child: status.when(
+        loading: () => const Padding(
+          padding: EdgeInsets.symmetric(vertical: 24),
+          child: Center(
+              child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))),
         ),
-      );
-    }
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.cardBackground,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: Colors.black.withValues(alpha: 0.06)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(children: [
-            Expanded(
-              child: Text(
-                s['staging'] == true ? 'الشروق إكسبرس (بيئة التجربة)' : 'الشروق إكسبرس',
-                style: TextStyle(
-                    color: AppColors.textPrimary, fontWeight: FontWeight.w700, fontSize: 15),
+        error: (e, _) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 24),
+          child: Center(
+            child: Text(e is DeliveryIntegrationException ? e.message : 'تعذّر تحميل الإعداد',
+                style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
+          ),
+        ),
+        data: (s) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(children: [
+              Expanded(
+                child: Text(
+                  s['staging'] == true ? 'الشروق إكسبرس (بيئة التجربة)' : 'الشروق إكسبرس',
+                  style: TextStyle(
+                      color: AppColors.textPrimary, fontWeight: FontWeight.w700, fontSize: 16),
+                ),
               ),
-            ),
-            Switch(
-              value: s['enabled'] == true,
-              onChanged: _busy || (s['configured'] != true && s['enabled'] != true)
-                  ? null
-                  : (v) => _call({'action': 'set', 'enabled': v}),
-            ),
-          ]),
-          _row(Icons.key_outlined,
-              s['configured'] == true ? 'مفتاح الربط مضاف في الخادم' : 'مفتاح الربط غير مضاف في الخادم',
-              s['configured'] == true),
-          _row(Icons.notifications_active_outlined,
-              s['webhookReady'] == true ? 'مفتاح الإشعارات مضاف' : 'مفتاح الإشعارات غير مضاف',
-              s['webhookReady'] == true),
-        ],
+              deliveryIntegrationConnected(s)
+                  ? const AdminStatusDot(ok: true, text: 'متصل')
+                  : const AdminStatusDot(ok: false, text: 'غير متصل'),
+            ]),
+            const SizedBox(height: 12),
+            _line(Icons.power_settings_new_rounded,
+                s['enabled'] == true ? 'الربط مشغَّل' : 'الربط متوقف', s['enabled'] == true),
+            _line(Icons.key_outlined,
+                s['configured'] == true ? 'مفتاح الربط مضاف في الخادم' : 'مفتاح الربط غير مضاف في الخادم',
+                s['configured'] == true),
+            _line(Icons.notifications_active_outlined,
+                s['webhookReady'] == true ? 'مفتاح الإشعارات مضاف' : 'مفتاح الإشعارات غير مضاف',
+                s['webhookReady'] == true),
+          ],
+        ),
       ),
     );
   }
