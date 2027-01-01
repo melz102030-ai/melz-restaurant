@@ -10,7 +10,6 @@ import '../../../core/providers/settings_provider.dart';
 import '../../../core/services/support_service.dart';
 import '../../../shared/widgets/admin_action_widgets.dart';
 import '../../../shared/widgets/loading_widget.dart';
-import '../widgets/admin_nav_list.dart';
 import '../widgets/settings_form.dart';
 
 class AdminSupportScreen extends ConsumerWidget {
@@ -22,7 +21,7 @@ class AdminSupportScreen extends ConsumerWidget {
       backgroundColor: AppColors.background,
       appBar: AppBar(
         title: const Text('الدعم الفني'),
-        leading: const AdminBackButton('/admin/more'),
+        automaticallyImplyLeading: false,
         actions: [
           if (ref.watch(authProvider)?.hasPermission(Perm.settings) == true)
             IconButton(

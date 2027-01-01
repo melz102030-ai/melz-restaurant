@@ -24,7 +24,7 @@ class AdminSplashScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(
         title: const Text('صور شاشة البداية'),
-        leading: const AdminBackButton('/admin/advanced'),
+        leading: const AdminBackButton('/admin/more'),
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(20),

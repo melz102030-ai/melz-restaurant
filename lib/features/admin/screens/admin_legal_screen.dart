@@ -36,7 +36,7 @@ class _AdminLegalScreenState extends ConsumerState<AdminLegalScreen>
     return Scaffold(
       appBar: AppBar(
         title: const Text('السياسات والشروط'),
-        leading: const AdminBackButton('/admin/advanced'),
+        leading: const AdminBackButton('/admin/more'),
         bottom: TabBar(
           controller: _tab,
           tabs: const [

@@ -15,8 +15,12 @@ import '../customer_file/customer_file_sheet.dart';
 import '../providers/admin_provider.dart';
 import '../widgets/admin_nav_list.dart';
 
+/// الأعضاء قسمان في «المزيد»: الموظفون بصلاحياتهم، والعملاء
+enum AdminUsersSection { staff, customers }
+
 class AdminUsersScreen extends ConsumerStatefulWidget {
-  const AdminUsersScreen({super.key});
+  final AdminUsersSection section;
+  const AdminUsersScreen({super.key, this.section = AdminUsersSection.staff});
 
   @override
   ConsumerState<AdminUsersScreen> createState() => _AdminUsersScreenState();
@@ -41,19 +45,18 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
       }
     }
 
-    return DefaultTabController(
-      length: 2,
-      child: Scaffold(
+    final customers = widget.section == AdminUsersSection.customers;
+    return Scaffold(
         appBar: AppBar(
-          title: const Text('الأعضاء'),
+          title: Text(customers ? 'العملاء' : 'الموظفون والصلاحيات'),
           leading: const AdminBackButton('/admin/more'),
-          bottom: const TabBar(tabs: [Tab(text: 'الموظفون'), Tab(text: 'العملاء')]),
           actions: [
-            IconButton(
-              onPressed: () => _showAddStaffDialog(context),
-              icon: Icon(Icons.person_add),
-              tooltip: 'إضافة موظف',
-            ),
+            if (!customers)
+              IconButton(
+                onPressed: () => _showAddStaffDialog(context),
+                icon: Icon(Icons.person_add),
+                tooltip: 'إضافة موظف',
+              ),
           ],
         ),
         body: Column(
@@ -103,12 +106,9 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                     );
                   }
 
-                  return TabBarView(
-                    children: [
-                      list(const [UserRole.admin, UserRole.kitchen, UserRole.driver], headers: true),
-                      list(const [UserRole.customer], headers: false),
-                    ],
-                  );
+                  return customers
+                      ? list(const [UserRole.customer], headers: false)
+                      : list(const [UserRole.admin, UserRole.kitchen, UserRole.driver], headers: true);
                 },
                 loading: () => const LoadingWidget(),
                 error: (e, _) => EmptyState(message: 'خطأ: $e', icon: Icons.error),
@@ -116,7 +116,6 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
             ),
           ],
         ),
-      ),
     );
   }
 

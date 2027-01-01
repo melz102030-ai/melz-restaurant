@@ -9,10 +9,11 @@ import '../../../core/models/user_model.dart';
 import '../../../core/providers/auth_provider.dart';
 import '../../../shared/utils/kitchen_redirect.dart';
 import '../../../core/services/auth_service.dart';
+import '../admin_nav.dart' hide visibleMoreSections;
+import '../admin_nav.dart' as nav show visibleMoreSections;
 import '../widgets/admin_nav_list.dart';
 import '../widgets/new_version_banner.dart';
 import '../widgets/payment_alert_banner.dart';
-import 'admin_advanced_screen.dart';
 
 const double _railCollapsedWidth = 64;
 const double _railExpandedWidth = 220;
@@ -151,37 +152,18 @@ class _AdminShellState extends ConsumerState<AdminShell> {
     SharedPreferences.getInstance().then((p) => p.setBool(_railExpandedPrefKey, value));
   }
 
-  // الشريط الجانبي خمس شاشات يومية و«المزيد»، والباقي في صفحة «المزيد» مجمّعاً بعناوين
-  static const _moreRoute = '/admin/more';
-  static const List<AdminNavItem> _primaryItems = [
-    (icon: Icons.dashboard_outlined,       label: 'لوحة التحكم', route: '/admin',               perm: Perm.dashboard),
-    (icon: Icons.receipt_long_outlined,    label: 'الطلبات',     route: '/admin/orders',        perm: Perm.orders),
-    (icon: Icons.restaurant_menu_outlined, label: 'القائمة',     route: '/admin/menu',          perm: Perm.menu),
-    (icon: Icons.schedule_outlined,        label: 'ساعات العمل', route: '/admin/working-hours', perm: Perm.workHours),
-    (icon: Icons.bar_chart_outlined,       label: 'التقارير',    route: '/admin/reports',       perm: Perm.reports),
-  ];
+  // الشريط الجانبي خمس شاشات يومية و«المزيد»، والباقي في صفحة «المزيد» أقساماً بعناوين
+  static const _moreRoute = adminMoreRoute;
+  static const List<AdminNavItem> _primaryItems = adminPrimaryItems;
 
-  static final List<AdminNavItem> _moreItems = [
-    (icon: Icons.campaign_outlined,      label: 'العروض',           route: '/admin/offers',         perm: Perm.content),
-    (icon: Icons.people_outline,         label: 'الأعضاء',          route: '/admin/users',          perm: Perm.users),
-    if (Tenant.onlinePaymentsAvailable) ...[
-      (icon: Icons.account_balance_wallet_outlined, label: 'المدفوعات', route: '/admin/finance', perm: Perm.orders),
-    ],
-    (icon: Icons.support_agent_outlined, label: 'الدعم الفني',      route: '/admin/support',        perm: Perm.support),
-    (icon: Icons.settings_outlined,      label: 'الإعدادات',        route: '/admin/settings',       perm: Perm.settings),
-  ];
-
-  /// «المزيد» للمستخدم الحالي بحسب صلاحياته، وآخره «إعدادات متقدمة» إن بقي له منها شيء
-  static List<AdminNavItem> visibleMoreItems(UserModel? user) => [
-        ...allowedNavItems(_moreItems, user),
-        if (AdminAdvancedScreen.visibleItems(user).isNotEmpty)
-          (icon: Icons.tune_outlined, label: 'إعدادات متقدمة', route: '/admin/advanced', perm: null),
-      ];
+  /// أقسام «المزيد» للمستخدم الحالي بحسب صلاحياته
+  static List<AdminNavSection> visibleMoreSections(UserModel? user) =>
+      nav.visibleMoreSections(user, onlinePayments: Tenant.onlinePaymentsAvailable);
 
   /// الشريط: الشاشات اليومية المسموحة، و«المزيد» إن بقي غيرها
   List<AdminNavItem> _visibleItems(UserModel? user) => [
         ...allowedNavItems(_primaryItems, user),
-        if (visibleMoreItems(user).isNotEmpty)
+        if (visibleMoreSections(user).isNotEmpty)
           (icon: Icons.more_horiz, label: 'المزيد', route: _moreRoute, perm: null),
       ];
 
@@ -317,7 +299,7 @@ class AdminMoreScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     return Scaffold(
       appBar: AppBar(title: const Text('المزيد'), automaticallyImplyLeading: false),
-      body: AdminNavList(items: _AdminShellState.visibleMoreItems(ref.watch(authProvider))),
+      body: AdminNavSections(sections: _AdminShellState.visibleMoreSections(ref.watch(authProvider))),
     );
   }
 }

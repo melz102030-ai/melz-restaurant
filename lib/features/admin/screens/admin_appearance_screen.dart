@@ -211,7 +211,7 @@ class _AdminAppearanceScreenState extends ConsumerState<AdminAppearanceScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('المظهر'),
-        leading: const AdminBackButton('/admin/advanced'),
+        leading: const AdminBackButton('/admin/more'),
         actions: [
           if (hasChanges)
             TextButton(onPressed: _isSaving ? null : _discard, child: const Text('تراجع')),

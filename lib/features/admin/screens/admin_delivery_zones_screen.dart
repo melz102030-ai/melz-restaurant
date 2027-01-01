@@ -7,9 +7,11 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart' as ll;
 import '../../../core/constants/app_colors.dart';
+import '../../../core/constants/app_permissions.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/constants/map_config.dart';
 import '../../../core/models/delivery_zone_model.dart';
+import '../../../core/providers/auth_provider.dart';
 import '../../../core/providers/delivery_zone_provider.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../../../core/services/delivery_integration_service.dart';
@@ -20,6 +22,7 @@ import '../../../shared/widgets/loading_widget.dart';
 import '../../../shared/utils/format_utils.dart';
 import '../../../shared/widgets/admin_action_widgets.dart';
 import '../widgets/admin_nav_list.dart';
+import 'admin_delivery_integration_screen.dart';
 import '../widgets/settings_form.dart';
 
 class AdminDeliveryZonesScreen extends ConsumerWidget {
@@ -99,12 +102,18 @@ class AdminDeliveryZonesScreen extends ConsumerWidget {
     final zonesAsync = ref.watch(deliveryZonesProvider);
     final zones = zonesAsync.valueOrNull ?? const <DeliveryZone>[];
 
+    // صفحة التوصيل كلها: نظام المناديب والمناطق لصلاحية التوصيل، وربط الشركة لصلاحية الإعدادات
+    final user = ref.watch(authProvider);
+    final canZones = user?.hasPermission(Perm.delivery) ?? false;
+    final canCompany = user?.hasPermission(Perm.settings) ?? false;
+    final zonesOn = canZones && settings.deliveryEnabled;
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('التوصيل'),
-        leading: const AdminBackButton('/admin/advanced'),
+        leading: const AdminBackButton('/admin/more'),
         actions: [
-          if (settings.deliveryEnabled)
+          if (zonesOn)
             IconButton(
               onPressed: () => showDialog(context: context, builder: (_) => const _ZoneDialog()),
               icon: Icon(Icons.add_location_alt),
@@ -115,63 +124,71 @@ class AdminDeliveryZonesScreen extends ConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          // تفعيل التوصيل (نُقل من شاشة الإعدادات العامة — إعداد يخص التوصيل تحديداً)
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: AppColors.cardBackground,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: Colors.black.withOpacity(0.06)),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('تفعيل التوصيل',
-                          style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.w600)),
-                    ],
+          if (canZones) ...[
+            const SettingsSectionTitle(title: 'نظام المناديب', icon: Icons.delivery_dining_outlined),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: AppColors.cardBackground,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: Colors.black.withOpacity(0.06)),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('تفعيل التوصيل',
+                            style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.w600)),
+                      ],
+                    ),
                   ),
-                ),
-                Switch(
-                  value: settings.deliveryEnabled,
-                  activeColor: AppColors.purple,
-                  onChanged: _updateDeliveryEnabled,
-                ),
-              ],
+                  Switch(
+                    value: settings.deliveryEnabled,
+                    activeColor: AppColors.purple,
+                    onChanged: _updateDeliveryEnabled,
+                  ),
+                ],
+              ),
             ),
-          ),
-          // بقية إعدادات التوصيل لا أثر لها وهو متوقف
-          if (settings.deliveryEnabled) ...[
-            const SizedBox(height: 20),
-            const SettingsSectionTitle(title: 'المناديب', icon: Icons.delivery_dining_outlined),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                TypeChip(
-                  label: 'النظام الكامل',
-                  icon: Icons.phonelink_setup_outlined,
-                  selected: settings.driverSystemMode == 'full',
-                  onTap: () => _updateDriverSystem(context, 'full'),
-                ),
-                TypeChip(
-                  label: 'مناديب عبر واتساب',
-                  icon: Icons.chat_outlined,
-                  selected: settings.driverSystemMode == 'whatsapp',
-                  onTap: () => _updateDriverSystem(context, 'whatsapp'),
-                ),
-                TypeChip(
-                  label: 'مناديب شركة التوصيل',
-                  icon: Icons.local_shipping_outlined,
-                  selected: settings.driverSystemMode == 'company',
-                  onTap: () => _updateDriverSystem(context, 'company'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 20),
-
+            // بقية إعدادات التوصيل لا أثر لها وهو متوقف
+            if (settings.deliveryEnabled) ...[
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  TypeChip(
+                    label: 'النظام الكامل',
+                    icon: Icons.phonelink_setup_outlined,
+                    selected: settings.driverSystemMode == 'full',
+                    onTap: () => _updateDriverSystem(context, 'full'),
+                  ),
+                  TypeChip(
+                    label: 'مناديب عبر واتساب',
+                    icon: Icons.chat_outlined,
+                    selected: settings.driverSystemMode == 'whatsapp',
+                    onTap: () => _updateDriverSystem(context, 'whatsapp'),
+                  ),
+                  TypeChip(
+                    label: 'مناديب شركة التوصيل',
+                    icon: Icons.local_shipping_outlined,
+                    selected: settings.driverSystemMode == 'company',
+                    onTap: () => _updateDriverSystem(context, 'company'),
+                  ),
+                ],
+              ),
+            ],
+          ],
+          if (canCompany) ...[
+            if (canZones) const SizedBox(height: 24),
+            const SettingsSectionTitle(title: 'ربط الشركة', icon: Icons.local_shipping_outlined),
+            const DeliveryIntegrationSection(),
+          ],
+          if (zonesOn) ...[
+            const SizedBox(height: 24),
+            const SettingsSectionTitle(title: 'المناطق والرسوم', icon: Icons.map_outlined),
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(

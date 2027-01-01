@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/config/tenant.dart';
 import '../../../core/constants/app_colors.dart';
-import '../../../core/constants/app_permissions.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/models/settings_model.dart';
 import '../../../core/providers/settings_provider.dart';
@@ -15,30 +14,6 @@ import '../../../shared/widgets/loading_widget.dart';
 import '../../customer/screens/delivery_location_picker_screen.dart';
 import '../widgets/admin_nav_list.dart';
 import '../widgets/settings_form.dart';
-
-class AdminSettingsScreen extends StatelessWidget {
-  const AdminSettingsScreen({super.key});
-
-  static final List<AdminNavItem> _items = [
-    (icon: Icons.storefront_outlined, label: 'معلومات المطعم', route: '/admin/settings/restaurant', perm: Perm.settings),
-    (icon: Icons.payments_outlined, label: 'طرق الدفع', route: '/admin/settings/orders', perm: Perm.settings),
-    if (Tenant.onlinePaymentsAvailable)
-      (icon: Icons.send_outlined, label: 'تنبيهات تيليجرام', route: '/admin/telegram', perm: Perm.settings),
-    (icon: Icons.delivery_dining_outlined, label: 'ربط التوصيل', route: '/admin/settings/delivery', perm: Perm.settings),
-    (icon: Icons.sports_esports_outlined, label: 'لعبة الانتظار', route: '/admin/settings/game', perm: Perm.settings),
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text(AppStrings.settings),
-        leading: const AdminBackButton('/admin/more'),
-      ),
-      body: AdminNavList(items: _items),
-    );
-  }
-}
 
 // ─── معلومات المطعم ─────────────────────────────────────────────────────────
 
@@ -116,7 +91,7 @@ class _AdminRestaurantInfoScreenState extends ConsumerState<AdminRestaurantInfoS
     return Scaffold(
       appBar: AppBar(
         title: const Text('معلومات المطعم'),
-        leading: const AdminBackButton('/admin/settings'),
+        leading: const AdminBackButton('/admin/more'),
       ),
       body: !_isLoaded
           ? const LoadingWidget()
@@ -271,7 +246,7 @@ class _AdminOrderSettingsScreenState extends ConsumerState<AdminOrderSettingsScr
     return Scaffold(
       appBar: AppBar(
         title: const Text('طرق الدفع'),
-        leading: const AdminBackButton('/admin/settings'),
+        leading: const AdminBackButton('/admin/more'),
       ),
       body: !_isLoaded
           ? const LoadingWidget()

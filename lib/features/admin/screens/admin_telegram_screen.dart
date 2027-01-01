@@ -90,7 +90,7 @@ class _AdminTelegramScreenState extends State<AdminTelegramScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('تنبيهات تيليجرام'),
-        leading: const AdminBackButton('/admin/settings'),
+        leading: const AdminBackButton('/admin/more'),
         actions: [
           IconButton(
             tooltip: 'تحديث',

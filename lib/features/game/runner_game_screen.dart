@@ -77,7 +77,7 @@ class _RunnerGameScreenState extends ConsumerState<RunnerGameScreen> {
         context.pop();
       } else {
         context.go(widget.demo
-            ? '/admin/settings'
+            ? '/admin/more'
             : widget.free
                 ? '/home'
                 : '/track/${widget.orderId}');

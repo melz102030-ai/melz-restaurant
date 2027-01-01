@@ -6,6 +6,7 @@ import '../../../core/models/work_shift_model.dart';
 import '../../../core/services/settings_service.dart';
 import '../../../shared/widgets/app_button.dart';
 import '../../../shared/widgets/loading_widget.dart';
+import '../widgets/admin_nav_list.dart';
 
 Future<String?> _pickTimeString(BuildContext context, String initial) async {
   final parts = initial.split(':');
@@ -159,7 +160,7 @@ class _AdminWorkingHoursScreenState extends ConsumerState<AdminWorkingHoursScree
       return Scaffold(
         appBar: AppBar(
           title: const Text('ساعات العمل'),
-          automaticallyImplyLeading: false,
+          leading: const AdminBackButton('/admin/more'),
           actions: [
             TextButton.icon(
               onPressed: _startEdit,
