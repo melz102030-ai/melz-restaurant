@@ -442,6 +442,10 @@ export function distanceKm(lat1, lng1, lat2, lng2) {
   return (EARTH_RADIUS_M * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))) / 1000;
 }
 
+// الرسالة نفسها لنطاقاتنا بالخط المستقيم ولمسافة شركة التوصيل بالطريق (delivery.js)
+export const outsideServiceArea = () =>
+  new OrderRejected("outside-service-area", "عذراً، موقعك خارج نطاق التوصيل المتاح");
+
 function resolveDelivery(settings, zones, lat, lng) {
   const flatFee = Number(settings.deliveryFee ?? 10);
   const hasLocation = settings.restaurantLat != null && settings.restaurantLng != null;
@@ -452,7 +456,7 @@ function resolveDelivery(settings, zones, lat, lng) {
   const sorted = [...zones].sort((a, b) => Number(a.maxDistanceKm ?? 0) - Number(b.maxDistanceKm ?? 0));
   const zone = sorted.find((z) => distance <= Number(z.maxDistanceKm ?? 0));
   if (!zone) {
-    throw new OrderRejected("outside-service-area", "عذراً، موقعك خارج نطاق التوصيل المتاح");
+    throw outsideServiceArea();
   }
   return { fee: Number(zone.fee ?? 0), zoneId: zone.id, zoneName: zone.name ?? "" };
 }

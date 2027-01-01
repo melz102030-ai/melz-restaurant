@@ -4,7 +4,9 @@ import assert from "node:assert/strict";
 import {
   applyStatus, cancelDelivery, collection, createPayload, deliveryConfig, dispatchOrder, driverDetails, formatPhone,
   processDeliverySettings, processDeliverySync, processDeliveryWebhook, runDeliveryCheck, MAX_ATTEMPTS,
+  alshrouqClient, checkCoverage, coverageMaxKm, COVERAGE_TTL_MS, memoCache, processCoverage, rateFromResponse, RATE_TIMEOUT_MS, withRoute,
 } from "./delivery.js";
+import { OrderRejected } from "./pricing.js";
 
 const NOW = new Date("2026-12-30T18:00:00Z");
 const CFG = { baseUrl: "https://staging.example/api/integration/", branchId: 9999927653021, token: "tok_abcdefgh" };
@@ -621,4 +623,153 @@ test("موجود عندهم مسبقاً ثم ألغيناه: تنبيه واح�
   assert.deepEqual(await cancelDelivery(store.s.orders.get("ord1"), { store, client: fakeClient(), now: NOW }), { alerted: true });
   assert.deepEqual(await cancelDelivery(store.s.orders.get("ord1"), { store, client: fakeClient(), now: NOW }), { skipped: true });
   assert.equal(store.s.events.length, 1);
+});
+
+// ─── نطاق التوصيل بالمسافة الفعلية بالطريق (get-rate) ───────────────────────
+
+const rateOk = (distance, fees = "18.11") => ({
+  ok: true, status: 200, message: "ok",
+  data: { status: true, message: "ok", data: { distance, fees, extra_fees: 0, total_fees: fees } },
+});
+function rateClient(reply) {
+  const calls = [];
+  return {
+    calls,
+    rate: async (lat, lng) => {
+      calls.push({ lat, lng });
+      return typeof reply === "function" ? reply(lat, lng) : reply;
+    },
+  };
+}
+const companyStore = (over) => memory([], over);
+const at = (lat = 24.7136, lng = 46.6753) => ({ lat, lng });
+
+test("نطاق الطريق: get-rate برقم الفرع رقماً والموقع، والمهلة تقطع الاتصال", async () => {
+  const seen = [];
+  const client = alshrouqClient(CFG, async (url, init) => {
+    seen.push({ url, body: JSON.parse(init.body), signal: init.signal });
+    return new Response(JSON.stringify(rateOk(13.2).data), { status: 200 });
+  });
+  const res = await client.rate(24.7, 46.6);
+  assert.equal(seen[0].url, `${CFG.baseUrl}${CFG.token}/orders/get-rate`);
+  assert.deepEqual(seen[0].body, { pickup_id: 9999927653021, delivery_lat: 24.7, delivery_lng: 46.6 });
+  assert.ok(seen[0].signal, "الاتصال بمهلة");
+  assert.deepEqual(rateFromResponse(res), { distanceKm: 13.2, fees: 18.11, extraFees: 0, totalFees: 18.11 });
+
+  // لا يرد أبداً: بعد المهلة يرجع «timeout» ولا يرمي، ويُقطع الاتصال
+  let aborted = false;
+  const slow = alshrouqClient(CFG, (url, init) => new Promise((_, reject) => {
+    init.signal.addEventListener("abort", () => { aborted = true; reject(new Error("aborted")); });
+  }));
+  const late = await slow.rate(24.7, 46.6, 20);
+  assert.equal(late.ok, false);
+  assert.equal(late.message, "timeout");
+  assert.ok(aborted);
+  assert.equal(RATE_TIMEOUT_MS, 4000);
+});
+
+test("نطاق الطريق: أقل من 15 مغطى، و15 تماماً مغطى، وأكثر منها خارج النطاق", async () => {
+  for (const [distance, covered] of [[13, true], [15, true], ["15.00", true], [15.01, false], [27.4, false]]) {
+    const out = await checkCoverage(at(), { store: companyStore(), client: rateClient(rateOk(distance)), maxKm: 15 });
+    assert.equal(out.covered, covered, String(distance));
+    assert.equal(out.distanceKm, Number(distance));
+  }
+  const out = await checkCoverage(at(), { store: companyStore(), client: rateClient(rateOk(13)) });
+  assert.deepEqual(out, { covered: true, distanceKm: 13, fees: 18.11, extraFees: 0, totalFees: 18.11 });
+  // المتغير ALSHROUQ_MAX_KM، وبدونه أو بقيمة غير صالحة 15
+  assert.equal(coverageMaxKm({}), 15);
+  assert.equal(coverageMaxKm({ ALSHROUQ_MAX_KM: "12" }), 12);
+  assert.equal(coverageMaxKm({ ALSHROUQ_MAX_KM: "abc" }), 15);
+  assert.equal(coverageMaxKm({ ALSHROUQ_MAX_KM: "0" }), 15);
+  const strict = await checkCoverage(at(), { store: companyStore(), client: rateClient(rateOk(13)), maxKm: 12 });
+  assert.equal(strict.covered, false);
+});
+
+test("نطاق الطريق: خطؤهم أو بطؤهم أو رد غريب «غير معروف»، ولا يرمي", async () => {
+  const cases = [
+    [{ ok: false, status: 401, data: { message: "Invalid token" }, message: "Invalid token" }, "http-401"],
+    [{ ok: false, status: 422, data: { status: false, message: "Pickup not found" }, message: "Pickup not found" }, "http-422"],
+    [{ ok: true, status: 200, data: { status: false, message: "Unactive branch" }, message: "Unactive branch" }, "http-200"],
+    [{ ok: false, status: 0, data: {}, message: "timeout" }, "timeout"],
+    [{ ok: false, status: 0, data: {}, message: "network" }, "network"],
+    [{ ok: true, status: 200, data: {}, message: "" }, "invalid-response"],
+    [{ ok: true, status: 200, data: { status: true, data: { distance: "abc" } }, message: "" }, "invalid-response"],
+    [{ ok: true, status: 200, data: { status: true, data: { distance: null } }, message: "" }, "invalid-response"],
+    [{ ok: true, status: 200, data: { status: true, data: { distance: -3 } }, message: "" }, "invalid-response"],
+    [{ ok: true, status: 200, data: "<html>", message: "" }, "invalid-response"],
+  ];
+  for (const [reply, reason] of cases) {
+    const out = await checkCoverage(at(), { store: companyStore(), client: rateClient(reply) });
+    assert.deepEqual(out, { unknown: true, reason }, reason);
+  }
+  const thrower = { rate: async () => { throw new Error("boom"); } };
+  assert.deepEqual(await checkCoverage(at(), { store: companyStore(), client: thrower }), { unknown: true, reason: "error" });
+  // تعذّر قراءة إعدادنا أيضاً لا يوقف الطلب
+  const broken = { ...companyStore(), getDeliverySettings: async () => { throw new Error("firestore down"); } };
+  assert.deepEqual(await checkCoverage(at(), { store: broken, client: rateClient(rateOk(40)) }), { unknown: true, reason: "settings" });
+});
+
+test("نطاق الطريق: لا سؤال خارج وضع الشركة، أو بربط مطفأ، أو بلا إعداد", async () => {
+  const client = rateClient(rateOk(40));
+  assert.deepEqual(await checkCoverage(at(), { store: companyStore({ mode: "full" }), client }), { skipped: true });
+  assert.deepEqual(await checkCoverage(at(), { store: companyStore({ mode: "whatsapp" }), client }), { skipped: true });
+  assert.deepEqual(await checkCoverage(at(), { store: companyStore({ enabled: false }), client }), { skipped: true });
+  assert.deepEqual(await checkCoverage(at(), { store: companyStore(), client: null }), { skipped: true });
+  // إعداد المطعم المقروء عند الطلب يُستعمل كما هو
+  assert.deepEqual(await checkCoverage(at(), { store: companyStore(), settings: { driverSystemMode: "full" }, client }), { skipped: true });
+  assert.equal(client.calls.length, 0);
+});
+
+test("نطاق الطريق: الموقع نفسه سؤال واحد في 10 دقائق، والفشل لا يُحفظ", async () => {
+  let clock = 0;
+  const cache = memoCache(COVERAGE_TTL_MS, () => clock);
+  const client = rateClient(rateOk(9));
+  const ctx = { store: companyStore(), client, cache };
+  await checkCoverage(at(24.71361, 46.67531), ctx);
+  const again = await checkCoverage(at(24.71364, 46.67529), ctx);
+  assert.equal(again.covered, true);
+  assert.equal(client.calls.length, 1, "الفرق أقل من الخانة الرابعة");
+  await checkCoverage(at(24.7200, 46.6753), ctx);
+  assert.equal(client.calls.length, 2, "موقع آخر");
+  clock = COVERAGE_TTL_MS + 1;
+  await checkCoverage(at(24.71361, 46.67531), ctx);
+  assert.equal(client.calls.length, 3, "بعد انتهاء المدة");
+  assert.equal(COVERAGE_TTL_MS, 10 * 60_000);
+
+  const failing = rateClient({ ok: false, status: 0, data: {}, message: "timeout" });
+  const ctx2 = { store: companyStore(), client: failing, cache: memoCache(COVERAGE_TTL_MS, () => 0) };
+  await checkCoverage(at(25, 46), ctx2);
+  await checkCoverage(at(25, 46), ctx2);
+  assert.equal(failing.calls.length, 2);
+});
+
+test("نطاق الطريق عند الطلب: خارج المسافة يُرفض برسالة النطاق، والمغطى تُحفظ مسافته ورسومهم", () => {
+  const priced = { orderType: "delivery", total: 50 };
+  assert.throws(
+    () => withRoute(priced, { covered: false, distanceKm: 22 }, NOW),
+    (e) => e instanceof OrderRejected && e.code === "outside-service-area" && e.message === "عذراً، موقعك خارج نطاق التوصيل المتاح",
+  );
+  const routed = withRoute(priced, { covered: true, distanceKm: 13, fees: 18.11, extraFees: 0, totalFees: 18.11 }, NOW);
+  assert.deepEqual(routed.deliveryRoute, { distanceKm: 13, fees: 18.11, extraFees: 0, totalFees: 18.11, checkedAt: NOW.toISOString() });
+  assert.equal(routed.total, 50, "لا يمس المال");
+  assert.deepEqual(withRoute(priced, { unknown: true, reason: "timeout" }, NOW), priced);
+  assert.deepEqual(withRoute(priced, { skipped: true }, NOW), priced);
+});
+
+test("نطاق الطريق للعميل: مغطى أو لا مع المسافة، بلا رسوم، وغير المعروف مغطى", async () => {
+  const ctx = (reply, over) => ({ store: companyStore(over), client: rateClient(reply) });
+  const inside = await processCoverage({ lat: 24.71, lng: 46.67 }, ctx(rateOk(13)));
+  assert.deepEqual(inside, { status: 200, body: { covered: true, distanceKm: 13 } });
+  const outside = await processCoverage({ lat: 24.71, lng: 46.67 }, ctx(rateOk(16.4)));
+  assert.deepEqual(outside, { status: 200, body: { covered: false, distanceKm: 16.4 } });
+  const down = await processCoverage({ lat: 24.71, lng: 46.67 }, ctx({ ok: false, status: 401, data: {}, message: "" }));
+  assert.deepEqual(down, { status: 200, body: { covered: true, unknown: true } });
+  const own = await processCoverage({ lat: 24.71, lng: 46.67 }, ctx(rateOk(40), { mode: "full" }));
+  assert.deepEqual(own, { status: 200, body: { covered: true, unknown: true } });
+  for (const bad of [{}, { lat: "24.7", lng: 46 }, { lat: 91, lng: 46 }, { lat: 24, lng: 181 }, { lat: 0, lng: 0 }, { lat: NaN, lng: 46 }, null]) {
+    assert.equal((await processCoverage(bad, ctx(rateOk(1)))).status, 400, JSON.stringify(bad));
+  }
+  for (const r of [inside, outside, down]) {
+    assert.ok(!JSON.stringify(r.body).match(/fee/i), "لا رسوم للعميل");
+  }
 });

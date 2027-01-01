@@ -36,7 +36,7 @@ import {
 import { handleUpdate, processTelegramSettings, quotaDayStart, runAlerts, sendOnceAlert, validWebhook } from "./telegram.js";
 import {
   alshrouqClient, deliveryConfig, isStagingProvider, processDeliverySettings, processDeliverySync, processDeliveryTrack, processDeliveryWebhook,
-  runDeliveryCheck,
+  runDeliveryCheck, checkCoverage, coverageMaxKm, COVERAGE_TTL_MS, memoCache, processCoverage, validLocation, withRoute,
 } from "./delivery.js";
 
 const CORS_HEADERS = {
@@ -491,9 +491,10 @@ async function handleCreateOrder(request, env) {
     }
 
     const context = await loadOrderContext(env, adminToken, body, uid);
-    const priced = priceOrder({ request: body, ...context });
+    const basePriced = priceOrder({ request: body, ...context });
 
-    if (body.dryRun === true) return json({ dryRun: true, ...priced });
+    if (body.dryRun === true) return json({ dryRun: true, ...basePriced });
+    const priced = await routeChecked(env, adminToken, context.settings, basePriced);
 
     const now = new Date();
     const { orderId, orderNumber, existing } = await commitOrder(
@@ -891,7 +892,8 @@ async function handleCreateCheckout(request, env) {
       }, 429);
     }
     const context = await loadOrderContext(env, adminToken, body, uid);
-    const priced = priceOrder({ request: body, ...context, allowOnline: true });
+    // خارج مسافة شركة التوصيل يُرفض هنا، قبل أي جلسة دفع
+    const priced = await routeChecked(env, adminToken, context.settings, priceOrder({ request: body, ...context, allowOnline: true }));
     const key = await cartKey(priced);
     // دفع ثم أغلق الصفحة فبقيت سلته: يُسأل قبل أن يدفعها مرة ثانية، والقرار له
     const repeat = body.confirmRepeat === true ? null : findRepeatOrder(mine, key, new Date());
@@ -1259,6 +1261,50 @@ async function handleDeliveryTrack(request, env) {
   } catch (e) {
     console.error("delivery-track-failed", String(e).slice(0, 200));
     return json({ active: false });
+  }
+}
+
+// ─── نطاق التوصيل بالطريق (وضع شركة التوصيل) ───────────────────────────────
+// ذاكرة 10 دقائق لكل موقع في نسخة العامل، فلا يتكرر سؤالهم عن الموقع نفسه
+const coverageCache = memoCache(COVERAGE_TTL_MS);
+const coverageContext = (env, store, settings) => {
+  const cfg = deliveryConfig(env);
+  return { store, settings, client: cfg ? alshrouqClient(cfg) : null, cache: coverageCache, maxKm: coverageMaxKm(env) };
+};
+
+// طلب التوصيل: ما بعد المسافة المسموحة بالطريق يُرفض قبل الحفظ وقبل أي دفع، والمغطى تُحفظ
+// مسافته ورسومهم للموظفين. تعذّر سؤالهم لا يوقف الطلب
+async function routeChecked(env, adminToken, settings, priced) {
+  if (priced.orderType !== "delivery") return priced;
+  const store = firestoreStore(env, Promise.resolve(adminToken));
+  const out = await checkCoverage({ lat: priced.deliveryLat, lng: priced.deliveryLng }, coverageContext(env, store, settings));
+  if (out.unknown) console.warn("delivery-coverage-unknown", out.reason);
+  return withRoute(priced, out, new Date());
+}
+
+// العميل عند تأكيد موقعه على الخريطة. أي خطأ هنا يعني «مغطى»، والفحص الحاسم عند إرسال الطلب
+async function handleDeliveryCoverage(request, env) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: "invalid-body" }, 400);
+  }
+  if (!validLocation(body?.lat, body?.lng)) return json({ error: "invalid-location" }, 400);
+  const idToken = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "").trim();
+  const uid = idToken ? decodeUid(idToken) : null;
+  if (!uid || !/^[\w-]+$/.test(uid)) return json({ error: "unauthenticated" }, 401);
+  try {
+    // قراءة ملفه بتوكنه تجعل Firestore تتحقق من التوقيع، كما في إنشاء الطلب
+    const profileRes = await fsFetch(env, idToken, `/users/${uid}`);
+    if (profileRes.status === 401 || profileRes.status === 403) return json({ error: "unauthenticated" }, 401);
+    if (!profileRes.ok && profileRes.status !== 404) return json({ covered: true, unknown: true });
+    const store = firestoreStore(env, () => getFirestoreAdminToken(env));
+    const { status, body: out } = await processCoverage(body, coverageContext(env, store, null));
+    return json(out, status);
+  } catch (e) {
+    console.error("delivery-coverage-failed", String(e).slice(0, 200));
+    return json({ covered: true, unknown: true });
   }
 }
 
@@ -2213,6 +2259,7 @@ export default {
     if (url.pathname === "/delivery/settings") return handleDeliveryStaff(request, env, processDeliverySettings);
     if (url.pathname === "/delivery/alshrouq/webhook") return handleDeliveryWebhook(request, env);
     if (url.pathname === "/delivery/track") return handleDeliveryTrack(request, env);
+    if (url.pathname === "/delivery/coverage") return handleDeliveryCoverage(request, env);
     return json({ error: "not-found" }, 404);
   },
 

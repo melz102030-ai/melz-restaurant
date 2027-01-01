@@ -4,6 +4,7 @@
 // والمدفوع مسبقاً بصفر. ولا يمس أي حقل مالي في الطلب.
 // المخزن والاتصال بهم يُمرَّران، فتُختبر بلا Firestore ولا شبكة.
 import { hasAdminPermission } from "./staff.js";
+import { outsideServiceArea } from "./pricing.js";
 
 const reply = (status, body) => ({ status, body });
 const ID_RE = /^[\w-]{1,128}$/;
@@ -125,14 +126,16 @@ export function createPayload(order, cfg, clientId = order.id) {
 
 // ─── الاتصال بهم ────────────────────────────────────────────────────────────
 // المفتاح جزء من الرابط، فلا يُكتب الرابط ولا نص الرد الخام في السجل
+// timeoutMs: مهلة للاتصال كله (الرد وقراءته). بعدها يُقطع ويرجع كانقطاع الشبكة (message "timeout")
 export function alshrouqClient(cfg, fetchImpl = fetch) {
-  const call = async (path, body) => {
+  const send = async (path, body, signal) => {
     let res;
     try {
       res = await fetchImpl(`${cfg.baseUrl}${cfg.token}/${path}`, {
         method: "POST",
         headers: { Accept: "application/json", "Content-Type": "application/json" },
         body: JSON.stringify(body),
+        ...(signal ? { signal } : {}),
       });
     } catch {
       return { ok: false, status: 0, data: {}, message: "network" };
@@ -146,11 +149,30 @@ export function alshrouqClient(cfg, fetchImpl = fetch) {
     const message = clip(data?.message ?? data?.error ?? (typeof data?.errors === "string" ? data.errors : ""), 160);
     return { ok: res.ok, status: res.status, data: data ?? {}, message };
   };
+  const call = async (path, body, timeoutMs = 0) => {
+    if (!(timeoutMs > 0)) return send(path, body);
+    const ctrl = new AbortController();
+    let timer;
+    const late = new Promise((resolve) => {
+      timer = setTimeout(() => {
+        ctrl.abort();
+        resolve({ ok: false, status: 0, data: {}, message: "timeout" });
+      }, timeoutMs);
+    });
+    try {
+      return await Promise.race([send(path, body, ctrl.signal), late]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
   return {
     create: (body) => call("orders/create", body),
     cancel: (orderId, reason) => call("orders/cancel", { order_id: String(orderId), cancellation_reason: reason }),
     get: (orderId) => call("orders/get", { order_id: Number(orderId) }),
     track: (orderId) => call("orders/track-order", { order_id: Number(orderId) }),
+    // المسافة الفعلية بالطريق من الفرع إلى العميل ورسومهم، بلا إنشاء طلب
+    rate: (lat, lng, timeoutMs = RATE_TIMEOUT_MS) =>
+      call("orders/get-rate", { pickup_id: cfg.branchId, delivery_lat: lat, delivery_lng: lng }, timeoutMs),
   };
 }
 
@@ -688,4 +710,113 @@ export async function processDeliveryTrack(order, { client, cache, etaUnit, now 
     await cache.put(d.ref, live);
   }
   return trackingView(order, live, { etaUnit, now });
+}
+
+// ─── نطاق التوصيل بالمسافة الفعلية بالطريق ──────────────────────────────────
+// شركة التوصيل تعطي المسافة بالطريق من الفرع ورسومها (get-rate)، ولا تقول «خارج النطاق»:
+// فريقها يراجع يدوياً ما فوق 15 كم، فنرفضه نحن. في وضع الشركة وحده. خطؤهم أو بطؤهم لا يوقف
+// العميل: النتيجة «غير معروفة» فيكمل الطلب، ونطاقاتنا بالخط المستقيم تبقى سارية كما هي
+export const RATE_TIMEOUT_MS = 4_000;
+export const COVERAGE_TTL_MS = 10 * 60_000;
+export const DEFAULT_MAX_KM = 15;
+
+export function coverageMaxKm(env) {
+  const n = Number(env?.ALSHROUQ_MAX_KM);
+  return env?.ALSHROUQ_MAX_KM != null && Number.isFinite(n) && n > 0 ? n : DEFAULT_MAX_KM;
+}
+
+export const validLocation = (lat, lng) =>
+  typeof lat === "number" && typeof lng === "number" && Number.isFinite(lat) && Number.isFinite(lng) &&
+  Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && !(lat === 0 && lng === 0);
+
+// الموقع نفسه تقريباً (4 خانات، نحو 11 متراً) يأخذ جواباً واحداً في مدة الذاكرة
+export const coverageKey = (lat, lng) => `${lat.toFixed(4)},${lng.toFixed(4)}`;
+
+// ذاكرة بمدة صلاحية لكل نسخة من العامل (Cache API لا يعمل على workers.dev)
+export function memoCache(ttlMs, clock = Date.now, max = 500) {
+  const memo = new Map();
+  return {
+    get: async (key) => {
+      const hit = memo.get(key);
+      return hit && clock() - hit.at < ttlMs ? hit.value : undefined;
+    },
+    put: async (key, value) => {
+      if (memo.size >= max) memo.clear();
+      memo.set(key, { at: clock(), value });
+    },
+  };
+}
+
+const money = (v) => {
+  const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
+  return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : null;
+};
+
+// ردّهم الناجح { status: true, data: { distance, fees, extra_fees, total_fees } }، وإلا null
+export function rateFromResponse(res) {
+  if (!res?.ok || res.data?.status === false) return null;
+  const d = res.data?.data;
+  if (!d || typeof d !== "object") return null;
+  const distanceKm = money(d.distance);
+  if (distanceKm === null) return null;
+  return { distanceKm, fees: money(d.fees), extraFees: money(d.extra_fees), totalFees: money(d.total_fees) };
+}
+
+const rateFailure = (res) => {
+  if (!res) return "error";
+  if (res.message === "timeout") return "timeout";
+  if (res.status === 0) return "network";
+  if (!res.ok || res.data?.status === false) return `http-${res.status}`;
+  return "invalid-response";
+};
+
+// settings: إعداد المطعم إن كان مقروءاً (عند الطلب)، وإلا يُقرأ هنا
+export async function coverageActive({ store, settings }) {
+  if (!companyMode(settings ?? (await store.getSettings()))) return false;
+  return (await store.getDeliverySettings())?.enabled === true;
+}
+
+// { covered, distanceKm, fees, extraFees, totalFees } أو { unknown, reason } أو { skipped }.
+// skipped وunknown يُعاملان كمغطى
+export async function checkCoverage({ lat, lng }, { store, settings, client, cache, maxKm = DEFAULT_MAX_KM }) {
+  if (!client) return { skipped: true };
+  try {
+    if (!(await coverageActive({ store, settings }))) return { skipped: true };
+  } catch {
+    return { unknown: true, reason: "settings" };
+  }
+  if (!validLocation(lat, lng)) return { unknown: true, reason: "invalid-location" };
+  const key = coverageKey(lat, lng);
+  let rate = cache ? await cache.get(key) : undefined;
+  if (!rate) {
+    let res = null;
+    try {
+      res = await client.rate(lat, lng);
+    } catch {
+      res = null;
+    }
+    rate = rateFromResponse(res);
+    if (!rate) return { unknown: true, reason: rateFailure(res) };
+    if (cache) await cache.put(key, rate);
+  }
+  return { covered: rate.distanceKm <= maxKm, ...rate };
+}
+
+// عند إنشاء الطلب: خارج المسافة يُرفض برسالة نطاقاتنا نفسها، والمغطى تُحفظ مسافته ورسومهم
+// للموظفين (deliveryRoute). غير المعروف يكمل بلا حفظ
+export function withRoute(priced, result, now) {
+  if (result?.covered === false) throw outsideServiceArea();
+  if (result?.covered !== true) return priced;
+  const { distanceKm, fees, extraFees, totalFees } = result;
+  return { ...priced, deliveryRoute: { distanceKm, fees, extraFees, totalFees, checkedAt: now.toISOString() } };
+}
+
+// للعميل عند تأكيد موقعه: مغطى أو لا، والمسافة. بلا رسومهم. غير المعروف مغطى
+export async function processCoverage(body, ctx) {
+  const lat = body?.lat;
+  const lng = body?.lng;
+  if (!validLocation(lat, lng)) return reply(400, { error: "invalid-location" });
+  const out = await checkCoverage({ lat, lng }, ctx);
+  if (typeof out.covered === "boolean") return reply(200, { covered: out.covered, distanceKm: out.distanceKm });
+  return reply(200, { covered: true, unknown: true });
 }

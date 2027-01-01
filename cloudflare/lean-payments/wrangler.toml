@@ -20,6 +20,8 @@ ADMIN_URL = "https://melz-admin.vercel.app"
 # ربط التوصيل مع الشروق (D-050). لا يعمل حتى يُضاف رقم الفرع الحقيقي هنا (ALSHROUQ_BRANCH_ID)
 # والسران ALSHROUQ_TOKEN وALSHROUQ_WEBHOOK_TOKEN في Cloudflare، ثم يُشغَّل من الإدارة
 ALSHROUQ_BASE_URL = "https://alshrouqdelivery.com/api/integration/"
+# أقصى مسافة توصيل بالطريق (كم) في وضع شركة التوصيل: ما بعدها يُرفض عند اختيار الموقع وعند الطلب
+ALSHROUQ_MAX_KM = "15"
 
 # مطعم كبابجي: نفس الكود بمشروعه وتخزينه. ينشر بـ: npx wrangler deploy --env kababjik
 # (المتغيرات والتخزين لا تُورث بين البيئات في wrangler، فتُعرَّف كاملة هنا)
@@ -68,6 +70,7 @@ ONLINE_PAYMENTS = "test"
 # ربط التوصيل على بيئة التجربة عند الشروق وفرعها التجريبي (D-050). السران في Cloudflare
 ALSHROUQ_BASE_URL = "https://staging.alshrouqsse.org/api/integration/"
 ALSHROUQ_BRANCH_ID = "9999927653021"
+ALSHROUQ_MAX_KM = "15"
 # وحدة الوقت المتوقع عندهم غير مؤكدة في توثيقهم: تُجرَّب هنا بالدقائق، ولا تُضبط في الإنتاج قبل تأكيدها
 ALSHROUQ_ETA_UNIT = "minutes"
 # تجربة الإشعارات: لا سؤال دوري عن حالة الطلب عندهم، فكل تغيير يأتي من إشعاراتهم وحدها.
