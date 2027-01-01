@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
+import 'package:go_router/go_router.dart';
 import 'package:uuid/uuid.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_strings.dart';
@@ -11,6 +12,7 @@ import '../../../core/models/menu_item_model.dart';
 import '../../../core/models/option_group_model.dart';
 import '../../../core/services/menu_service.dart';
 import '../../../core/services/cloudinary_service.dart';
+import '../../../core/services/excel_import_service.dart';
 import '../../../features/customer/providers/menu_provider.dart';
 import '../../../core/providers/app_theme_provider.dart';
 import '../../../shared/utils/async_utils.dart';
@@ -45,12 +47,35 @@ class _MenuManagementScreenState extends ConsumerState<MenuManagementScreen>
     super.dispose();
   }
 
+  // كل الأصناف بصيغة ملف الاستيراد نفسها، فيُعدَّل الملف ويُستورد
+  Future<void> _exportExcel() async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final items = await ref.read(adminMenuItemsProvider.future);
+      final categories = await ref.read(adminCategoriesProvider.future);
+      ExcelImportService.downloadMenu(categories, items);
+    } catch (e) {
+      debugPrint('menu-export: $e');
+      messenger.showSnackBar(const SnackBar(
+          content: Text('تعذّر تصدير القائمة، حاول مجدداً'), backgroundColor: AppColors.error));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final wide = MediaQuery.sizeOf(context).width >= 700;
+    Widget action(IconData icon, String label, VoidCallback onPressed) => wide
+        ? TextButton.icon(onPressed: onPressed, icon: Icon(icon, size: 18), label: Text(label))
+        : IconButton(onPressed: onPressed, icon: Icon(icon), tooltip: label);
     return Scaffold(
       appBar: AppBar(
         title: const Text(AppStrings.menuManagement),
         automaticallyImplyLeading: false,
+        actions: [
+          action(Icons.file_download_outlined, 'تصدير Excel', _exportExcel),
+          action(Icons.upload_file_outlined, 'استيراد Excel', () => context.go('/admin/menu/import')),
+          const SizedBox(width: 4),
+        ],
         bottom: TabBar(
           controller: _tabController,
           tabs: const [

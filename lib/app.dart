@@ -361,10 +361,12 @@ final _routerProvider = Provider<GoRouter>((ref) {
             path: '/admin/maintenance',
             builder: (_, __) => _adminPage(() => admin.AdminMaintenanceScreen()),
           ),
+          // الاستيراد من شاشة القائمة، فيبقى «القائمة» مختاراً في الشريط
           GoRoute(
-            path: '/admin/import',
+            path: '/admin/menu/import',
             builder: (_, __) => _adminPage(() => admin.AdminMenuImportScreen()),
           ),
+          GoRoute(path: '/admin/import', redirect: (_, __) => '/admin/menu/import'),
           GoRoute(
             path: '/admin/support',
             builder: (_, __) => _adminPage(() => admin.AdminSupportScreen()),

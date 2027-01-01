@@ -84,7 +84,7 @@ class AdminMenuImportScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         title: const Text('استيراد الأصناف من Excel'),
-        leading: const AdminBackButton('/admin/advanced'),
+        leading: const AdminBackButton('/admin/menu'),
       ),
       body: ListView(
         padding: const EdgeInsets.all(16),
