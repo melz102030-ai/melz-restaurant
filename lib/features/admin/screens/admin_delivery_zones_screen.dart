@@ -42,6 +42,37 @@ class AdminDeliveryZonesScreen extends ConsumerWidget {
   Future<void> _updateDriverSystem(BuildContext context, String mode) async {
     final current = await SettingsService.getSettings();
     if (current.driverSystemMode == mode) return;
+    // الطلبات المفتوحة تبقى مع نظامها: تأكيد بعددها قبل التبديل من الشركة أو إليها
+    if (mode == 'company' || current.driverSystemMode == 'company') {
+      ({int open, int withCompany}) counts;
+      try {
+        counts = await DeliveryIntegrationService.openDeliveryCounts();
+      } catch (_) {
+        counts = (open: 0, withCompany: 0);
+      }
+      final String? text = mode == 'company'
+          ? (counts.open > 0
+              ? 'طلبات التوصيل المفتوحة الآن: ${counts.open}. تبقى مع النظام الحالي، والجديدة تذهب لشركة التوصيل.'
+              : null)
+          : (counts.withCompany > 0
+              ? 'طلبات ما زالت مع شركة التوصيل: ${counts.withCompany}. تكمل معها، وتابعها من لوحتهم.'
+              : null);
+      if (text != null) {
+        if (!context.mounted) return;
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: Text(mode == 'company' ? 'التحويل لشركة التوصيل' : 'إيقاف شركة التوصيل'),
+            content: Text(text),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('تراجع')),
+              ElevatedButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('تأكيد')),
+            ],
+          ),
+        );
+        if (ok != true) return;
+      }
+    }
     try {
       if (mode == 'company') {
         await DeliveryIntegrationService.call({'action': 'set', 'enabled': true});

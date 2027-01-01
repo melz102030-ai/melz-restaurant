@@ -17,6 +17,7 @@ import '../../../shared/utils/async_utils.dart';
 import '../../../shared/widgets/loading_widget.dart';
 import '../providers/admin_provider.dart';
 import '../widgets/needs_action_section.dart' show ordersCountLabel;
+import '../widgets/order_delivery_info.dart';
 
 class AdminOrdersScreen extends ConsumerStatefulWidget {
   // يفتح تبويب «استرجاع» مباشرة (من «يحتاج إجراءك» في الرئيسية)
@@ -598,7 +599,7 @@ class _AdminOrderCardState extends State<_AdminOrderCard> {
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(
-                          refund ? 'يحتاج استرجاع' : order.status.label,
+                          refund ? 'يحتاج استرجاع' : staffStatusLabel(order.status),
                           style: TextStyle(
                             color: refund ? Colors.white : color,
                             fontSize: 10.5,
@@ -637,6 +638,22 @@ class _AdminOrderCardState extends State<_AdminOrderCard> {
                       ),
                     ),
                   ),
+                  if (order.orderType == OrderType.delivery &&
+                      (order.deliveryAddress ?? '').trim().isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(Icons.location_on_outlined, color: AppColors.textHint, size: 15),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(order.deliveryAddress!.trim(),
+                                style: TextStyle(color: AppColors.textSecondary, fontSize: 12.5)),
+                          ),
+                        ],
+                      ),
+                    ),
                   ...order.items.map(
                     (item) => Padding(
                       padding: const EdgeInsets.symmetric(vertical: 3),
@@ -700,10 +717,31 @@ class _AdminOrderCardState extends State<_AdminOrderCard> {
                     Divider(height: 16, color: line),
                     _OnlinePaymentRow(order: order),
                   ],
-                  if (isActive) ...[
-                    const SizedBox(height: 10),
-                    _StatusActionButtons(order: order),
-                  ],
+                  // حالة شركة التوصيل وأوقات المراحل من مستند الطلب مباشرة
+                  StreamBuilder<OrderDeliveryRaw?>(
+                    stream: OrderDeliveryRaw.watch(order.id),
+                    builder: (context, snap) {
+                      final raw = snap.data;
+                      final showDelivery = raw != null && order.orderType == OrderType.delivery;
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (showDelivery && raw.hasCompany) ...[
+                            Divider(height: 16, color: line),
+                            DeliveryStatusChip(raw: raw),
+                          ],
+                          if (raw != null && raw.timeline.length > 1) ...[
+                            const SizedBox(height: 8),
+                            DeliveryTimeline(raw: raw),
+                          ],
+                          if (isActive) ...[
+                            const SizedBox(height: 10),
+                            _StatusActionButtons(order: order, raw: raw),
+                          ],
+                        ],
+                      );
+                    },
+                  ),
                 ],
               ),
             ),
@@ -1038,7 +1076,8 @@ class _PaymentReceiptRow extends StatelessWidget {
 
 class _StatusActionButtons extends ConsumerWidget {
   final OrderModel order;
-  const _StatusActionButtons({required this.order});
+  final OrderDeliveryRaw? raw;
+  const _StatusActionButtons({required this.order, this.raw});
 
   void _advance(BuildContext context, OrderStatus to) {
     runOrShowError(
@@ -1047,8 +1086,36 @@ class _StatusActionButtons extends ConsumerWidget {
     );
   }
 
+  // مع الشركة يسلّمه مندوبها ويصلنا تأكيده: الزر احتياط بعد تأكيد
+  void _confirmDelivered(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('تأكيد التسليم'),
+        content: const Text('المندوب لم يؤكد التسليم بعد، تأكيد التسليم؟'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('تراجع')),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(dialogContext);
+              _advance(context, OrderStatus.delivered);
+            },
+            child: const Text('تأكيد التسليم'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final company = ref.watch(settingsProvider).driverSystemMode == 'company';
+    final loading = raw == null && company && order.orderType == OrderType.delivery;
+    final companyJob = company && order.orderType == OrderType.delivery && (raw?.hasCompany ?? false);
+    // طلب الشركة الجاهز يسلّمه مندوبها: الزر بعد الاستلام، أو إن علق عندها
+    final canDeliver = order.status == OrderStatus.outForDelivery ||
+        (order.status == OrderStatus.ready && !loading && (!companyJob || raw!.companyStuck));
+    final confirmFirst = companyJob && order.status == OrderStatus.outForDelivery;
     return Wrap(
       spacing: 8,
       runSpacing: 8,
@@ -1068,13 +1135,12 @@ class _StatusActionButtons extends ConsumerWidget {
             color: AppColors.statusReady,
             onTap: () => _advance(context, OrderStatus.ready),
           ),
-        if (order.status == OrderStatus.ready ||
-            order.status == OrderStatus.outForDelivery)
+        if (canDeliver)
           _ActionButton(
             label: 'تم التسليم',
             icon: Icons.done_all,
             color: AppColors.statusDelivered,
-            onTap: () => _advance(context, OrderStatus.delivered),
+            onTap: () => confirmFirst ? _confirmDelivered(context) : _advance(context, OrderStatus.delivered),
           ),
         _ActionButton(
           label: 'إعادة طباعة',

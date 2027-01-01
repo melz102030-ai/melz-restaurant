@@ -11,6 +11,7 @@ import '../../../shared/widgets/gradient_container.dart';
 import '../../../shared/widgets/loading_widget.dart';
 import '../providers/admin_provider.dart';
 import '../widgets/needs_action_section.dart';
+import '../widgets/order_delivery_info.dart' show staffStatusLabel;
 
 class AdminDashboard extends ConsumerWidget {
   const AdminDashboard({super.key});
@@ -322,7 +323,7 @@ class _ActiveOrderRow extends StatelessWidget {
             Text('${order.total.toStringAsFixed(2)} ${AppStrings.sar}',
                 style: TextStyle(color: AppColors.textPrimary, fontSize: 12.5)),
             const SizedBox(width: 10),
-            Text(order.status.label,
+            Text(staffStatusLabel(order.status),
                 style: TextStyle(
                     color: order.status.color, fontSize: 11.5, fontWeight: FontWeight.w700)),
           ],
