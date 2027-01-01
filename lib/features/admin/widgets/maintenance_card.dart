@@ -4,7 +4,7 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../../../core/services/authentica_service.dart';
 import '../../../core/services/settings_service.dart';
-import '../../../shared/widgets/gradient_container.dart';
+import 'admin_ui.dart';
 
 final _testersProvider = StreamProvider.autoDispose<Map<String, String>>(
     (ref) => SettingsService.streamTesters());
@@ -78,57 +78,55 @@ class _MaintenanceCardState extends ConsumerState<MaintenanceCard> {
   Widget build(BuildContext context) {
     final on = ref.watch(settingsProvider.select((s) => s.maintenanceMode));
     final testers = ref.watch(_testersProvider).valueOrNull ?? const <String, String>{};
-    return GlassMorphCard(
-      borderColor: on ? AppColors.error.withOpacity(0.5) : null,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AdminMasterSwitch(
+          icon: Icons.build_outlined,
+          label: 'وضع الصيانة',
+          value: on,
+          onChanged: _busy ? null : _toggle,
+        ),
+        const AdminSectionHeader('أرقام التجربة'),
+        AdminCard(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(Icons.build_outlined,
-                  color: on ? AppColors.error : AppColors.textSecondary, size: 20),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text('صيانة وتحديث',
-                    style: TextStyle(
-                        color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 14)),
-              ),
-              Switch(value: on, onChanged: _busy ? null : _toggle),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text('أرقام التجربة', style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
-          if (testers.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final t in testers.entries)
-                  InputChip(
-                    label: Text(t.value, textDirection: TextDirection.ltr),
-                    onDeleted: _busy ? null : () => _run(() => SettingsService.removeTester(t.key)),
-                  ),
-              ],
-            ),
-          ],
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _phone,
-                  keyboardType: TextInputType.phone,
-                  onSubmitted: (_) => _busy ? null : _add(),
-                  decoration: const InputDecoration(labelText: 'رقم الجوال', isDense: true),
+              if (testers.isNotEmpty) ...[
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final t in testers.entries)
+                      InputChip(
+                        label: Text(t.value, textDirection: TextDirection.ltr),
+                        side: BorderSide.none,
+                        backgroundColor: AppColors.surfaceLight,
+                        onDeleted: _busy ? null : () => _run(() => SettingsService.removeTester(t.key)),
+                      ),
+                  ],
                 ),
+                const SizedBox(height: 12),
+              ],
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _phone,
+                      keyboardType: TextInputType.phone,
+                      onSubmitted: (_) => _busy ? null : _add(),
+                      decoration: const InputDecoration(labelText: 'رقم الجوال', isDense: true),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  TextButton(onPressed: _busy ? null : _add, child: const Text('إضافة')),
+                ],
               ),
-              const SizedBox(width: 10),
-              TextButton(onPressed: _busy ? null : _add, child: const Text('إضافة')),
             ],
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
