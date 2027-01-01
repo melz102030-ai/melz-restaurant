@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../core/models/support_ticket_model.dart';
 import '../../../core/providers/auth_provider.dart';
 import '../../../core/services/support_service.dart';
 import '../../../shared/widgets/loading_widget.dart';
 import '../../support/widgets/support_thread_view.dart';
+import '../customer_file/customer_file_sheet.dart';
 import '../widgets/order_delivery_info.dart';
 
 class AdminSupportTicketScreen extends ConsumerWidget {
@@ -38,8 +40,42 @@ class AdminSupportTicketScreen extends ConsumerWidget {
                     Icon(Icons.person_outline, size: 16),
                     const SizedBox(width: 6),
                     Expanded(
-                      child: Text('${ticket.customerName} · ${ticket.customerPhone}',
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                      child: Row(
+                        children: [
+                          Flexible(
+                            child: canOpenCustomerFile(admin) && ticket.customerId.isNotEmpty
+                                ? GestureDetector(
+                                    onTap: () => showCustomerFile(context,
+                                        customerId: ticket.customerId,
+                                        name: ticket.customerName,
+                                        phone: ticket.customerPhone),
+                                    child: MouseRegion(
+                                      cursor: SystemMouseCursors.click,
+                                      child: Text(ticket.customerName,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 13,
+                                              decoration: TextDecoration.underline)),
+                                    ),
+                                  )
+                                : Text(ticket.customerName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                          ),
+                          // الرقم يتصل، والاسم يفتح ملف العميل
+                          GestureDetector(
+                            onTap: () => launchUrl(Uri(scheme: 'tel', path: ticket.customerPhone)),
+                            child: MouseRegion(
+                              cursor: SystemMouseCursors.click,
+                              child: Text(' · ${ticket.customerPhone}',
+                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                     Text(ticket.reason == null ? ticket.category : '${ticket.category} · ${ticket.reason}',
                         style: const TextStyle(fontSize: 12)),

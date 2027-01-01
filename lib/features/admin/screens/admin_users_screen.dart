@@ -11,6 +11,7 @@ import '../../../core/providers/settings_provider.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../shared/utils/async_utils.dart';
 import '../../../shared/widgets/loading_widget.dart';
+import '../customer_file/customer_file_sheet.dart';
 import '../providers/admin_provider.dart';
 import '../widgets/admin_nav_list.dart';
 
@@ -244,13 +245,30 @@ class _UserTile extends StatelessWidget {
                 Row(
                   children: [
                     Flexible(
-                      child: Text(
-                        user.name,
-                        style: TextStyle(
-                          color: AppColors.textPrimary,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
+                      child: user.role == UserRole.customer && canOpenCustomerFile(actor)
+                          ? GestureDetector(
+                              onTap: () => showCustomerFile(context,
+                                  customerId: user.id, name: user.name, phone: user.phone),
+                              child: MouseRegion(
+                                cursor: SystemMouseCursors.click,
+                                child: Text(
+                                  user.name,
+                                  style: TextStyle(
+                                    color: AppColors.textPrimary,
+                                    fontWeight: FontWeight.bold,
+                                    decoration: TextDecoration.underline,
+                                    decorationColor: AppColors.textHint,
+                                  ),
+                                ),
+                              ),
+                            )
+                          : Text(
+                              user.name,
+                              style: TextStyle(
+                                color: AppColors.textPrimary,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
                     ),
                     if (user.isSuperAdmin) ...[
                       const SizedBox(width: 6),

@@ -15,6 +15,7 @@ import '../../../core/services/order_service.dart';
 import '../../../core/services/receipt_print_service.dart';
 import '../../../shared/utils/async_utils.dart';
 import '../../../shared/widgets/loading_widget.dart';
+import '../customer_file/customer_file_sheet.dart';
 import '../providers/admin_provider.dart';
 import '../widgets/needs_action_section.dart' show ordersCountLabel;
 import '../widgets/order_delivery_info.dart';
@@ -548,17 +549,44 @@ class _AdminOrderCardState extends State<_AdminOrderCard> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          hasName
-                              ? '#${order.orderNumberLabel} · ${order.customerName}'
-                              : '#${order.orderNumberLabel}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: AppColors.textPrimary,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 14,
-                          ),
+                        Row(
+                          children: [
+                            Text(
+                              '#${order.orderNumberLabel}',
+                              style: TextStyle(
+                                color: AppColors.textPrimary,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 14,
+                              ),
+                            ),
+                            if (hasName)
+                              Flexible(
+                                // الاسم يفتح ملف العميل، والرقم يفتح الطلب
+                                child: GestureDetector(
+                                  onTap: () => showCustomerFile(context,
+                                      customerId: order.customerId,
+                                      name: order.customerName,
+                                      phone: order.customerPhone),
+                                  child: MouseRegion(
+                                    cursor: SystemMouseCursors.click,
+                                    child: Text(
+                                      ' · ${order.customerName}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: AppColors.textPrimary,
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 14,
+                                        decoration: TextDecoration.underline,
+                                        decorationColor: AppColors.textHint,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            const SizedBox(width: 6),
+                            OrderRankBadge(order: order),
+                          ],
                         ),
                         const SizedBox(height: 2),
                         Text.rich(
