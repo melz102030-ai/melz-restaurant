@@ -27,6 +27,8 @@ if (window.__E2E__) {
 var state = {
   orders: [],
   settings: { restaurantName: 'Meals', estimatedPrepTime: 30 },
+  settingsLoaded: false, // قبل وصول الإعداد لا يُعرض «تعيين مندوب» (وضع الشركة يخفيه)
+  deliverySeen: null, // حالات الشركة التي رنّ لها الصوت لكل طلب (null = أول تحميل بلا صوت)
   isOffline: false,
   waitingIds: {}, // طلبات بانتظار رد العميل على أصناف غير متوفرة
   answeredHere: {}, // ما سُجّل رده من هذا الجهاز، فلا يرن له المنبه
@@ -413,7 +415,10 @@ function setupListeners() {
   heartbeatTimer = setInterval(beat, 60 * 1000);
   state.unsubSettings = db.doc('settings/restaurant').onSnapshot(function (snap) {
     if (snap.exists) state.settings = Object.assign({ restaurantName: 'Meals', estimatedPrepTime: 30 }, snap.data());
+    state.settingsLoaded = true;
     renderOpenStatus();
+    // وضع المناديب يغيّر لوحة المندوب والأزرار في البطاقات
+    render();
   });
 
   // مستمعان بدل استعلام واحد يحمّل كل ما سُلِّم منذ أول يوم: الطلبات النشطة
@@ -506,6 +511,7 @@ function applyOrders(activeChanged) {
     trackCustomerAnswers(byId);
   }
 
+  checkDeliveryAlerts(false);
   render();
 }
 
@@ -522,6 +528,8 @@ function teardownListeners() {
   if (state.unsubSettings) { state.unsubSettings(); state.unsubSettings = null; }
   state.orders = [];
   state.knownPendingIds = null;
+  state.deliverySeen = null;
+  state.settingsLoaded = false;
   timerAlerts = {};
   stopTimerSound();
 }
@@ -837,7 +845,7 @@ document.addEventListener('pointerdown', function () {
 // ─── تسميات/ألوان الحالة ─────────────────────────────────────────────────────
 var STATUS_LABEL = {
   pending: 'قيد الانتظار', confirmed: 'تم التأكيد', preparing: 'قيد التحضير',
-  ready: 'جاهز', outForDelivery: 'في الطريق إليك', delivered: 'تم التسليم', cancelled: 'ملغى',
+  ready: 'جاهز', outForDelivery: 'خرج للتوصيل', delivered: 'تم التسليم', cancelled: 'ملغى',
 };
 var PAYMENT_LABEL = {
   cash: 'نقداً عند الاستلام', card: 'بطاقة بنكية', applePay: 'Apple Pay', mada: 'مدى',
@@ -1167,7 +1175,8 @@ function toggleCard(order) {
 function buildOrderCard(order, index) {
   var isTerminal = order.status === 'delivered' || order.status === 'cancelled';
   var elapsedMin = Math.floor((Date.now() - order.createdAt.getTime()) / 60000);
-  var isUrgent = elapsedMin > 15 && !isTerminal;
+  // الحافة الحمراء للطلب الذي لم يجهز بعد فقط
+  var isUrgent = elapsedMin > 15 && ['pending', 'confirmed', 'preparing'].indexOf(order.status) >= 0;
   var color = STATUS_COLOR[order.status] || 'var(--text-hint)';
 
   // الطلب الجديد مميز بلونه حتى يُتخذ فيه إجراء، ولا يشبه باقي الطلبات
@@ -1295,7 +1304,8 @@ function buildOrderCard(order, index) {
   var awayBtns = el('div', { class: 'action-group away' });
   mainBtns.appendChild(actionBtn('طباعة', 'ghost', function () { printOrder(order); }));
 
-  if (CAN_WAIT.indexOf(order.status) >= 0) {
+  // بعد إرساله للشركة ومعه مندوب منها لا تُحذف أصنافه
+  if (CAN_WAIT.indexOf(order.status) >= 0 && !companyJobActive(order)) {
     var unavailBtn = actionBtn('غير متوفر', 'ghost', function () {
       openUnavailableItemsModal(order);
     });
@@ -1330,6 +1340,10 @@ function buildOrderCard(order, index) {
         // إخبار الخادم ليرسل الطلب لشركة التوصيل أو يلغيه عندهم. لا يوقف شيئاً إن فشل
         if (order.orderType === 'delivery' && (newStatus === 'preparing' || newStatus === 'cancelled')) {
           syncDelivery(order.id).catch(function () {});
+        }
+        // الجاهزية تُسجَّل في الخادم، وينبه فوراً إن لم يقبله مندوب بعد
+        if (order.orderType === 'delivery' && newStatus === 'ready' && isCompanyMode() && isCompanyOrder(order)) {
+          syncDelivery(order.id, false, 'ready').catch(function () {});
         }
         // بعد قبول الطلب يُطوى، ويُفتح الطلب الجديد التالي إن وُجد
         if (accepted && state.openOrderId === order.id) {
@@ -1377,10 +1391,23 @@ function buildOrderCard(order, index) {
   if (order.status === 'ready' && order.orderType === 'pickup' && !handoffBlocked) {
     mainBtns.prepend(actionBtn('تم التسليم', 'primary', function (btnEl) { doUpdate('delivered', btnEl); }));
   }
-  if (order.status === 'outForDelivery') {
-    mainBtns.prepend(actionBtn('تم التسليم', 'primary', function (btnEl) { doUpdate('delivered', btnEl); }));
+  // لا مندوب يحمل الطلب (واتساب، أو بلا مندوب معيَّن): يُخرج يدوياً فلا يبقى «جاهز» دائماً
+  if (needsManualOut(order) && !handoffBlocked) {
+    mainBtns.prepend(actionBtn('خرج للتوصيل', 'primary', function (btnEl) { doUpdate('outForDelivery', btnEl); }));
   }
-  if (order.status !== 'ready' && order.status !== 'outForDelivery' && !isTerminal) {
+  if (order.status === 'outForDelivery') {
+    mainBtns.prepend(actionBtn('تم التسليم', 'primary', function (btnEl) {
+      // مع الشركة يسلّمه مندوبها ويصلنا تأكيده: الزر احتياط بعد تأكيد
+      if (isCompanyMode() && order.delivery && order.delivery.ref) {
+        openConfirmModal('تأكيد التسليم', 'المندوب لم يؤكد التسليم بعد، تأكيد التسليم؟', 'تأكيد التسليم',
+          function () { doUpdate('delivered', btnEl); });
+      } else {
+        doUpdate('delivered', btnEl);
+      }
+    }));
+  }
+  var stuckReady = order.status === 'ready' && companyStuck(order);
+  if ((order.status !== 'ready' || stuckReady) && order.status !== 'outForDelivery' && !isTerminal) {
     awayBtns.appendChild(actionBtn('إلغاء', 'danger', function (btnEl) {
       var cancelText = 'هل تريد إلغاء طلب "' + order.customerName + '"؟ لا يمكن التراجع عن هذا.';
       if (isPaidOnline(order)) {
@@ -1472,31 +1499,82 @@ function copyToClipboard(text) {
 // ─── ربط التوصيل مع شركة المناديب (D-050) ────────────────────────────────────
 // الخادم يرسل طلب التوصيل عند قبوله، ويحدّث حالته من إشعاراتهم. الصفحة تخبره فوراً بعد
 // القبول والإلغاء، والفحص الدوري في الخادم احتياط إن لم يصله الإخبار
-function syncDelivery(orderId, manual) {
-  return staffPost('/delivery/sync', { orderId: orderId, manual: manual === true });
+function syncDelivery(orderId, manual, event) {
+  var body = { orderId: orderId, manual: manual === true };
+  if (event) body.event = event;
+  return staffPost('/delivery/sync', body);
 }
 
-var DELIVERY_TONE = { failed: 'bad', unknown: 'bad', cancelled: 'bad', pickedUp: 'good', delivered: 'good' };
-function deliveryLabel(d) {
+// الوقت من Firestore (Timestamp)، أو نصاً بعد كتابة الخادم
+function tsMs(v) {
+  if (!v) return NaN;
+  if (v.toMillis) return v.toMillis();
+  if (v instanceof Date) return v.getTime();
+  return typeof v === 'string' ? Date.parse(v) : NaN;
+}
+function isCompanyMode() { return state.settings.driverSystemMode === 'company'; }
+// طلب للشركة: أُرسل لها، أو قُبل بعد تشغيلها وليس معه مندوب من مناديبنا. الأقدم يبقى مع نظامه
+function isCompanyOrder(order) {
+  if (order.orderType !== 'delivery') return false;
+  if (order.delivery && order.delivery.state) return true;
+  if (order.driverId) return false;
+  var since = tsMs(state.settings.companySince);
+  var at = order.estimatedSetAt ? order.estimatedSetAt.getTime() : Infinity;
+  return isNaN(since) || at >= since;
+}
+function companyJobActive(order) {
+  var d = order.delivery;
+  return !!(d && d.ref && d.active === true);
+}
+// علق عند الشركة: لم يُرسل، أو ألغته، أو يحتاج مراجعة لوحتهم
+function companyStuck(order) {
+  var d = order.delivery;
+  return !!(d && isCompanyMode() && (d.state === 'failed' || d.state === 'cancelled' || d.state === 'unknown') && d.cancelRequested !== true);
+}
+var NO_DRIVER_MS = 5 * 60 * 1000;
+function noDriverYet(d) {
+  if (!d || d.active !== true || !d.ref || Number(d.rank || 0) >= 2) return false;
+  var sent = tsMs(d.sentAt);
+  return !isNaN(sent) && Date.now() - sent >= NO_DRIVER_MS;
+}
+function needsManualOut(order) {
+  if (order.orderType !== 'delivery' || order.status !== 'ready' || !state.settingsLoaded) return false;
+  var mode = state.settings.driverSystemMode;
+  if (mode === 'whatsapp') return true;
+  if (order.driverId) return false;
+  return mode === 'company' ? !isCompanyOrder(order) : true;
+}
+
+var DELIVERY_TONE = { failed: 'bad', unknown: 'bad', cancelled: 'bad', pickedUp: 'good', delivered: 'good', 'waiting-payment': 'warn' };
+function deliveryKey(d) {
+  if (!d || !d.state) return null;
+  return noDriverYet(d) ? 'noDriver' : d.state;
+}
+function deliveryLabel(order) {
+  var d = order.delivery;
   if (d.state === 'failed') return 'فشل الإرسال';
   if (d.state === 'unknown') return 'راجع لوحة شركة التوصيل';
+  if (d.state === 'waiting-payment') return order.paymentMethod === 'manualBankTransfer' ? 'بانتظار تأكيد التحويل' : 'بانتظار تأكيد الدفع';
+  if (noDriverYet(d)) return 'لم يقبله مندوب بعد';
   return d.statusLabel || 'أُرسل للمندوب';
 }
 
 function buildDeliveryChip(order) {
   var d = order.delivery;
   if (!d || typeof d !== 'object' || !d.state) return null;
-  var row = el('div', { class: 'delivery-chip ' + (DELIVERY_TONE[d.state] || '') }, [
+  var tone = noDriverYet(d) ? 'warn' : DELIVERY_TONE[d.state] || '';
+  var row = el('div', { class: 'delivery-chip ' + tone }, [
     el('span', { class: 'delivery-dot' }),
-    el('span', { class: 'delivery-label' }, [deliveryLabel(d)]),
+    el('span', { class: 'delivery-label' }, [deliveryLabel(order)]),
   ]);
   if (d.driverName && d.state !== 'failed') row.appendChild(el('span', { class: 'delivery-driver' }, [String(d.driverName)]));
-  if (d.state === 'failed') {
+  // «موجود عندهم مسبقاً» يُراجع في لوحتهم، فلا إعادة إرسال له
+  if ((d.state === 'failed' || d.state === 'cancelled') && companyStuck(order) && order.status !== 'outForDelivery') {
     var retry = el('button', { class: 'delivery-retry' }, ['إعادة الإرسال']);
     retry.addEventListener('click', function () {
       retry.classList.add('loading');
       syncDelivery(order.id, true).then(function (r) {
-        toast(r && r.sent ? 'أُرسل الطلب لشركة التوصيل' : 'لم يُرسل، حاول مجدداً بعد قليل');
+        toast(r && r.sent ? 'أُرسل الطلب لشركة التوصيل' : 'لم يُرسل: ' + ((r && r.message) || 'حاول مجدداً بعد قليل'));
       }, function (e) { toast(e.message); }).finally(function () { retry.classList.remove('loading'); });
     });
     row.appendChild(retry);
@@ -1504,12 +1582,58 @@ function buildDeliveryChip(order) {
   return row;
 }
 
+// صوت قصير عند تعثر طلب عند الشركة (ألغته، فشل الإرسال، مراجعة لوحتهم، لم يقبله مندوب)،
+// مرة لكل طلب ولكل حالة، ولا صوت عند فتح الشاشة. tick: من مؤقت الثانية (لتغير «لم يقبله» بالوقت)
+var DELIVERY_SOUND = { cancelled: true, failed: true, unknown: true, noDriver: true };
+function checkDeliveryAlerts(tick) {
+  var first = state.deliverySeen === null;
+  var seen = first ? {} : state.deliverySeen;
+  var next = {}, ring = false, changed = false;
+  state.activeOrders.forEach(function (o) {
+    var key = o.orderType === 'delivery' && o.status !== 'cancelled' ? deliveryKey(o.delivery) : null;
+    var prev = seen[o.id] || { keys: {}, last: null };
+    var entry = { keys: Object.assign({}, prev.keys), last: key };
+    if (key !== prev.last) changed = true;
+    if (key && DELIVERY_SOUND[key] && !entry.keys[key]) {
+      entry.keys[key] = true;
+      if (!first) ring = true;
+    }
+    next[o.id] = entry;
+  });
+  state.deliverySeen = next;
+  if (ring) playDeliveryTone();
+  if (tick && changed && !first) render();
+}
+function playDeliveryTone() {
+  if (state.alarmPlaying) return;
+  try {
+    var ctx = getCtx();
+    if (ctx.state !== 'running') { showAudioActivationIfSuspended(); return; }
+    var at = ctx.currentTime + 0.05;
+    [[659.25, 0], [523.25, 0.22], [659.25, 0.44]].forEach(function (n) {
+      var osc = ctx.createOscillator(), gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.value = n[0];
+      gain.gain.setValueAtTime(0, at + n[1]);
+      gain.gain.linearRampToValueAtTime(0.9, at + n[1] + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + n[1] + 0.35);
+      osc.connect(gain);
+      gain.connect(loudOut(ctx));
+      osc.start(at + n[1]);
+      osc.stop(at + n[1] + 0.4);
+    });
+  } catch (e) {}
+}
+
 function buildDriverPanel(order) {
   var wrap = el('div', { class: 'driver-panel' });
   var chip = buildDeliveryChip(order);
   if (chip) wrap.appendChild(chip);
-  // مناديب الشركة (قرار المالك: نظام واحد فقط): حالة الشركة وإعادة الإرسال وحدهما، بلا «تعيين مندوب»
-  if (state.settings.driverSystemMode === 'company') return wrap;
+  // قبل وصول الإعداد لا يُعرف النظام، فلا يظهر «تعيين مندوب» ثم يختفي
+  if (!state.settingsLoaded) return wrap;
+  // مناديب الشركة (قرار المالك: نظام واحد فقط): حالة الشركة وإعادة الإرسال وحدهما، بلا «تعيين مندوب».
+  // والطلب الأقدم من تشغيلها ومعه مندوبنا تبقى حالة مندوبه ظاهرة
+  if (isCompanyMode() && (isCompanyOrder(order) || !order.driverId)) return wrap;
   if (state.settings.driverSystemMode === 'whatsapp') {
     var copyBtn = el('button', { class: 'driver-assign-btn' }, ['نسخ بيانات الطلب']);
     copyBtn.addEventListener('click', function () {
@@ -1521,7 +1645,7 @@ function buildDriverPanel(order) {
     wrap.appendChild(el('div', { style: 'clear:both' }));
     return wrap;
   }
-  if (!order.driverId) {
+  if (!order.driverId && !isCompanyMode()) {
     var btn = el('button', { class: 'driver-assign-btn' }, ['تعيين مندوب']);
     btn.addEventListener('click', function () { openAssignDriverModal(order); });
     wrap.appendChild(btn);
@@ -2527,6 +2651,7 @@ function buildAvailOptions(item) {
 setInterval(function () {
   if ($('#appView').style.display !== 'block') return;
   checkOrderTimers(Date.now());
+  checkDeliveryAlerts(true);
   document.querySelectorAll('.elapsed-pill').forEach(function (p) {
     var created = parseInt(p.getAttribute('data-created'), 10);
     var mins = Math.floor((Date.now() - created) / 60000);
