@@ -14,6 +14,7 @@ import '../../../shared/widgets/loading_widget.dart';
 import '../customer_file/customer_file_sheet.dart';
 import '../providers/admin_provider.dart';
 import '../widgets/admin_nav_list.dart';
+import '../widgets/admin_ui.dart';
 
 /// الأعضاء قسمان في «المزيد»: الموظفون بصلاحياتهم، والعملاء
 enum AdminUsersSection { staff, customers }
@@ -66,7 +67,7 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
               child: TextField(
                 style: TextStyle(color: AppColors.textPrimary),
                 decoration: const InputDecoration(
-                  hintText: 'بحث بالاسم أو الجوال...',
+                  hintText: 'بحث بالاسم أو الجوال',
                   prefixIcon: Icon(Icons.search),
                 ),
                 onChanged: (v) => setState(() => _searchQuery = v.toLowerCase()),
@@ -1137,20 +1138,18 @@ class _AddStaffDialogState extends State<_AddStaffDialog> {
             decoration: const InputDecoration(labelText: 'رقم الجوال', hintText: '05XXXXXXXX'),
           ),
           const SizedBox(height: 12),
-          DropdownButtonFormField<UserRole>(
+          AdminChoiceRow<UserRole>(
+            filled: true,
+            icon: Icons.badge_outlined,
+            label: 'الصلاحية',
             value: _selectedRole,
-            dropdownColor: AppColors.surface,
-            style: TextStyle(color: AppColors.textPrimary),
-            decoration: const InputDecoration(labelText: 'الصلاحية'),
-            items: [
-              const DropdownMenuItem(value: UserRole.admin, child: Text('إدارة')),
-              const DropdownMenuItem(value: UserRole.kitchen, child: Text('مطبخ')),
+            options: [
+              (value: UserRole.admin, label: 'إدارة', icon: Icons.admin_panel_settings_outlined),
+              (value: UserRole.kitchen, label: 'مطبخ', icon: Icons.soup_kitchen_outlined),
               if (widget.withDriver)
-                const DropdownMenuItem(value: UserRole.driver, child: Text('مندوب')),
+                (value: UserRole.driver, label: 'مندوب', icon: Icons.delivery_dining_outlined),
             ],
-            onChanged: (v) {
-              if (v != null) setState(() => _selectedRole = v);
-            },
+            onSelected: (v) => setState(() => _selectedRole = v),
           ),
           if (_error != null) ...[
             const SizedBox(height: 12),

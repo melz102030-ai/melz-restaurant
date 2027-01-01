@@ -32,7 +32,7 @@ class AdminPopupAdsTab extends ConsumerWidget {
         data: (ads) {
           if (ads.isEmpty) {
             return const EmptyState(
-              message: 'لا توجد إعلانات منبثقة\nاضغط + لإضافة إعلان جديد',
+              message: 'لا توجد إعلانات منبثقة',
               icon: Icons.campaign_outlined,
             );
           }

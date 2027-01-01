@@ -29,7 +29,7 @@ class AdminBannersTab extends ConsumerWidget {
         data: (banners) {
           if (banners.isEmpty) {
             return const EmptyState(
-              message: 'لا توجد بانرات عروض\nاضغط + لإضافة بانر جديد',
+              message: 'لا توجد بانرات',
               icon: Icons.view_carousel_outlined,
             );
           }
@@ -340,7 +340,7 @@ class _BannerDialogState extends ConsumerState<_BannerDialog> {
                                       Icon(Icons.add_photo_alternate,
                                           color: AppColors.textHint, size: 36),
                                       const SizedBox(height: 6),
-                                      Text('اضغط لرفع صورة البانر *',
+                                      Text('صورة البانر *',
                                           style: TextStyle(color: AppColors.textHint, fontSize: 13)),
                                     ],
                                   ),

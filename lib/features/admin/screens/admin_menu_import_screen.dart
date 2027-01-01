@@ -1,9 +1,9 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
-import '../../../core/constants/app_colors.dart';
 import '../../../core/services/excel_import_service.dart';
 import '../widgets/admin_nav_list.dart';
+import '../widgets/admin_ui.dart';
 
 class AdminMenuImportScreen extends StatelessWidget {
   const AdminMenuImportScreen({super.key});
@@ -87,20 +87,22 @@ class AdminMenuImportScreen extends StatelessWidget {
         leading: const AdminBackButton('/admin/menu'),
       ),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: kAdminPagePadding,
         children: [
-          OutlinedButton.icon(
-            onPressed: () => ExcelImportService.downloadTemplate(),
-            icon: const Icon(Icons.download),
-            label: const Text('تنزيل القالب'),
-          ),
-          const SizedBox(height: 12),
-          FilledButton.icon(
-            onPressed: () => _importFromExcel(context),
-            icon: const Icon(Icons.upload_file),
-            label: const Text('استيراد الملف'),
-            style: FilledButton.styleFrom(backgroundColor: AppColors.purple),
-          ),
+          AdminCard.rows(children: [
+            AdminRow(
+              icon: Icons.download_outlined,
+              label: 'تنزيل القالب',
+              chevron: true,
+              onTap: () => ExcelImportService.downloadTemplate(),
+            ),
+            AdminRow(
+              icon: Icons.upload_file_outlined,
+              label: 'استيراد الملف',
+              chevron: true,
+              onTap: () => _importFromExcel(context),
+            ),
+          ]),
         ],
       ),
     );

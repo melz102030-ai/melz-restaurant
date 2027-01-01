@@ -183,7 +183,7 @@ class _MenuItemsTabState extends ConsumerState<_MenuItemsTab> {
             data: (allItems) {
               if (allItems.isEmpty) {
                 return const EmptyState(
-                  message: 'لا توجد عناصر في القائمة\nاضغط + لإضافة عنصر جديد',
+                  message: 'لا توجد عناصر في القائمة',
                   icon: Icons.restaurant_menu,
                 );
               }
@@ -436,7 +436,7 @@ class _CategoriesTab extends ConsumerWidget {
       body: catsAsync.when(
         data: (cats) {
           if (cats.isEmpty) {
-            return const EmptyState(message: 'لا توجد فئات\nاضغط + لإضافة فئة', icon: Icons.category);
+            return const EmptyState(message: 'لا توجد فئات', icon: Icons.category);
           }
           return ReorderableListView.builder(
             padding: const EdgeInsets.all(16),
@@ -917,7 +917,7 @@ class _MenuItemDialogState extends ConsumerState<_MenuItemDialog>
                           children: [
                             Icon(Icons.add_photo_alternate, color: AppColors.textHint, size: 36),
                             const SizedBox(height: 6),
-                            Text('اضغط لرفع صورة',
+                            Text('رفع صورة',
                                 style: TextStyle(color: AppColors.textHint, fontSize: 13)),
                           ],
                         ),
@@ -1152,7 +1152,7 @@ class _MenuItemDialogState extends ConsumerState<_MenuItemDialog>
           Expanded(
             child: Center(
               child: Text(
-                'لا توجد خيارات\nاضغط "إضافة مجموعة" لإضافة خيارات',
+                'لا توجد خيارات',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: AppColors.textHint),
               ),
@@ -2396,7 +2396,7 @@ class _CombosTab extends ConsumerWidget {
         data: (combos) {
           if (combos.isEmpty) {
             return const EmptyState(
-              message: 'لا توجد تركيبات بعد\nاضغط + لإضافة تركيبة',
+              message: 'لا توجد تركيبات بعد',
               icon: Icons.layers_outlined,
             );
           }
