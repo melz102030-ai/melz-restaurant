@@ -10,6 +10,8 @@ import '../constants/app_config.dart';
 class DeliveryTracking {
   final bool active;
   final bool onTheWay;
+  /// المندوب عند باب العميل (حالتهم 8)
+  final bool atCustomer;
   final String? driverName;
   final double? driverLat;
   final double? driverLng;
@@ -20,6 +22,7 @@ class DeliveryTracking {
   const DeliveryTracking({
     required this.active,
     this.onTheWay = false,
+    this.atCustomer = false,
     this.driverName,
     this.driverLat,
     this.driverLng,
@@ -38,7 +41,8 @@ class DeliveryTracking {
     final dest = m['destination'] is Map ? m['destination'] as Map : const {};
     return DeliveryTracking(
       active: true,
-      onTheWay: m['stage'] == 'onTheWay',
+      onTheWay: m['stage'] == 'onTheWay' || m['stage'] == 'atCustomer',
+      atCustomer: m['stage'] == 'atCustomer',
       driverName: m['driverName'] as String?,
       driverLat: (driver['lat'] as num?)?.toDouble(),
       driverLng: (driver['lng'] as num?)?.toDouble(),

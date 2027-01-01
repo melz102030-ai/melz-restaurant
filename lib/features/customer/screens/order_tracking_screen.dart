@@ -342,6 +342,7 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
     ];
 
     final currentStep = isCancelled ? -1 : order.status.step;
+    final isPickupOrder = order.orderType == OrderType.pickup;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
@@ -350,7 +351,9 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
         children: [
           // Quick actions: call restaurant / restaurant location — من إعدادات
           // الأدمن، بدل رقم/رابط ثابت بالكود لا يتبع أي تعديل لاحق
-          if (settings.restaurantPhone.isNotEmpty || settings.hasRestaurantLocation) ...[
+          // موقع المطعم يفيد من يأتي لاستلام طلبه فقط
+          if (settings.restaurantPhone.isNotEmpty ||
+              (isPickupOrder && settings.hasRestaurantLocation)) ...[
             Row(
               children: [
                 if (settings.restaurantPhone.isNotEmpty)
@@ -362,9 +365,9 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
                           launchUrl(Uri(scheme: 'tel', path: settings.restaurantPhone)),
                     ),
                   ),
-                if (settings.restaurantPhone.isNotEmpty && settings.hasRestaurantLocation)
+                if (settings.restaurantPhone.isNotEmpty && isPickupOrder && settings.hasRestaurantLocation)
                   const SizedBox(width: 10),
-                if (settings.hasRestaurantLocation)
+                if (isPickupOrder && settings.hasRestaurantLocation)
                   Expanded(
                     child: _QuickActionButton(
                       icon: Icons.location_on_outlined,
@@ -387,7 +390,7 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
           ],
 
           if (isDelivered) ...[
-            _DeliveredThankYouCard(reviewUrl: settings.googleReviewUrl),
+            _DeliveredThankYouCard(reviewUrl: settings.googleReviewUrl, orderId: order.id),
             const SizedBox(height: 16),
           ],
 
@@ -412,7 +415,11 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
               (order.status == OrderStatus.preparing ||
                   order.status == OrderStatus.ready ||
                   order.status == OrderStatus.outForDelivery))
-            _CompanyTrackingCard(key: ValueKey('track-${order.id}'), orderId: order.id),
+            _CompanyTrackingCard(
+              key: ValueKey('track-${order.id}'),
+              orderId: order.id,
+              onAtCustomer: () => _notifyOrder('المندوب عند بابك', 'طلبك #${order.orderNumberLabel} وصل'),
+            ),
 
           // Status card
           GlassMorphCard(
@@ -507,10 +514,11 @@ class _OrderTrackingContentState extends ConsumerState<_OrderTrackingContent> {
                       ],
                     );
                   }),
-                  // وقت التحضير لا معنى له بعد خروج الطلب للتوصيل
+                  // وقت التحضير لا معنى له بعد الجاهزية، لكل أنواع الطلبات
                 ] else if (!isRefunded &&
                     order.estimatedTime != null &&
-                    order.status != OrderStatus.outForDelivery) ...[
+                    const [OrderStatus.pending, OrderStatus.confirmed, OrderStatus.preparing]
+                        .contains(order.status)) ...[
                   const SizedBox(height: 4),
                   Text(
                     'الوقت المتوقع: ${order.estimatedTime}',
@@ -1146,7 +1154,8 @@ class _DriverLiveMapCard extends StatelessWidget {
 // قبل الاستلام ساعة الوصول المتوقعة، وبعده الخريطة ودقائق الوصول. أي خطأ يخفي البطاقة
 class _CompanyTrackingCard extends StatefulWidget {
   final String orderId;
-  const _CompanyTrackingCard({super.key, required this.orderId});
+  final VoidCallback? onAtCustomer;
+  const _CompanyTrackingCard({super.key, required this.orderId, this.onAtCustomer});
 
   @override
   State<_CompanyTrackingCard> createState() => _CompanyTrackingCardState();
@@ -1155,6 +1164,8 @@ class _CompanyTrackingCard extends StatefulWidget {
 class _CompanyTrackingCardState extends State<_CompanyTrackingCard> {
   DeliveryTracking _t = DeliveryTracking.inactive;
   Timer? _poll;
+  // «المندوب عند بابك» مرة واحدة لكل طلب في الجلسة، ولو أعيد بناء البطاقة
+  static final Set<String> _atDoorNotified = {};
 
   @override
   void initState() {
@@ -1171,7 +1182,9 @@ class _CompanyTrackingCardState extends State<_CompanyTrackingCard> {
 
   Future<void> _load() async {
     final t = await DeliveryTrackingService.fetch(widget.orderId);
-    if (mounted) setState(() => _t = t);
+    if (!mounted) return;
+    setState(() => _t = t);
+    if (t.atCustomer && _atDoorNotified.add(widget.orderId)) widget.onAtCustomer?.call();
   }
 
   static String _minutes(int n) {
@@ -1183,6 +1196,7 @@ class _CompanyTrackingCardState extends State<_CompanyTrackingCard> {
 
   String? get _eta {
     final m = _t.etaMinutes;
+    if (_t.atCustomer) return 'المندوب عند بابك';
     if (m == null) return null;
     if (_t.onTheWay) return 'يصلك خلال ${_minutes(m)}';
     final at = DateTime.now().add(Duration(minutes: m));
@@ -1239,7 +1253,8 @@ class _CompanyTrackingCardState extends State<_CompanyTrackingCard> {
 
 class _DeliveredThankYouCard extends StatelessWidget {
   final String? reviewUrl;
-  const _DeliveredThankYouCard({this.reviewUrl});
+  final String orderId;
+  const _DeliveredThankYouCard({this.reviewUrl, required this.orderId});
 
   @override
   Widget build(BuildContext context) {
@@ -1278,6 +1293,19 @@ class _DeliveredThankYouCard extends StatelessWidget {
               ),
             ),
           ],
+          // رابط هادئ للدعم والطلب مرتبط، بلا نوع محدد مسبقاً
+          const SizedBox(height: 8),
+          TextButton(
+            onPressed: () => context.push('/support?order=$orderId'),
+            style: TextButton.styleFrom(
+              foregroundColor: AppColors.textHint,
+              textStyle: const TextStyle(fontSize: 12.5),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: const Text('الدعم'),
+          ),
         ],
       ),
     );
