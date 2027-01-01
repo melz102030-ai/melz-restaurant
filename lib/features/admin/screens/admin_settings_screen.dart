@@ -8,11 +8,9 @@ import '../../../core/models/settings_model.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../../../core/services/settings_service.dart';
 import '../../../shared/utils/format_utils.dart';
-import '../../../shared/widgets/admin_action_widgets.dart';
-import '../../../shared/widgets/app_button.dart';
 import '../../../shared/widgets/loading_widget.dart';
-import '../../customer/screens/delivery_location_picker_screen.dart';
 import '../widgets/admin_nav_list.dart';
+import '../widgets/admin_ui.dart';
 import '../widgets/settings_form.dart';
 
 // ─── معلومات المطعم ─────────────────────────────────────────────────────────
@@ -28,14 +26,29 @@ class _AdminRestaurantInfoScreenState extends ConsumerState<AdminRestaurantInfoS
   final _nameCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
   final _reviewUrlCtrl = TextEditingController();
+  List<String> _saved = const [];
   bool _isLoaded = false;
   bool _isSaving = false;
+
+  List<TextEditingController> get _fields => [_nameCtrl, _phoneCtrl, _reviewUrlCtrl];
+  bool get _dirty => _isLoaded && !_sameAs(_saved);
+  bool _sameAs(List<String> values) {
+    for (var i = 0; i < _fields.length; i++) {
+      if (_fields[i].text != values[i]) return false;
+    }
+    return true;
+  }
 
   @override
   void initState() {
     super.initState();
+    for (final c in _fields) {
+      c.addListener(_onEdit);
+    }
     _load();
   }
+
+  void _onEdit() => setState(() {});
 
   Future<void> _load() async {
     final settings = await SettingsService.getSettings();
@@ -44,6 +57,7 @@ class _AdminRestaurantInfoScreenState extends ConsumerState<AdminRestaurantInfoS
       _nameCtrl.text = settings.restaurantName;
       _phoneCtrl.text = settings.restaurantPhone;
       _reviewUrlCtrl.text = settings.googleReviewUrl ?? '';
+      _saved = [for (final c in _fields) c.text];
       _isLoaded = true;
     });
   }
@@ -58,7 +72,8 @@ class _AdminRestaurantInfoScreenState extends ConsumerState<AdminRestaurantInfoS
 
   Future<void> _save() async {
     setState(() => _isSaving = true);
-    await saveSettings(
+    final values = [for (final c in _fields) c.text];
+    final ok = await saveSettings(
       context,
       (current) => current.copyWith(
         restaurantName: _nameCtrl.text.trim(),
@@ -67,22 +82,12 @@ class _AdminRestaurantInfoScreenState extends ConsumerState<AdminRestaurantInfoS
         googleReviewUrl: _reviewUrlCtrl.text.trim(),
       ),
     );
-    if (mounted) setState(() => _isSaving = false);
-  }
-
-  Future<void> _pickLocation(RestaurantSettings settings) async {
-    // الملّاح الجذر: داخل لوحة الإدارة كانت الشاشة تُفتح محصورة تحت الشريط الجانبي
-    final result = await Navigator.of(context, rootNavigator: true).push<DeliveryLocationResult>(
-      MaterialPageRoute(
-        builder: (_) => DeliveryLocationPickerScreen(
-          initialLat: settings.restaurantLat,
-          initialLng: settings.restaurantLng,
-        ),
-      ),
-    );
-    if (result == null || !mounted) return;
-    await saveSettings(context,
-        (current) => current.copyWith(restaurantLat: result.lat, restaurantLng: result.lng));
+    if (mounted) {
+      setState(() {
+        if (ok) _saved = values;
+        _isSaving = false;
+      });
+    }
   }
 
   @override
@@ -93,59 +98,45 @@ class _AdminRestaurantInfoScreenState extends ConsumerState<AdminRestaurantInfoS
         title: const Text('معلومات المطعم'),
         leading: const AdminBackButton('/admin/more'),
       ),
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
+      floatingActionButton: AdminSaveButton(visible: _dirty, busy: _isSaving, onPressed: _save),
       body: !_isLoaded
           ? const LoadingWidget()
           : ListView(
-              padding: const EdgeInsets.all(16),
+              padding: kAdminPagePadding,
               children: [
-                SettingsField(controller: _nameCtrl, label: 'اسم المطعم', icon: Icons.store),
-                const SizedBox(height: 12),
-                SettingsField(
-                  controller: _phoneCtrl,
-                  label: 'رقم هاتف المطعم',
-                  icon: Icons.call,
-                  hint: '05XXXXXXXX',
-                  keyboardType: TextInputType.phone,
-                ),
-                const SizedBox(height: 12),
-                SettingsField(
-                  controller: _reviewUrlCtrl,
-                  label: 'رابط تقييم جوجل',
-                  icon: Icons.star_outline,
-                  hint: 'https://g.page/r/.../review',
-                ),
-                const SizedBox(height: 20),
-                AppButton(
-                  label: AppStrings.save,
-                  onPressed: _save,
-                  isLoading: _isSaving,
-                  icon: Icons.save,
-                  width: double.infinity,
-                ),
-                const SizedBox(height: 24),
-                Material(
-                  color: AppColors.cardBackground,
-                  clipBehavior: Clip.antiAlias,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    side: BorderSide(color: AppColors.surfaceLight),
+                AdminCard(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    children: [
+                      SettingsField(controller: _nameCtrl, label: 'اسم المطعم', icon: Icons.store),
+                      const SizedBox(height: 12),
+                      SettingsField(
+                        controller: _phoneCtrl,
+                        label: 'رقم هاتف المطعم',
+                        icon: Icons.call,
+                        hint: '05XXXXXXXX',
+                        keyboardType: TextInputType.phone,
+                      ),
+                      const SizedBox(height: 12),
+                      SettingsField(
+                        controller: _reviewUrlCtrl,
+                        label: 'رابط تقييم جوجل',
+                        icon: Icons.star_outline,
+                        hint: 'https://g.page/r/.../review',
+                      ),
+                    ],
                   ),
-                  child: ListTile(
-                    leading: Icon(Icons.location_on_outlined, color: AppColors.purple),
-                    title: Text('موقع المطعم',
-                        style: TextStyle(color: AppColors.textPrimary, fontSize: 14.5)),
-                    subtitle: Text(
-                      settings.hasRestaurantLocation
-                          ? '${settings.restaurantLat!.toStringAsFixed(5)}, ${settings.restaurantLng!.toStringAsFixed(5)}'
-                          : 'غير محدد',
-                      style: TextStyle(
-                          color: settings.hasRestaurantLocation
-                              ? AppColors.textSecondary
-                              : AppColors.warning,
-                          fontSize: 12.5),
-                    ),
-                    trailing: Icon(Icons.chevron_left, color: AppColors.textHint),
-                    onTap: () => _pickLocation(settings),
+                ),
+                const SizedBox(height: kAdminCardGap),
+                AdminCard(
+                  child: AdminRow(
+                    icon: Icons.location_on_outlined,
+                    label: 'موقع المطعم',
+                    value: settings.hasRestaurantLocation ? 'محدد' : 'غير محدد',
+                    valueColor: settings.hasRestaurantLocation ? null : AppColors.error,
+                    chevron: true,
+                    onTap: () => pickRestaurantLocation(context, settings),
                   ),
                 ),
               ],
@@ -173,12 +164,37 @@ class _AdminOrderSettingsScreenState extends ConsumerState<AdminOrderSettingsScr
   bool _onlinePaymentEnabled = false;
   bool _isLoaded = false;
   bool _isSaving = false;
+  Object? _saved;
+
+  // لقطة بكل ما في الشاشة، فيظهر «حفظ» عند أي اختلاف عن المحفوظ
+  List<Object> get _snapshot => [
+        _minOrderCtrl.text,
+        _bankIbanCtrl.text,
+        _bankHolderCtrl.text,
+        _bankNameCtrl.text,
+        _cashPolicy,
+        _bankTransferEnabled,
+        _onlinePaymentEnabled,
+      ];
+  bool get _dirty => _isLoaded && !_listEquals(_snapshot, _saved as List<Object>?);
+  static bool _listEquals(List<Object> a, List<Object>? b) {
+    if (b == null || a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
 
   @override
   void initState() {
     super.initState();
+    for (final c in [_minOrderCtrl, _bankIbanCtrl, _bankHolderCtrl, _bankNameCtrl]) {
+      c.addListener(_onEdit);
+    }
     _load();
   }
+
+  void _onEdit() => setState(() {});
 
   Future<void> _load() async {
     final settings = await SettingsService.getSettings();
@@ -191,6 +207,7 @@ class _AdminOrderSettingsScreenState extends ConsumerState<AdminOrderSettingsScr
       _bankIbanCtrl.text = settings.bankIban ?? '';
       _bankHolderCtrl.text = settings.bankAccountHolderName ?? '';
       _bankNameCtrl.text = settings.bankName ?? '';
+      _saved = _snapshot;
       _isLoaded = true;
     });
   }
@@ -214,7 +231,8 @@ class _AdminOrderSettingsScreenState extends ConsumerState<AdminOrderSettingsScr
     }
 
     setState(() => _isSaving = true);
-    await saveSettings(
+    final snapshot = _snapshot;
+    final ok = await saveSettings(
       context,
       (current) => current.copyWith(
         minOrderAmount: minOrder,
@@ -226,19 +244,20 @@ class _AdminOrderSettingsScreenState extends ConsumerState<AdminOrderSettingsScr
         bankName: _bankNameCtrl.text.trim(),
       ),
     );
-    if (mounted) setState(() => _isSaving = false);
+    if (mounted) {
+      setState(() {
+        if (ok) _saved = snapshot;
+        _isSaving = false;
+      });
+    }
   }
 
-  Widget _switchRow(String label, bool value, ValueChanged<bool> onChanged) => Row(
-        children: [
-          Expanded(
-            child: Text(label,
-                style: TextStyle(
-                    color: AppColors.textPrimary, fontWeight: FontWeight.w600, fontSize: 13.5)),
-          ),
-          Switch(value: value, onChanged: onChanged),
-        ],
-      );
+  static const _cashIcons = {
+    CashPaymentPolicy.both: Icons.check_circle_outline,
+    CashPaymentPolicy.deliveryOnly: Icons.delivery_dining_outlined,
+    CashPaymentPolicy.pickupOnly: Icons.storefront_outlined,
+    CashPaymentPolicy.disabled: Icons.money_off,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -248,90 +267,87 @@ class _AdminOrderSettingsScreenState extends ConsumerState<AdminOrderSettingsScr
         title: const Text('طرق الدفع'),
         leading: const AdminBackButton('/admin/more'),
       ),
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
+      floatingActionButton: AdminSaveButton(visible: _dirty, busy: _isSaving, onPressed: _save),
       body: !_isLoaded
           ? const LoadingWidget()
           : ListView(
-              padding: const EdgeInsets.all(16),
+              padding: kAdminPagePadding,
               children: [
-                SettingsField(
-                  controller: _minOrderCtrl,
-                  label: 'الحد الأدنى للدفع الإلكتروني',
-                  hint: '30',
-                  suffix: AppStrings.sar,
-                  keyboardType: TextInputType.number,
-                ),
-                const SizedBox(height: 16),
-                // بلا توصيل يكفي مفتاح واحد للنقد، وأنواعه الأربعة حين يُفعَّل التوصيل
-                if (!deliveryEnabled)
-                  _switchRow(
-                    'النقد',
-                    _cashPolicy.allowsPickup,
-                    (v) => setState(() =>
-                        _cashPolicy = v ? CashPaymentPolicy.both : CashPaymentPolicy.disabled),
-                  )
-                else ...[
-                  Text('النقد',
-                      style: TextStyle(
-                          color: AppColors.textPrimary,
-                          fontWeight: FontWeight.w600,
-                          fontSize: 13.5)),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final (policy, icon) in const [
-                        (CashPaymentPolicy.both, Icons.check_circle_outline),
-                        (CashPaymentPolicy.deliveryOnly, Icons.delivery_dining_outlined),
-                        (CashPaymentPolicy.pickupOnly, Icons.storefront_outlined),
-                        (CashPaymentPolicy.disabled, Icons.money_off),
-                      ])
-                        TypeChip(
-                          label: policy.label,
-                          icon: icon,
-                          selected: _cashPolicy == policy,
-                          onTap: () => setState(() => _cashPolicy = policy),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                ],
-                if (Tenant.onlinePaymentsAvailable)
-                  _switchRow('مدى وApple Pay', _onlinePaymentEnabled,
-                      (v) => setState(() => _onlinePaymentEnabled = v)),
-                _switchRow('التحويل البنكي اليدوي', _bankTransferEnabled,
-                    (v) => setState(() => _bankTransferEnabled = v)),
-                if (_bankTransferEnabled) ...[
-                  const SizedBox(height: 8),
-                  SettingsField(
-                    controller: _bankIbanCtrl,
-                    label: 'رقم الآيبان (IBAN)',
+                AdminCard.rows(children: [
+                  // بلا توصيل يكفي مفتاح واحد للنقد، وأنواعه الأربعة حين يُفعَّل التوصيل
+                  if (!deliveryEnabled)
+                    AdminSwitchRow(
+                      icon: Icons.payments_outlined,
+                      label: 'النقد',
+                      value: _cashPolicy.allowsPickup,
+                      onChanged: (v) => setState(() =>
+                          _cashPolicy = v ? CashPaymentPolicy.both : CashPaymentPolicy.disabled),
+                    )
+                  else
+                    AdminChoiceRow<CashPaymentPolicy>(
+                      icon: Icons.payments_outlined,
+                      label: 'النقد',
+                      value: _cashPolicy,
+                      options: [
+                        for (final p in _cashIcons.keys) (value: p, label: p.label, icon: _cashIcons[p]!),
+                      ],
+                      onSelected: (p) => setState(() => _cashPolicy = p),
+                    ),
+                  if (Tenant.onlinePaymentsAvailable)
+                    AdminSwitchRow(
+                      icon: Icons.credit_card_outlined,
+                      label: 'مدى وApple Pay',
+                      value: _onlinePaymentEnabled,
+                      onChanged: (v) => setState(() => _onlinePaymentEnabled = v),
+                    ),
+                  AdminSwitchRow(
                     icon: Icons.account_balance_outlined,
-                    hint: 'SA0000000000000000000000',
+                    label: 'التحويل البنكي اليدوي',
+                    value: _bankTransferEnabled,
+                    onChanged: (v) => setState(() => _bankTransferEnabled = v),
                   ),
-                  const SizedBox(height: 12),
-                  SettingsField(
-                    controller: _bankHolderCtrl,
-                    label: 'اسم صاحب الحساب',
-                    icon: Icons.badge_outlined,
-                  ),
-                  const SizedBox(height: 12),
-                  SettingsField(
-                    controller: _bankNameCtrl,
-                    label: 'اسم البنك (اختياري)',
-                    icon: Icons.business_outlined,
-                    hint: 'مصرف الراجحي',
+                ]),
+                if (_bankTransferEnabled) ...[
+                  const AdminSectionHeader('الحساب البنكي'),
+                  AdminCard(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      children: [
+                        SettingsField(
+                          controller: _bankIbanCtrl,
+                          label: 'رقم الآيبان (IBAN)',
+                          icon: Icons.account_balance_outlined,
+                          hint: 'SA0000000000000000000000',
+                        ),
+                        const SizedBox(height: 12),
+                        SettingsField(
+                          controller: _bankHolderCtrl,
+                          label: 'اسم صاحب الحساب',
+                          icon: Icons.badge_outlined,
+                        ),
+                        const SizedBox(height: 12),
+                        SettingsField(
+                          controller: _bankNameCtrl,
+                          label: 'اسم البنك (اختياري)',
+                          icon: Icons.business_outlined,
+                          hint: 'مصرف الراجحي',
+                        ),
+                      ],
+                    ),
                   ),
                 ],
-                const SizedBox(height: 28),
-                AppButton(
-                  label: AppStrings.save,
-                  onPressed: _save,
-                  isLoading: _isSaving,
-                  icon: Icons.save,
-                  width: double.infinity,
+                const AdminSectionHeader('الدفع الإلكتروني'),
+                AdminCard(
+                  padding: const EdgeInsets.all(16),
+                  child: SettingsField(
+                    controller: _minOrderCtrl,
+                    label: 'الحد الأدنى للدفع الإلكتروني',
+                    hint: '30',
+                    suffix: AppStrings.sar,
+                    keyboardType: TextInputType.number,
+                  ),
                 ),
-                const SizedBox(height: 24),
               ],
             ),
     );
